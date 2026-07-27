@@ -1,0 +1,247 @@
+import type { Alias, FailedInboxItem, ReceiveLog, Settings } from "@maskly/shared";
+
+const emailDomain = "alias.maskly.test";
+const mainDestination = { id: "dst_main", email: "main@example.com", status: "verified" as const };
+const archiveDestination = {
+  id: "dst_archive",
+  email: "archive@example.com",
+  status: "verified" as const,
+};
+const destinations = [
+  mainDestination,
+  archiveDestination,
+  { id: "dst_pending", email: "pending@example.com", status: "pending" as const },
+];
+
+function alias(
+  id: string,
+  localPart: string,
+  status: Alias["status"],
+  options: Partial<Alias> = {},
+): Alias {
+  const createdAt = options.createdAt ?? "2026-07-20T08:30:00.000Z";
+  return {
+    id,
+    localPart,
+    fullAddress: `${localPart}@${emailDomain}`,
+    label: options.label ?? null,
+    siteUrl: options.siteUrl ?? null,
+    siteKey: options.siteKey ?? null,
+    note: options.note ?? null,
+    status,
+    generationMode: options.generationMode ?? "site_random",
+    randomLength: options.randomLength ?? 6,
+    destinationIds: options.destinationIds ?? ["dst_main"],
+    destinations: options.destinations ?? [mainDestination],
+    createdAt,
+    updatedAt: options.updatedAt ?? createdAt,
+    deletedAt: status === "deleted" ? "2026-07-27T10:00:00.000Z" : null,
+    lastReceivedAt: options.lastReceivedAt ?? "2026-07-27T15:42:00.000Z",
+    receiveCount: options.receiveCount ?? 12,
+  };
+}
+
+const initialAliases: Alias[] = [
+  alias("als_amazon", "amazon-k8x4p9", "active", {
+    label: "Amazon",
+    siteUrl: "https://amazon.co.jp",
+    siteKey: "amazon.co.jp",
+    receiveCount: 48,
+    destinationIds: ["dst_main", "dst_archive"],
+    destinations: [mainDestination, archiveDestination],
+  }),
+  alias("als_github", "github-p7m2qx", "active", {
+    label: "GitHub",
+    siteUrl: "https://github.com",
+    siteKey: "github.com",
+    receiveCount: 21,
+  }),
+  alias("als_bank", "banking-r4n8zc", "active", {
+    label: "Banking",
+    siteKey: "example-bank.jp",
+    note: "Statements and security alerts",
+    receiveCount: 7,
+  }),
+  alias("als_old", "old-shop-v3t6aa", "disabled", {
+    label: "Old shop",
+    siteKey: "old-shop.example",
+    lastReceivedAt: "2026-06-03T01:20:00.000Z",
+  }),
+  alias("als_deleted", "newsletter-archive", "deleted", {
+    label: "Archived newsletter",
+    generationMode: "manual",
+    randomLength: null,
+    lastReceivedAt: null,
+    receiveCount: 0,
+  }),
+];
+
+const initialLogs: ReceiveLog[] = [
+  {
+    id: "log_001",
+    receivedAt: "2026-07-28T01:20:00.000Z",
+    aliasId: "als_amazon",
+    rcptTo: `amazon-k8x4p9@${emailDomain}`,
+    aliasStatus: "registered",
+    routeType: "alias",
+    result: "forwarded",
+    mailFrom: "bounce@amazon.co.jp",
+    headerFrom: "Amazon <shipment@amazon.co.jp>",
+    subject: "Your order has shipped",
+    messageId: "<mock-001@amazon.co.jp>",
+    rawSize: 48231,
+    deliveryResults: [
+      {
+        destinationId: "dst_main",
+        email: "main@example.com",
+        result: "forwarded",
+        errorCode: null,
+        errorMessage: null,
+      },
+    ],
+    errorReason: null,
+  },
+  {
+    id: "log_002",
+    receivedAt: "2026-07-27T22:10:00.000Z",
+    aliasId: "als_github",
+    rcptTo: `github-p7m2qx@${emailDomain}`,
+    aliasStatus: "registered",
+    routeType: "alias",
+    result: "partial_failed",
+    mailFrom: "notifications@github.com",
+    headerFrom: "GitHub <notifications@github.com>",
+    subject: "Security alert for your repository",
+    messageId: "<mock-002@github.com>",
+    rawSize: 29118,
+    deliveryResults: [
+      {
+        destinationId: "dst_main",
+        email: "main@example.com",
+        result: "forwarded",
+        errorCode: null,
+        errorMessage: null,
+      },
+      {
+        destinationId: "dst_archive",
+        email: "archive@example.com",
+        result: "failed",
+        errorCode: "FORWARD_FAILED",
+        errorMessage: "Mailbox temporarily unavailable",
+      },
+    ],
+    errorReason: "FORWARD_FAILED",
+  },
+  {
+    id: "log_003",
+    receivedAt: "2026-07-27T18:45:00.000Z",
+    aliasId: null,
+    rcptTo: `conference-2026@${emailDomain}`,
+    aliasStatus: "unregistered",
+    routeType: "catch_all",
+    result: "catch_all_forwarded",
+    mailFrom: "events@example.org",
+    headerFrom: "Example Conference",
+    subject: "Confirm your registration",
+    messageId: "<mock-003@example.org>",
+    rawSize: 15502,
+    deliveryResults: [
+      {
+        destinationId: "dst_main",
+        email: "main@example.com",
+        result: "forwarded",
+        errorCode: null,
+        errorMessage: null,
+      },
+    ],
+    errorReason: null,
+  },
+];
+
+const initialFailedItems: FailedInboxItem[] = [
+  {
+    id: "fin_github",
+    receiveLogId: "log_002",
+    aliasId: "als_github",
+    receivedAt: "2026-07-27T22:10:00.000Z",
+    rcptTo: `github-p7m2qx@${emailDomain}`,
+    aliasStatus: "registered",
+    routeType: "alias",
+    mailFrom: "notifications@github.com",
+    headerFrom: "GitHub <notifications@github.com>",
+    subject: "Security alert for your repository",
+    messageId: "<mock-002@github.com>",
+    rawSize: 29118,
+    failedDestinations: [
+      {
+        destinationId: "dst_archive",
+        email: "archive@example.com",
+        errorCode: "FORWARD_FAILED",
+        errorMessage: "Mailbox temporarily unavailable",
+      },
+    ],
+    errorSummary: "One of two destinations failed",
+    r2Key: "failed-mails/2026/07/27/fin_github.eml",
+    status: "unread",
+    createdAt: "2026-07-27T22:10:01.000Z",
+    updatedAt: "2026-07-27T22:10:01.000Z",
+  },
+  {
+    id: "fin_provider",
+    receiveLogId: null,
+    aliasId: "als_bank",
+    receivedAt: "2026-07-26T06:15:00.000Z",
+    rcptTo: `banking-r4n8zc@${emailDomain}`,
+    aliasStatus: "registered",
+    routeType: "alias",
+    mailFrom: "alerts@example-bank.jp",
+    headerFrom: "Example Bank",
+    subject: "Monthly statement ready",
+    messageId: "<mock-bank@example-bank.jp>",
+    rawSize: 86211,
+    failedDestinations: [
+      {
+        destinationId: "dst_main",
+        email: "main@example.com",
+        errorCode: "FORWARD_FAILED",
+        errorMessage: "Policy rejected",
+      },
+    ],
+    errorSummary: "All destinations failed",
+    r2Key: "failed-mails/2026/07/26/fin_provider.eml",
+    status: "read",
+    createdAt: "2026-07-26T06:15:01.000Z",
+    updatedAt: "2026-07-26T09:00:00.000Z",
+  },
+];
+
+export type MockState = {
+  aliases: Alias[];
+  failedItems: FailedInboxItem[];
+  logs: ReceiveLog[];
+  settings: Settings;
+};
+
+export const mockState: MockState = createInitialState();
+
+export function resetMockState() {
+  Object.assign(mockState, createInitialState());
+}
+
+function createInitialState(): MockState {
+  return {
+    aliases: structuredClone(initialAliases),
+    failedItems: structuredClone(initialFailedItems),
+    logs: structuredClone(initialLogs),
+    settings: {
+      emailDomain,
+      defaultDestinationId: "dst_main",
+      catchAllDestinationIds: ["dst_main"],
+      defaultGenerationMode: "site_random",
+      defaultSiteRandomLength: 6,
+      defaultRandomLength: 12,
+      lastDestinationSyncAt: "2026-07-27T12:00:00.000Z",
+      destinations: structuredClone(destinations),
+    },
+  };
+}

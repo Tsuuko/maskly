@@ -20,6 +20,8 @@ pnpm --filter @maskly/app-worker dev
 pnpm --filter @maskly/web dev
 ```
 
+The Web app uses MSW API mocks by default in development, so it can also run without the App Worker. Set `VITE_API_MOCKING=false` in `apps/web/.env.local` to use the real Worker API. Production builds disable API mocking by default through `apps/web/.env.production`.
+
 ## Cloudflare setup
 
 1. Create one D1 database and one R2 bucket.

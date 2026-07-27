@@ -1,0 +1,466 @@
+import {
+  ALIAS_STATUSES,
+  type Alias,
+  type AliasStatus,
+  GENERATION_MODES,
+  type GenerationMode,
+  generateLocalPart,
+  normalizeLocalPart,
+  randomId,
+  siteKeyFromUrl,
+  validateLocalPart,
+  validateRandomLength,
+} from "@maskly/shared";
+import { HttpResponse, http } from "msw";
+import { mockState } from "./state.js";
+
+const API = "*/api";
+const FAILED_STATUSES = ["unread", "read", "archived"] as const;
+
+type JsonRecord = Record<string, unknown>;
+
+function ok<T>(data: T, status: 200 | 201 = 200) {
+  return HttpResponse.json({ data, error: null }, { status });
+}
+
+function fail(status: 400 | 404 | 409, code: string, message: string) {
+  return HttpResponse.json({ data: null, error: { code, message } }, { status });
+}
+
+function empty() {
+  return new HttpResponse(null, { status: 204 });
+}
+
+async function bodyOf(request: Request): Promise<JsonRecord | null> {
+  try {
+    const body: unknown = await request.json();
+    return body && typeof body === "object" && !Array.isArray(body) ? (body as JsonRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
+function pageParams(url: URL) {
+  const parse = (name: string, fallback: number, max: number) => {
+    const value = Number(url.searchParams.get(name));
+    return Number.isInteger(value) && value >= 1 && value <= max ? value : fallback;
+  };
+  const page = parse("page", 1, 1_000_000);
+  const limit = parse("limit", 50, 100);
+  return { page, limit };
+}
+
+function paged<T>(items: T[], url: URL) {
+  const { page, limit } = pageParams(url);
+  const total = items.length;
+  const offset = (page - 1) * limit;
+  return {
+    items: items.slice(offset, offset + limit),
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit),
+  };
+}
+
+function includes(value: string | null | undefined, query: string) {
+  return value?.toLocaleLowerCase().includes(query) ?? false;
+}
+
+function selectedDestinations(ids: string[]) {
+  return mockState.settings.destinations.filter((destination) => ids.includes(destination.id));
+}
+
+function verifiedDestinationIds(value: unknown): string[] | null {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
+  const ids = [...new Set(value)];
+  const verified = selectedDestinations(ids).filter(
+    (destination) => destination.status === "verified",
+  );
+  return verified.length === ids.length ? ids : null;
+}
+
+function optionalString(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  return typeof value === "string" ? value.trim() : undefined;
+}
+
+function aliasById(id: string) {
+  return mockState.aliases.find((alias) => alias.id === id);
+}
+
+function failedById(id: string) {
+  return mockState.failedItems.find((item) => item.id === id);
+}
+
+function csvCell(value: unknown) {
+  return `"${(value == null ? "" : String(value)).replaceAll('"', '""')}"`;
+}
+
+export const handlers = [
+  http.get(`${API}/settings`, () => ok(mockState.settings)),
+
+  http.patch(`${API}/settings`, async ({ request }) => {
+    const body = await bodyOf(request);
+    if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
+    const mode = body.defaultGenerationMode ?? mockState.settings.defaultGenerationMode;
+    if (typeof mode !== "string" || !GENERATION_MODES.includes(mode as GenerationMode)) {
+      return fail(400, "INVALID_GENERATION_MODE", "Invalid default generation mode.");
+    }
+    const siteLength = body.defaultSiteRandomLength ?? mockState.settings.defaultSiteRandomLength;
+    const randomLength = body.defaultRandomLength ?? mockState.settings.defaultRandomLength;
+    if (
+      typeof siteLength !== "number" ||
+      typeof randomLength !== "number" ||
+      validateRandomLength(siteLength) ||
+      validateRandomLength(randomLength)
+    ) {
+      return fail(400, "INVALID_RANDOM_LENGTH", "Random lengths must be between 4 and 32.");
+    }
+    const defaultId = body.defaultDestinationId ?? mockState.settings.defaultDestinationId;
+    const catchAllIds = body.catchAllDestinationIds ?? mockState.settings.catchAllDestinationIds;
+    const selectedIds = [
+      ...(typeof defaultId === "string" ? [defaultId] : []),
+      ...(Array.isArray(catchAllIds) ? catchAllIds : []),
+    ];
+    if (verifiedDestinationIds(selectedIds) === null) {
+      return fail(400, "DESTINATION_NOT_VERIFIED", "Every selected destination must be verified.");
+    }
+    mockState.settings = {
+      ...mockState.settings,
+      defaultDestinationId: typeof defaultId === "string" ? defaultId : null,
+      catchAllDestinationIds: mockState.settings.catchAllDestinationIds,
+      defaultGenerationMode: mode as GenerationMode,
+      defaultSiteRandomLength: siteLength,
+      defaultRandomLength: randomLength,
+    };
+    if (Array.isArray(catchAllIds)) {
+      mockState.settings.catchAllDestinationIds = [
+        ...new Set(catchAllIds.filter((id): id is string => typeof id === "string")),
+      ];
+    }
+    return ok({ updated: true });
+  }),
+
+  http.post(`${API}/destinations/sync`, () => {
+    const syncedAt = new Date().toISOString();
+    mockState.settings.lastDestinationSyncAt = syncedAt;
+    return ok({ syncedAt, count: mockState.settings.destinations.length });
+  }),
+
+  http.get(`${API}/aliases/export`, ({ request }) => {
+    const url = new URL(request.url);
+    const statuses = (url.searchParams.get("status") ?? "active,disabled,deleted")
+      .split(",")
+      .filter((status): status is AliasStatus => ALIAS_STATUSES.includes(status as AliasStatus));
+    const aliases = mockState.aliases.filter((alias) => statuses.includes(alias.status));
+    if ((url.searchParams.get("format") ?? "json") !== "csv") {
+      return new HttpResponse(JSON.stringify(aliases, null, 2), {
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Disposition": 'attachment; filename="maskly-aliases.json"',
+        },
+      });
+    }
+    const csv = [
+      "alias,label,site_url,status,destinations,received_count,last_received_at,created_at",
+      ...aliases.map((alias) =>
+        [
+          alias.fullAddress,
+          alias.label,
+          alias.siteUrl,
+          alias.status,
+          alias.destinations.map((destination) => destination.email).join(";"),
+          alias.receiveCount,
+          alias.lastReceivedAt,
+          alias.createdAt,
+        ]
+          .map(csvCell)
+          .join(","),
+      ),
+    ].join("\n");
+    return new HttpResponse(csv, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="maskly-aliases.csv"',
+      },
+    });
+  }),
+
+  http.get(`${API}/aliases`, ({ request }) => {
+    const url = new URL(request.url);
+    const statuses = (url.searchParams.get("status") ?? "active")
+      .split(",")
+      .filter((status): status is AliasStatus => ALIAS_STATUSES.includes(status as AliasStatus));
+    if (!statuses.length)
+      return fail(400, "INVALID_STATUS", "At least one valid status is required.");
+    const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
+    const siteKey = url.searchParams.get("site_key");
+    const destinationId = url.searchParams.get("destination_id");
+    const aliases = mockState.aliases
+      .filter((alias) => statuses.includes(alias.status))
+      .filter((alias) => !siteKey || alias.siteKey === siteKey)
+      .filter((alias) => !destinationId || alias.destinationIds.includes(destinationId))
+      .filter(
+        (alias) =>
+          !query ||
+          [alias.localPart, alias.label, alias.siteUrl, alias.note].some((value) =>
+            includes(value, query),
+          ) ||
+          alias.destinations.some((destination) => includes(destination.email, query)),
+      )
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    if (url.searchParams.get("sort") !== "oldest") aliases.reverse();
+    return ok(paged(aliases, url));
+  }),
+
+  http.post(`${API}/aliases`, async ({ request }) => {
+    const body = await bodyOf(request);
+    if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
+    if (
+      typeof body.generationMode !== "string" ||
+      !GENERATION_MODES.includes(body.generationMode as GenerationMode)
+    ) {
+      return fail(400, "INVALID_GENERATION_MODE", "Invalid generation mode.");
+    }
+    const mode = body.generationMode as GenerationMode;
+    const destinationIds = verifiedDestinationIds(body.destinationIds);
+    if (!destinationIds?.length) {
+      return fail(400, "DESTINATION_REQUIRED", "At least one verified destination is required.");
+    }
+    const randomLength =
+      mode === "manual" ? null : (body.randomLength ?? (mode === "site_random" ? 6 : 12));
+    if (
+      randomLength !== null &&
+      (typeof randomLength !== "number" || validateRandomLength(randomLength))
+    ) {
+      return fail(400, "INVALID_RANDOM_LENGTH", "Random length must be between 4 and 32.");
+    }
+    let localPart: string;
+    try {
+      localPart =
+        mode === "manual"
+          ? normalizeLocalPart(typeof body.localPart === "string" ? body.localPart : "")
+          : generateLocalPart(mode, {
+              ...(typeof body.siteName === "string" ? { siteName: body.siteName } : {}),
+              randomLength: randomLength ?? 12,
+            });
+    } catch (error) {
+      return fail(
+        400,
+        "INVALID_LOCAL_PART",
+        error instanceof Error ? error.message : "Invalid alias.",
+      );
+    }
+    const validationError = validateLocalPart(localPart);
+    if (validationError) return fail(400, "INVALID_LOCAL_PART", validationError);
+    if (mockState.aliases.some((alias) => alias.localPart === localPart)) {
+      return fail(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+    }
+    const now = new Date().toISOString();
+    const siteUrl = optionalString(body.siteUrl) ?? null;
+    const alias: Alias = {
+      id: randomId("als"),
+      localPart,
+      fullAddress: `${localPart}@${mockState.settings.emailDomain}`,
+      label: optionalString(body.label) ?? null,
+      siteUrl,
+      siteKey: optionalString(body.siteKey) ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null),
+      note: optionalString(body.note) ?? null,
+      status: "active",
+      generationMode: mode,
+      randomLength,
+      destinationIds,
+      destinations: selectedDestinations(destinationIds),
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      lastReceivedAt: null,
+      receiveCount: 0,
+    };
+    mockState.aliases.unshift(alias);
+    return ok(alias, 201);
+  }),
+
+  http.get(`${API}/aliases/:id`, ({ params }) => {
+    const alias = aliasById(String(params.id));
+    return alias ? ok(alias) : fail(404, "ALIAS_NOT_FOUND", "Alias not found.");
+  }),
+
+  http.patch(`${API}/aliases/:id`, async ({ params, request }) => {
+    const alias = aliasById(String(params.id));
+    if (!alias) return fail(404, "ALIAS_NOT_FOUND", "Alias not found.");
+    const body = await bodyOf(request);
+    if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
+    if (body.status !== undefined) {
+      if (typeof body.status !== "string" || !ALIAS_STATUSES.includes(body.status as AliasStatus)) {
+        return fail(400, "INVALID_STATUS", "Invalid alias status.");
+      }
+      alias.status = body.status as AliasStatus;
+      alias.deletedAt = alias.status === "deleted" ? new Date().toISOString() : null;
+    }
+    for (const field of ["label", "siteUrl", "siteKey", "note"] as const) {
+      if (body[field] !== undefined) alias[field] = optionalString(body[field]) ?? null;
+    }
+    if (body.destinationIds !== undefined) {
+      const destinationIds = verifiedDestinationIds(body.destinationIds);
+      if (!destinationIds?.length) {
+        return fail(400, "DESTINATION_REQUIRED", "At least one verified destination is required.");
+      }
+      alias.destinationIds = destinationIds;
+      alias.destinations = selectedDestinations(destinationIds);
+    }
+    alias.updatedAt = new Date().toISOString();
+    return ok(alias);
+  }),
+
+  http.delete(`${API}/aliases/:id/permanent`, ({ params }) => {
+    const index = mockState.aliases.findIndex((alias) => alias.id === String(params.id));
+    if (index < 0 || mockState.aliases[index]?.status !== "deleted") {
+      return fail(409, "ALIAS_NOT_DELETED", "Only deleted aliases can be permanently removed.");
+    }
+    mockState.aliases.splice(index, 1);
+    return empty();
+  }),
+
+  http.delete(`${API}/aliases/:id`, ({ params }) => {
+    const alias = aliasById(String(params.id));
+    if (!alias) return fail(404, "ALIAS_NOT_FOUND", "Alias not found.");
+    const now = new Date().toISOString();
+    alias.status = "deleted";
+    alias.deletedAt = now;
+    alias.updatedAt = now;
+    return empty();
+  }),
+
+  http.get(`${API}/logs`, ({ request }) => {
+    const url = new URL(request.url);
+    const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
+    const listFilter = (parameter: string, value: string) => {
+      const selected = url.searchParams.get(parameter)?.split(",").filter(Boolean);
+      return !selected?.length || selected.includes(value);
+    };
+    const dateFilter = (parameter: string, value: string, comparison: "from" | "to") => {
+      const raw = url.searchParams.get(parameter);
+      if (!raw || Number.isNaN(new Date(raw).valueOf())) return true;
+      return comparison === "from"
+        ? value >= new Date(raw).toISOString()
+        : value <= new Date(raw).toISOString();
+    };
+    const logs = mockState.logs
+      .filter(
+        (log) =>
+          !query ||
+          [log.rcptTo, log.mailFrom, log.headerFrom, log.subject].some((value) =>
+            includes(value, query),
+          ),
+      )
+      .filter((log) => listFilter("result", log.result))
+      .filter((log) => listFilter("alias_status", log.aliasStatus))
+      .filter((log) => listFilter("route_type", log.routeType))
+      .filter((log) => dateFilter("from", log.receivedAt, "from"))
+      .filter((log) => dateFilter("to", log.receivedAt, "to"))
+      .sort((left, right) => right.receivedAt.localeCompare(left.receivedAt));
+    return ok(paged(logs, url));
+  }),
+
+  http.get(`${API}/failed-inbox`, ({ request }) => {
+    const url = new URL(request.url);
+    const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
+    const status = url.searchParams.get("status");
+    const items = mockState.failedItems
+      .filter(
+        (item) => !status || !FAILED_STATUSES.includes(status as never) || item.status === status,
+      )
+      .filter(
+        (item) =>
+          !query ||
+          [item.rcptTo, item.mailFrom, item.headerFrom, item.subject, item.errorSummary].some(
+            (value) => includes(value, query),
+          ),
+      )
+      .filter((item) => {
+        const from = url.searchParams.get("from");
+        return (
+          !from ||
+          Number.isNaN(new Date(from).valueOf()) ||
+          item.receivedAt >= new Date(from).toISOString()
+        );
+      })
+      .filter((item) => {
+        const to = url.searchParams.get("to");
+        return (
+          !to ||
+          Number.isNaN(new Date(to).valueOf()) ||
+          item.receivedAt <= new Date(to).toISOString()
+        );
+      })
+      .sort((left, right) => right.receivedAt.localeCompare(left.receivedAt));
+    return ok(paged(items, url));
+  }),
+
+  http.get(`${API}/failed-inbox/:id/raw`, ({ params }) => {
+    const item = failedById(String(params.id));
+    if (!item) return fail(404, "FAILED_ITEM_NOT_FOUND", "Failed inbox item not found.");
+    const raw = [
+      `From: ${item.headerFrom ?? item.mailFrom ?? "unknown@example.com"}`,
+      `To: ${item.rcptTo}`,
+      `Subject: ${item.subject ?? ""}`,
+      `Message-ID: ${item.messageId ?? ""}`,
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "This is a mocked failed-delivery message.",
+    ].join("\r\n");
+    return new HttpResponse(raw, {
+      headers: {
+        "Content-Type": "message/rfc822",
+        "Content-Disposition": `attachment; filename="failed-mail-${item.id}.eml"`,
+      },
+    });
+  }),
+
+  http.get(`${API}/failed-inbox/:id`, ({ params }) => {
+    const item = failedById(String(params.id));
+    if (!item) return fail(404, "FAILED_ITEM_NOT_FOUND", "Failed inbox item not found.");
+    if (item.status === "unread") {
+      item.status = "read";
+      item.updatedAt = new Date().toISOString();
+    }
+    return ok({
+      ...item,
+      body: {
+        text: `This mocked message to ${item.rcptTo} could not be delivered.\n\n${item.errorSummary ?? "Forwarding failed."}`,
+        html: null,
+        headers: [
+          { key: "From", value: item.headerFrom ?? item.mailFrom ?? "Unknown" },
+          { key: "To", value: item.rcptTo },
+          { key: "Subject", value: item.subject ?? "" },
+        ],
+      },
+    });
+  }),
+
+  http.patch(`${API}/failed-inbox/:id`, async ({ params, request }) => {
+    const item = failedById(String(params.id));
+    if (!item) return fail(404, "FAILED_ITEM_NOT_FOUND", "Failed inbox item not found.");
+    const body = await bodyOf(request);
+    if (
+      !body ||
+      typeof body.status !== "string" ||
+      !FAILED_STATUSES.includes(body.status as never)
+    ) {
+      return fail(400, "INVALID_STATUS", "Invalid failed inbox status.");
+    }
+    item.status = body.status as (typeof FAILED_STATUSES)[number];
+    item.updatedAt = new Date().toISOString();
+    return ok({ updated: true });
+  }),
+
+  http.delete(`${API}/failed-inbox/:id`, ({ params }) => {
+    const index = mockState.failedItems.findIndex((item) => item.id === String(params.id));
+    if (index < 0) return fail(404, "FAILED_ITEM_NOT_FOUND", "Failed inbox item not found.");
+    mockState.failedItems.splice(index, 1);
+    return empty();
+  }),
+];
