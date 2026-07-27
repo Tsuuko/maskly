@@ -25,6 +25,25 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return payload.data;
 }
 
+export async function download(path: string): Promise<void> {
+  const response = await fetch(path);
+  if (!response.ok) {
+    const payload = (await response.json()) as ApiResponse<never>;
+    throw new ClientError(
+      payload.error?.code ?? "DOWNLOAD_FAILED",
+      payload.error?.message ?? "Download failed.",
+    );
+  }
+  const disposition = response.headers.get("Content-Disposition");
+  const filename = disposition?.match(/filename="([^"]+)"/)?.[1] ?? "download";
+  const url = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 export function query(values: Record<string, string | number | null | undefined>) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(values))

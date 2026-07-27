@@ -86,6 +86,13 @@ function optionalString(value: unknown): string | null | undefined {
   return typeof value === "string" ? value.trim() : undefined;
 }
 
+function invalidOptionalString(body: JsonRecord, fields: readonly string[]) {
+  return fields.find((field) => {
+    const value = body[field];
+    return value !== undefined && value !== null && typeof value !== "string";
+  });
+}
+
 function aliasById(id: string) {
   return mockState.aliases.find((alias) => alias.id === id);
 }
@@ -118,11 +125,30 @@ export const handlers = [
     ) {
       return fail(400, "INVALID_RANDOM_LENGTH", "Random lengths must be between 4 and 32.");
     }
-    const defaultId = body.defaultDestinationId ?? mockState.settings.defaultDestinationId;
-    const catchAllIds = body.catchAllDestinationIds ?? mockState.settings.catchAllDestinationIds;
+    if (
+      body.defaultDestinationId !== undefined &&
+      body.defaultDestinationId !== null &&
+      typeof body.defaultDestinationId !== "string"
+    ) {
+      return fail(400, "INVALID_INPUT", "defaultDestinationId must be a string or null.");
+    }
+    if (
+      body.catchAllDestinationIds !== undefined &&
+      (!Array.isArray(body.catchAllDestinationIds) ||
+        !body.catchAllDestinationIds.every((id) => typeof id === "string"))
+    ) {
+      return fail(400, "INVALID_INPUT", "catchAllDestinationIds must be an array of strings.");
+    }
+    const defaultId =
+      body.defaultDestinationId === undefined
+        ? mockState.settings.defaultDestinationId
+        : optionalString(body.defaultDestinationId);
+    const catchAllIds =
+      body.catchAllDestinationIds === undefined
+        ? mockState.settings.catchAllDestinationIds
+        : [...new Set(body.catchAllDestinationIds as string[])];
     const selectedIds = [
-      ...(typeof defaultId === "string" ? [defaultId] : []),
-      ...(Array.isArray(catchAllIds) ? catchAllIds : []),
+      ...new Set([...(typeof defaultId === "string" ? [defaultId] : []), ...catchAllIds]),
     ];
     if (verifiedDestinationIds(selectedIds) === null) {
       return fail(400, "DESTINATION_NOT_VERIFIED", "Every selected destination must be verified.");
@@ -130,16 +156,11 @@ export const handlers = [
     mockState.settings = {
       ...mockState.settings,
       defaultDestinationId: typeof defaultId === "string" ? defaultId : null,
-      catchAllDestinationIds: mockState.settings.catchAllDestinationIds,
+      catchAllDestinationIds: catchAllIds,
       defaultGenerationMode: mode as GenerationMode,
       defaultSiteRandomLength: siteLength,
       defaultRandomLength: randomLength,
     };
-    if (Array.isArray(catchAllIds)) {
-      mockState.settings.catchAllDestinationIds = [
-        ...new Set(catchAllIds.filter((id): id is string => typeof id === "string")),
-      ];
-    }
     return ok({ updated: true });
   }),
 
@@ -154,6 +175,8 @@ export const handlers = [
     const statuses = (url.searchParams.get("status") ?? "active,disabled,deleted")
       .split(",")
       .filter((status): status is AliasStatus => ALIAS_STATUSES.includes(status as AliasStatus));
+    if (!statuses.length)
+      return fail(400, "INVALID_STATUS", "At least one valid status is required.");
     const aliases = mockState.aliases.filter((alias) => statuses.includes(alias.status));
     if ((url.searchParams.get("format") ?? "json") !== "csv") {
       return new HttpResponse(JSON.stringify(aliases, null, 2), {
@@ -218,6 +241,9 @@ export const handlers = [
   http.post(`${API}/aliases`, async ({ request }) => {
     const body = await bodyOf(request);
     if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
+    const invalidField = invalidOptionalString(body, ["label", "siteUrl", "siteKey", "note"]);
+    if (invalidField)
+      return fail(400, "INVALID_INPUT", `${invalidField} must be a string or null.`);
     if (
       typeof body.generationMode !== "string" ||
       !GENERATION_MODES.includes(body.generationMode as GenerationMode)
@@ -293,24 +319,33 @@ export const handlers = [
     if (!alias) return fail(404, "ALIAS_NOT_FOUND", "Alias not found.");
     const body = await bodyOf(request);
     if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
+    const invalidField = invalidOptionalString(body, ["label", "siteUrl", "siteKey", "note"]);
+    if (invalidField)
+      return fail(400, "INVALID_INPUT", `${invalidField} must be a string or null.`);
+    let nextStatus = alias.status;
+    let nextDeletedAt = alias.deletedAt;
     if (body.status !== undefined) {
       if (typeof body.status !== "string" || !ALIAS_STATUSES.includes(body.status as AliasStatus)) {
         return fail(400, "INVALID_STATUS", "Invalid alias status.");
       }
-      alias.status = body.status as AliasStatus;
-      alias.deletedAt = alias.status === "deleted" ? new Date().toISOString() : null;
+      nextStatus = body.status as AliasStatus;
+      nextDeletedAt = nextStatus === "deleted" ? new Date().toISOString() : null;
     }
+    let destinationIds = alias.destinationIds;
+    if (body.destinationIds !== undefined) {
+      const verifiedIds = verifiedDestinationIds(body.destinationIds);
+      if (!verifiedIds?.length) {
+        return fail(400, "DESTINATION_REQUIRED", "At least one verified destination is required.");
+      }
+      destinationIds = verifiedIds;
+    }
+    alias.status = nextStatus;
+    alias.deletedAt = nextDeletedAt;
     for (const field of ["label", "siteUrl", "siteKey", "note"] as const) {
       if (body[field] !== undefined) alias[field] = optionalString(body[field]) ?? null;
     }
-    if (body.destinationIds !== undefined) {
-      const destinationIds = verifiedDestinationIds(body.destinationIds);
-      if (!destinationIds?.length) {
-        return fail(400, "DESTINATION_REQUIRED", "At least one verified destination is required.");
-      }
-      alias.destinationIds = destinationIds;
-      alias.destinations = selectedDestinations(destinationIds);
-    }
+    alias.destinationIds = destinationIds;
+    alias.destinations = selectedDestinations(destinationIds);
     alias.updatedAt = new Date().toISOString();
     return ok(alias);
   }),
@@ -337,8 +372,11 @@ export const handlers = [
   http.get(`${API}/logs`, ({ request }) => {
     const url = new URL(request.url);
     const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
-    const listFilter = (parameter: string, value: string) => {
-      const selected = url.searchParams.get(parameter)?.split(",").filter(Boolean);
+    const listFilter = (parameter: string, value: string, allowed: readonly string[]) => {
+      const selected = url.searchParams
+        .get(parameter)
+        ?.split(",")
+        .filter((item) => allowed.includes(item));
       return !selected?.length || selected.includes(value);
     };
     const dateFilter = (parameter: string, value: string, comparison: "from" | "to") => {
@@ -356,9 +394,24 @@ export const handlers = [
             includes(value, query),
           ),
       )
-      .filter((log) => listFilter("result", log.result))
-      .filter((log) => listFilter("alias_status", log.aliasStatus))
-      .filter((log) => listFilter("route_type", log.routeType))
+      .filter((log) =>
+        listFilter("result", log.result, [
+          "forwarded",
+          "catch_all_forwarded",
+          "partial_failed",
+          "failed",
+          "rejected",
+        ]),
+      )
+      .filter((log) =>
+        listFilter("alias_status", log.aliasStatus, [
+          "registered",
+          "unregistered",
+          "disabled",
+          "deleted",
+        ]),
+      )
+      .filter((log) => listFilter("route_type", log.routeType, ["alias", "catch_all", "reject"]))
       .filter((log) => dateFilter("from", log.receivedAt, "from"))
       .filter((log) => dateFilter("to", log.receivedAt, "to"))
       .sort((left, right) => right.receivedAt.localeCompare(left.receivedAt));

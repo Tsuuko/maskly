@@ -17,7 +17,11 @@ async function enableApiMocking() {
   });
 }
 
-await enableApiMocking();
+try {
+  await enableApiMocking();
+} catch (error) {
+  console.error("API mocking could not be started. Continuing without mocks.", error);
+}
 createRoot(root).render(
   <StrictMode>
     <BrowserRouter>

@@ -2,7 +2,7 @@ import type { FailedInboxItem } from "@maskly/shared";
 import { Archive, Download, Mail, MailOpen, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, query } from "../api.js";
+import { api, download, query } from "../api.js";
 import {
   Badge,
   Dialog,
@@ -236,10 +236,14 @@ export function FailedInboxPage() {
                 </dl>
               </details>
               <footer className="dialog-actions">
-                <a className="button secondary" href={`/api/failed-inbox/${detail.id}/raw`}>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => download(`/api/failed-inbox/${detail.id}/raw`).catch(setError)}
+                >
                   <Download size={17} />
                   Download raw MIME
-                </a>
+                </button>
                 <button type="button" className="button danger" onClick={() => remove(detail)}>
                   <Trash2 size={17} />
                   Delete

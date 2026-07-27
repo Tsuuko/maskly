@@ -1,7 +1,7 @@
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
 import { ArchiveRestore, Copy, Download, MoreHorizontal, Plus, Power, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, query } from "../api.js";
+import { api, download, query } from "../api.js";
 import {
   Badge,
   Dialog,
@@ -72,13 +72,16 @@ export function AliasesPage() {
           <h1>Aliases</h1>
         </div>
         <div className="header-actions">
-          <a
+          <button
+            type="button"
             className="button secondary"
-            href={`/api/aliases/export${query({ format: "csv", status })}`}
+            onClick={() =>
+              download(`/api/aliases/export${query({ format: "csv", status })}`).catch(setError)
+            }
           >
             <Download size={17} />
             Export
-          </a>
+          </button>
           <button type="button" className="button primary" onClick={() => setEditing("new")}>
             <Plus size={17} />
             Create alias

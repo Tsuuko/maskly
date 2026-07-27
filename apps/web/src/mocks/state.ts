@@ -30,13 +30,14 @@ function alias(
     note: options.note ?? null,
     status,
     generationMode: options.generationMode ?? "site_random",
-    randomLength: options.randomLength ?? 6,
+    randomLength: options.randomLength !== undefined ? options.randomLength : 6,
     destinationIds: options.destinationIds ?? ["dst_main"],
     destinations: options.destinations ?? [mainDestination],
     createdAt,
     updatedAt: options.updatedAt ?? createdAt,
     deletedAt: status === "deleted" ? "2026-07-27T10:00:00.000Z" : null,
-    lastReceivedAt: options.lastReceivedAt ?? "2026-07-27T15:42:00.000Z",
+    lastReceivedAt:
+      options.lastReceivedAt !== undefined ? options.lastReceivedAt : "2026-07-27T15:42:00.000Z",
     receiveCount: options.receiveCount ?? 12,
   };
 }

@@ -26,6 +26,14 @@ describe("Web API mocks", () => {
     expect(update.ok).toBe(true);
     expect(mockState.settings.defaultRandomLength).toBe(16);
     expect(mockState.settings.catchAllDestinationIds).toEqual(["dst_main"]);
+
+    const clear = await request("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ defaultDestinationId: null }),
+    });
+    expect(clear.ok).toBe(true);
+    expect(mockState.settings.defaultDestinationId).toBeNull();
   });
 
   it("filters aliases and creates a manual alias", async () => {
@@ -58,11 +66,62 @@ describe("Web API mocks", () => {
     expect(mockState.aliases.some((alias) => alias.id === "als_github")).toBe(false);
   });
 
+  it("keeps alias updates atomic when destination validation fails", async () => {
+    const alias = mockState.aliases.find((item) => item.id === "als_github");
+    const response = await request("/api/aliases/als_github", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "deleted", destinationIds: ["dst_pending"] }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(alias?.status).toBe("active");
+    expect(alias?.deletedAt).toBeNull();
+  });
+
+  it("rejects invalid optional string values without clearing fields", async () => {
+    const alias = mockState.aliases.find((item) => item.id === "als_github");
+    const response = await request("/api/aliases/als_github", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label: 42 }),
+    });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe("INVALID_INPUT");
+    expect(alias?.label).toBe("GitHub");
+  });
+
+  it("serves export and raw MIME downloads through fetch handlers", async () => {
+    const exported = await request("/api/aliases/export?format=csv&status=active");
+    expect(exported.headers.get("Content-Disposition")).toContain("maskly-aliases.csv");
+    expect(await exported.text()).toContain("github-p7m2qx@alias.maskly.test");
+
+    const raw = await request("/api/failed-inbox/fin_github/raw");
+    expect(raw.headers.get("Content-Type")).toContain("message/rfc822");
+    expect(await raw.text()).toContain("Security alert for your repository");
+  });
+
+  it("matches Worker behavior for invalid list filters", async () => {
+    const logs = await request("/api/logs?result=unknown");
+    expect((await logs.json()).data.total).toBe(mockState.logs.length);
+
+    const exported = await request("/api/aliases/export?status=unknown");
+    expect(exported.status).toBe(400);
+    expect((await exported.json()).error.code).toBe("INVALID_STATUS");
+  });
+
   it("marks a failed inbox item as read when opening details", async () => {
     const response = await request("/api/failed-inbox/fin_github");
     const detail = (await response.json()).data;
     expect(detail.status).toBe("read");
     expect(detail.body.text).toContain("could not be delivered");
     expect(mockState.failedItems.find((item) => item.id === "fin_github")?.status).toBe("read");
+  });
+
+  it("preserves nullable alias fixture values", () => {
+    const deleted = mockState.aliases.find((alias) => alias.id === "als_deleted");
+    expect(deleted?.randomLength).toBeNull();
+    expect(deleted?.lastReceivedAt).toBeNull();
   });
 });
