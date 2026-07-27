@@ -2,7 +2,7 @@ import type { Alias } from "@maskly/shared";
 import { Copy, ExternalLink, Plus, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { type ExtensionSettings, getSettings } from "../background.js";
+import { type ExtensionSettings, getSettings } from "../../utils/settings.js";
 import "./style.css";
 
 type Site = {
@@ -145,6 +145,17 @@ function Options({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     getSettings().then(setSettings);
   }, []);
+  async function save() {
+    try {
+      const origin = new URL(settings.apiEndpoint).origin;
+      const granted = await browser.permissions.request({ origins: [`${origin}/*`] });
+      if (!granted) return;
+      await browser.runtime.sendMessage({ type: "save-settings", settings });
+      onClose();
+    } catch {
+      return;
+    }
+  }
   return (
     <section className="options">
       <h2>Connection</h2>
@@ -175,14 +186,7 @@ function Options({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={onClose}>
           Cancel
         </button>
-        <button
-          type="button"
-          className="primary"
-          onClick={async () => {
-            await browser.runtime.sendMessage({ type: "save-settings", settings });
-            onClose();
-          }}
-        >
+        <button type="button" className="primary" onClick={save}>
           Save
         </button>
       </footer>

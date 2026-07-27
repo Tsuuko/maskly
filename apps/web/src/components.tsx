@@ -86,14 +86,7 @@ export function Dialog({
   wide?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      className="dialog-backdrop"
-      aria-label={`Close ${title}`}
-      onMouseDown={(event) => {
-        if (event.currentTarget === event.target) onClose();
-      }}
-    >
+    <div className="dialog-backdrop">
       <section
         className={`dialog ${wide ? "dialog-wide" : ""}`}
         role="dialog"
@@ -108,7 +101,7 @@ export function Dialog({
         </header>
         {children}
       </section>
-    </button>
+    </div>
   );
 }
 export function Pagination({

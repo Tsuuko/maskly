@@ -172,11 +172,7 @@ export function toFullAddress(localPart: string, domain: string): string {
 export function siteKeyFromUrl(url: string): string {
   try {
     const hostname = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-    const labels = hostname.split(".");
-    if (labels.length <= 2) return hostname;
-    const secondLevelCountryTlds = new Set(["co.jp", "co.uk", "com.au", "co.nz"]);
-    const suffix = labels.slice(-2).join(".");
-    return secondLevelCountryTlds.has(suffix) ? labels.slice(-3).join(".") : suffix;
+    return getDomain(hostname) ?? hostname;
   } catch {
     return "";
   }
@@ -199,3 +195,5 @@ export function parseJsonArray(value: string | null | undefined): string[] {
 export function toIso(value: string | Date): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
+
+import { getDomain } from "tldts";

@@ -6,6 +6,7 @@ export default defineConfig({
     name: "maskly",
     description: "Create and copy private email aliases for the current site.",
     permissions: ["activeTab", "storage", "tabs"],
+    optional_host_permissions: ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
     action: { default_title: "maskly" },
     version: normalizeVersion(process.env.WXT_VERSION),
   },
