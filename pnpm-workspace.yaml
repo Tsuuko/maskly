@@ -10,7 +10,9 @@ catalog:
 allowBuilds:
   esbuild: true
   sharp: true
+  spawn-sync: true
   workerd: true
 
 minimumReleaseAgeExclude:
   - '@cloudflare/workers-types@5.20260727.1'
+  - wxt@0.21.1
