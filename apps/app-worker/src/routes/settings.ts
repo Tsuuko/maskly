@@ -1,0 +1,151 @@
+import {
+  type DestinationStatus,
+  GENERATION_MODES,
+  parseJsonArray,
+  randomId,
+  validateRandomLength,
+} from "@maskly/shared";
+import { Hono } from "hono";
+import { ApiError, asRecord, ok, optionalString, placeholders, stringArray } from "../http.js";
+import type { AppBindings } from "../types.js";
+
+type SettingsRow = {
+  default_destination_id: string | null;
+  catch_all_destination_ids: string;
+  default_generation_mode: "site_random" | "random" | "manual";
+  default_site_random_length: number;
+  default_random_length: number;
+  updated_at: string;
+};
+type DestinationRow = {
+  id: string;
+  email: string;
+  status: DestinationStatus;
+  last_synced_at: string;
+};
+type CloudflareAddress = { id: string; email: string; verified?: string | null; created?: string };
+type CloudflareResponse = {
+  success: boolean;
+  result?: CloudflareAddress[];
+  errors?: Array<{ message?: string }>;
+};
+
+export const settingsRoutes = new Hono<AppBindings>();
+
+settingsRoutes.get("/settings", async (c) => {
+  const [settings, destinations] = await Promise.all([
+    c.env.DB.prepare("SELECT * FROM settings WHERE id = 1").first<SettingsRow>(),
+    c.env.DB.prepare(
+      "SELECT id, email, status, last_synced_at FROM destinations ORDER BY email",
+    ).all<DestinationRow>(),
+  ]);
+  if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
+  return ok(c, {
+    emailDomain: c.env.MASKLY_EMAIL_DOMAIN,
+    defaultDestinationId: settings.default_destination_id,
+    catchAllDestinationIds: parseJsonArray(settings.catch_all_destination_ids),
+    defaultGenerationMode: settings.default_generation_mode,
+    defaultSiteRandomLength: settings.default_site_random_length,
+    defaultRandomLength: settings.default_random_length,
+    lastDestinationSyncAt: destinations.results[0]?.last_synced_at ?? null,
+    destinations: destinations.results.map(({ id, email, status }) => ({ id, email, status })),
+  });
+});
+
+settingsRoutes.patch("/settings", async (c) => {
+  const body = asRecord(await c.req.json<unknown>());
+  const current = await c.env.DB.prepare(
+    "SELECT * FROM settings WHERE id = 1",
+  ).first<SettingsRow>();
+  if (!current) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
+
+  const defaultDestinationId =
+    body.defaultDestinationId === undefined
+      ? current.default_destination_id
+      : optionalString(body.defaultDestinationId, "defaultDestinationId");
+  const catchAllIds =
+    body.catchAllDestinationIds === undefined
+      ? parseJsonArray(current.catch_all_destination_ids)
+      : stringArray(body.catchAllDestinationIds, "catchAllDestinationIds");
+  const mode = body.defaultGenerationMode ?? current.default_generation_mode;
+  if (typeof mode !== "string" || !GENERATION_MODES.includes(mode as never)) {
+    throw new ApiError(400, "INVALID_GENERATION_MODE", "Invalid default generation mode.");
+  }
+  const siteLength = numberField(body.defaultSiteRandomLength, current.default_site_random_length);
+  const randomLength = numberField(body.defaultRandomLength, current.default_random_length);
+  if (validateRandomLength(siteLength) || validateRandomLength(randomLength)) {
+    throw new ApiError(400, "INVALID_RANDOM_LENGTH", "Random lengths must be between 4 and 32.");
+  }
+  const selectedIds = [
+    ...new Set([...(defaultDestinationId ? [defaultDestinationId] : []), ...catchAllIds]),
+  ];
+  await requireVerified(c.env.DB, selectedIds);
+
+  await c.env.DB.prepare(
+    `UPDATE settings SET default_destination_id = ?, catch_all_destination_ids = ?, default_generation_mode = ?, default_site_random_length = ?, default_random_length = ?, updated_at = ? WHERE id = 1`,
+  )
+    .bind(
+      defaultDestinationId,
+      JSON.stringify(catchAllIds),
+      mode,
+      siteLength,
+      randomLength,
+      new Date().toISOString(),
+    )
+    .run();
+  return ok(c, { updated: true });
+});
+
+settingsRoutes.post("/destinations/sync", async (c) => {
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${c.env.CLOUDFLARE_ACCOUNT_ID}/email/routing/addresses`,
+    {
+      headers: { Authorization: `Bearer ${c.env.CLOUDFLARE_API_TOKEN}` },
+    },
+  );
+  const payload = await response.json<CloudflareResponse>();
+  if (!response.ok || !payload.success || !payload.result) {
+    throw new ApiError(
+      500,
+      "DESTINATION_SYNC_FAILED",
+      payload.errors?.[0]?.message ?? "Cloudflare destination sync failed.",
+    );
+  }
+  const syncedAt = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      "UPDATE destinations SET status = 'unavailable', updated_at = ?, last_synced_at = ?",
+    ).bind(syncedAt, syncedAt),
+  ];
+  for (const address of payload.result) {
+    const status: DestinationStatus = address.verified ? "verified" : "pending";
+    statements.push(
+      c.env.DB.prepare(
+        `INSERT INTO destinations (id, cloudflare_address_id, email, status, last_synced_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET cloudflare_address_id = excluded.cloudflare_address_id, status = excluded.status, last_synced_at = excluded.last_synced_at, updated_at = excluded.updated_at`,
+      ).bind(randomId("dst"), address.id, address.email.toLowerCase(), status, syncedAt, syncedAt),
+    );
+  }
+  await c.env.DB.batch(statements);
+  return ok(c, { syncedAt, count: payload.result.length });
+});
+
+function numberField(value: unknown, fallback: number): number {
+  return value === undefined ? fallback : typeof value === "number" ? value : Number.NaN;
+}
+
+export async function requireVerified(db: D1Database, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const found = await db
+    .prepare(
+      `SELECT id FROM destinations WHERE status = 'verified' AND id IN (${placeholders(ids.length)})`,
+    )
+    .bind(...ids)
+    .all<{ id: string }>();
+  if (found.results.length !== ids.length) {
+    throw new ApiError(
+      400,
+      "DESTINATION_NOT_VERIFIED",
+      "Every selected destination must be verified.",
+    );
+  }
+}

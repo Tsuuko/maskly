@@ -1,0 +1,30 @@
+{
+  "name": "@maskly/app-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "lint": "biome check src",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@maskly/db": "workspace:*",
+    "@maskly/shared": "workspace:*",
+    "hono": "4.12.32",
+    "postal-mime": "2.7.5",
+    "sanitize-html": "2.17.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/sanitize-html": "2.16.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "4.114.0"
+  }
+}

@@ -1,0 +1,81 @@
+import { siteKeyFromUrl, siteLabelFromKey } from "@maskly/shared";
+import { Hono } from "hono";
+import { ApiError, asRecord, ok } from "../http.js";
+import { type AliasRow, mapAlias } from "../mappers.js";
+import type { AppBindings } from "../types.js";
+import { aliasRoutes } from "./aliases.js";
+
+export const extensionRoutes = new Hono<AppBindings>();
+const ALIAS_SELECT = `SELECT a.*, COALESCE((SELECT json_group_array(json_object('id', d.id, 'email', d.email, 'status', d.status)) FROM alias_destinations ad JOIN destinations d ON d.id = ad.destination_id WHERE ad.alias_id = a.id), '[]') AS destinations_json FROM aliases a`;
+
+extensionRoutes.get("/extension/site", async (c) => {
+  const url = c.req.query("url");
+  if (!url) throw new ApiError(400, "URL_REQUIRED", "Current page URL is required.");
+  const siteKey = siteKeyFromUrl(url);
+  if (!siteKey) throw new ApiError(400, "INVALID_URL", "Current page URL is invalid.");
+  const [rows, settings] = await Promise.all([
+    c.env.DB.prepare(
+      `${ALIAS_SELECT} WHERE a.site_key = ? AND a.status = 'active' ORDER BY a.created_at DESC`,
+    )
+      .bind(siteKey)
+      .all<AliasRow>(),
+    c.env.DB.prepare(
+      "SELECT default_generation_mode, default_site_random_length, default_random_length FROM settings WHERE id = 1",
+    ).first<{
+      default_generation_mode: string;
+      default_site_random_length: number;
+      default_random_length: number;
+    }>(),
+  ]);
+  return ok(c, {
+    siteKey,
+    siteLabel: siteLabelFromKey(siteKey),
+    aliases: rows.results.map((row) => mapAlias(row, c.env.MASKLY_EMAIL_DOMAIN)),
+    defaults: settings,
+  });
+});
+
+extensionRoutes.post("/extension/aliases", async (c) => {
+  const body = asRecord(await c.req.json<unknown>());
+  if (typeof body.siteUrl !== "string")
+    throw new ApiError(400, "URL_REQUIRED", "Site URL is required.");
+  const settings = await c.env.DB.prepare(
+    `SELECT s.default_destination_id, s.default_site_random_length, s.default_random_length, d.status FROM settings s LEFT JOIN destinations d ON d.id = s.default_destination_id WHERE s.id = 1`,
+  ).first<{
+    default_destination_id: string | null;
+    default_site_random_length: number;
+    default_random_length: number;
+    status: string | null;
+  }>();
+  if (!settings?.default_destination_id || settings.status !== "verified")
+    throw new ApiError(
+      400,
+      "DEFAULT_DESTINATION_UNAVAILABLE",
+      "A verified default destination is required.",
+    );
+  const mode = body.generationMode === "random" ? "random" : "site_random";
+  const siteKey = siteKeyFromUrl(body.siteUrl);
+  const forwardedBody = {
+    generationMode: mode,
+    siteName: siteLabelFromKey(siteKey),
+    randomLength:
+      typeof body.randomLength === "number"
+        ? body.randomLength
+        : mode === "random"
+          ? settings.default_random_length
+          : settings.default_site_random_length,
+    destinationIds: [settings.default_destination_id],
+    siteUrl: body.siteUrl,
+    siteKey,
+    label: siteLabelFromKey(siteKey),
+  };
+  return aliasRoutes.request(
+    "/aliases",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(forwardedBody),
+    },
+    c.env,
+  );
+});

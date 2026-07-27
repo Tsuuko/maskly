@@ -1,0 +1,287 @@
+import {
+  ALIAS_STATUSES,
+  type AliasStatus,
+  GENERATION_MODES,
+  type GenerationMode,
+  generateLocalPart,
+  normalizeLocalPart,
+  randomId,
+  siteKeyFromUrl,
+  validateLocalPart,
+  validateRandomLength,
+} from "@maskly/shared";
+import { Hono } from "hono";
+import {
+  ApiError,
+  asRecord,
+  empty,
+  ok,
+  optionalString,
+  paged,
+  pageParams,
+  placeholders,
+  stringArray,
+} from "../http.js";
+import { type AliasRow, mapAlias } from "../mappers.js";
+import type { AppBindings } from "../types.js";
+import { requireVerified } from "./settings.js";
+
+const ALIAS_SELECT = `SELECT a.*, COALESCE((SELECT json_group_array(json_object('id', d.id, 'email', d.email, 'status', d.status)) FROM alias_destinations ad JOIN destinations d ON d.id = ad.destination_id WHERE ad.alias_id = a.id), '[]') AS destinations_json FROM aliases a`;
+export const aliasRoutes = new Hono<AppBindings>();
+
+aliasRoutes.get("/aliases/export", async (c) => {
+  const statuses = parseStatuses(c.req.query("status") ?? "active,disabled,deleted");
+  const rows = await c.env.DB.prepare(
+    `${ALIAS_SELECT} WHERE a.status IN (${placeholders(statuses.length)}) ORDER BY a.created_at DESC`,
+  )
+    .bind(...statuses)
+    .all<AliasRow>();
+  const aliases = rows.results.map((row) => mapAlias(row, c.env.MASKLY_EMAIL_DOMAIN));
+  if ((c.req.query("format") ?? "json") === "csv") {
+    const csv = [
+      "alias,label,site_url,status,destinations,received_count,last_received_at,created_at",
+      ...aliases.map((alias) =>
+        [
+          alias.fullAddress,
+          alias.label,
+          alias.siteUrl,
+          alias.status,
+          alias.destinations.map((d) => d.email).join(";"),
+          alias.receiveCount,
+          alias.lastReceivedAt,
+          alias.createdAt,
+        ]
+          .map(csvCell)
+          .join(","),
+      ),
+    ].join("\n");
+    return new Response(csv, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="maskly-aliases.csv"',
+      },
+    });
+  }
+  return new Response(JSON.stringify(aliases, null, 2), {
+    headers: {
+      "Content-Type": "application/json",
+      "Content-Disposition": 'attachment; filename="maskly-aliases.json"',
+    },
+  });
+});
+
+aliasRoutes.get("/aliases", async (c) => {
+  const url = new URL(c.req.url);
+  const { page, limit, offset } = pageParams(url);
+  const clauses: string[] = [];
+  const bindings: unknown[] = [];
+  const statuses = parseStatuses(url.searchParams.get("status") ?? "active");
+  clauses.push(`a.status IN (${placeholders(statuses.length)})`);
+  bindings.push(...statuses);
+  const q = url.searchParams.get("q")?.trim();
+  if (q) {
+    clauses.push(
+      `(a.local_part LIKE ? OR a.label LIKE ? OR a.site_url LIKE ? OR a.note LIKE ? OR EXISTS (SELECT 1 FROM alias_destinations ax JOIN destinations dx ON dx.id = ax.destination_id WHERE ax.alias_id = a.id AND dx.email LIKE ?))`,
+    );
+    bindings.push(...Array(5).fill(`%${q}%`));
+  }
+  const siteKey = url.searchParams.get("site_key");
+  if (siteKey) {
+    clauses.push("a.site_key = ?");
+    bindings.push(siteKey);
+  }
+  const destinationId = url.searchParams.get("destination_id");
+  if (destinationId) {
+    clauses.push(
+      "EXISTS (SELECT 1 FROM alias_destinations af WHERE af.alias_id = a.id AND af.destination_id = ?)",
+    );
+    bindings.push(destinationId);
+  }
+  const where = `WHERE ${clauses.join(" AND ")}`;
+  const sort = url.searchParams.get("sort") === "oldest" ? "a.created_at ASC" : "a.created_at DESC";
+  const [rows, count] = await Promise.all([
+    c.env.DB.prepare(`${ALIAS_SELECT} ${where} ORDER BY ${sort} LIMIT ? OFFSET ?`)
+      .bind(...bindings, limit, offset)
+      .all<AliasRow>(),
+    c.env.DB.prepare(`SELECT COUNT(*) AS count FROM aliases a ${where}`)
+      .bind(...bindings)
+      .first<{ count: number }>(),
+  ]);
+  return ok(
+    c,
+    paged(
+      rows.results.map((row) => mapAlias(row, c.env.MASKLY_EMAIL_DOMAIN)),
+      page,
+      limit,
+      count?.count ?? 0,
+    ),
+  );
+});
+
+aliasRoutes.post("/aliases", async (c) => {
+  const body = asRecord(await c.req.json<unknown>());
+  const requestedMode = body.generationMode;
+  if (
+    typeof requestedMode !== "string" ||
+    !GENERATION_MODES.includes(requestedMode as GenerationMode)
+  ) {
+    throw new ApiError(400, "INVALID_GENERATION_MODE", "Invalid generation mode.");
+  }
+  const mode = requestedMode as GenerationMode;
+  const destinationIds = stringArray(body.destinationIds, "destinationIds");
+  if (destinationIds.length === 0)
+    throw new ApiError(400, "DESTINATION_REQUIRED", "At least one destination is required.");
+  await requireVerified(c.env.DB, destinationIds);
+  const randomLength =
+    mode === "manual" ? null : numberOr(body.randomLength, mode === "site_random" ? 6 : 12);
+  if (randomLength !== null && validateRandomLength(randomLength))
+    throw new ApiError(400, "INVALID_RANDOM_LENGTH", "Random length must be between 4 and 32.");
+  for (let attempt = 0; attempt < (mode === "manual" ? 1 : 10); attempt++) {
+    const localPart =
+      mode === "manual"
+        ? normalizeLocalPart(requiredString(body.localPart, "localPart"))
+        : generateLocalPart(mode, {
+            ...(typeof body.siteName === "string" ? { siteName: body.siteName } : {}),
+            randomLength: randomLength ?? 12,
+          });
+    const validationError = validateLocalPart(localPart);
+    if (validationError) throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
+    try {
+      const id = randomId("als");
+      const now = new Date().toISOString();
+      const siteUrl = optionalString(body.siteUrl, "siteUrl");
+      const siteKey =
+        optionalString(body.siteKey, "siteKey") ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null);
+      await c.env.DB.batch([
+        c.env.DB.prepare(
+          `INSERT INTO aliases (id, local_part, label, site_url, site_key, note, generation_mode, random_length, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          id,
+          localPart,
+          optionalString(body.label, "label") ?? null,
+          siteUrl ?? null,
+          siteKey,
+          optionalString(body.note, "note") ?? null,
+          mode,
+          randomLength,
+          now,
+          now,
+        ),
+        ...destinationIds.map((destinationId) =>
+          c.env.DB.prepare(
+            "INSERT INTO alias_destinations (alias_id, destination_id) VALUES (?, ?)",
+          ).bind(id, destinationId),
+        ),
+      ]);
+      return ok(c, await getAlias(c.env.DB, id, c.env.MASKLY_EMAIL_DOMAIN), 201);
+    } catch (error) {
+      if (!isUnique(error) || mode === "manual" || attempt === 9)
+        throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+    }
+  }
+  throw new ApiError(409, "ALIAS_GENERATION_FAILED", "Could not generate a unique alias.");
+});
+
+aliasRoutes.get("/aliases/:id", async (c) =>
+  ok(c, await getAlias(c.env.DB, c.req.param("id"), c.env.MASKLY_EMAIL_DOMAIN)),
+);
+
+aliasRoutes.patch("/aliases/:id", async (c) => {
+  const id = c.req.param("id");
+  await getAlias(c.env.DB, id, c.env.MASKLY_EMAIL_DOMAIN);
+  const body = asRecord(await c.req.json<unknown>());
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  for (const [field, column] of [
+    ["label", "label"],
+    ["siteUrl", "site_url"],
+    ["siteKey", "site_key"],
+    ["note", "note"],
+  ] as const) {
+    if (body[field] !== undefined) {
+      sets.push(`${column} = ?`);
+      values.push(optionalString(body[field], field) ?? null);
+    }
+  }
+  if (body.status !== undefined) {
+    if (typeof body.status !== "string" || !ALIAS_STATUSES.includes(body.status as AliasStatus))
+      throw new ApiError(400, "INVALID_STATUS", "Invalid alias status.");
+    sets.push("status = ?", "deleted_at = ?");
+    values.push(body.status, body.status === "deleted" ? new Date().toISOString() : null);
+  }
+  const statements: D1PreparedStatement[] = [];
+  if (sets.length) {
+    sets.push("updated_at = ?");
+    values.push(new Date().toISOString(), id);
+    statements.push(
+      c.env.DB.prepare(`UPDATE aliases SET ${sets.join(", ")} WHERE id = ?`).bind(...values),
+    );
+  }
+  if (body.destinationIds !== undefined) {
+    const ids = stringArray(body.destinationIds, "destinationIds");
+    if (!ids.length)
+      throw new ApiError(400, "DESTINATION_REQUIRED", "At least one destination is required.");
+    await requireVerified(c.env.DB, ids);
+    statements.push(
+      c.env.DB.prepare("DELETE FROM alias_destinations WHERE alias_id = ?").bind(id),
+      ...ids.map((destinationId) =>
+        c.env.DB.prepare(
+          "INSERT INTO alias_destinations (alias_id, destination_id) VALUES (?, ?)",
+        ).bind(id, destinationId),
+      ),
+    );
+  }
+  if (statements.length) await c.env.DB.batch(statements);
+  return ok(c, await getAlias(c.env.DB, id, c.env.MASKLY_EMAIL_DOMAIN));
+});
+
+aliasRoutes.delete("/aliases/:id/permanent", async (c) => {
+  const result = await c.env.DB.prepare("DELETE FROM aliases WHERE id = ? AND status = 'deleted'")
+    .bind(c.req.param("id"))
+    .run();
+  if (!result.meta.changes)
+    throw new ApiError(
+      409,
+      "ALIAS_NOT_DELETED",
+      "Only deleted aliases can be permanently removed.",
+    );
+  return empty(c);
+});
+aliasRoutes.delete("/aliases/:id", async (c) => {
+  const result = await c.env.DB.prepare(
+    "UPDATE aliases SET status = 'deleted', deleted_at = ?, updated_at = ? WHERE id = ?",
+  )
+    .bind(new Date().toISOString(), new Date().toISOString(), c.req.param("id"))
+    .run();
+  if (!result.meta.changes) throw new ApiError(404, "ALIAS_NOT_FOUND", "Alias not found.");
+  return empty(c);
+});
+
+export async function getAlias(db: D1Database, id: string, domain: string) {
+  const row = await db.prepare(`${ALIAS_SELECT} WHERE a.id = ?`).bind(id).first<AliasRow>();
+  if (!row) throw new ApiError(404, "ALIAS_NOT_FOUND", "Alias not found.");
+  return mapAlias(row, domain);
+}
+function parseStatuses(value: string): AliasStatus[] {
+  const values = [...new Set(value.split(","))].filter((v): v is AliasStatus =>
+    ALIAS_STATUSES.includes(v as AliasStatus),
+  );
+  if (!values.length)
+    throw new ApiError(400, "INVALID_STATUS", "At least one valid status is required.");
+  return values;
+}
+function requiredString(value: unknown, field: string) {
+  if (typeof value !== "string" || !value.trim())
+    throw new ApiError(400, "INVALID_INPUT", `${field} is required.`);
+  return value;
+}
+function numberOr(value: unknown, fallback: number) {
+  return value === undefined ? fallback : typeof value === "number" ? value : Number.NaN;
+}
+function isUnique(error: unknown) {
+  return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
+}
+function csvCell(value: unknown) {
+  const text = value == null ? "" : String(value);
+  return `"${text.replaceAll('"', '""')}"`;
+}

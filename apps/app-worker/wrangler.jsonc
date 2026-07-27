@@ -1,0 +1,38 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "maskly-app",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "MASKLY_EMAIL_DOMAIN": "alias.example.com",
+    "CLOUDFLARE_ACCOUNT_ID": "replace-with-account-id",
+    "CHROME_EXTENSION_ORIGIN": "chrome-extension://replace-with-extension-id"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "maskly",
+      "database_id": "replace-with-d1-database-id",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FAILED_MAILS",
+      "bucket_name": "maskly-failed-mails"
+    }
+  ],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "triggers": {
+    "crons": ["17 3 * * *"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}
