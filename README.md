@@ -35,16 +35,22 @@ Worker config files contain placeholder resource IDs. Deployment commands genera
 
 ## Manual deployment
 
-Set the environment and deploy in order:
+Create the root deployment environment file from the committed template, fill in the account-specific values, and deploy in order. The root `.env` is ignored by Git.
 
 ```powershell
-$env:CLOUDFLARE_API_TOKEN = "..."
-$env:CLOUDFLARE_ACCOUNT_ID = "..."
-$env:CLOUDFLARE_D1_DATABASE_ID = "..."
-$env:CLOUDFLARE_R2_BUCKET_NAME = "maskly-failed-mails"
-$env:MASKLY_EMAIL_DOMAIN = "alias.example.com"
-$env:CHROME_EXTENSION_ORIGIN = "chrome-extension://your-extension-id"
+Copy-Item .env.example .env
+```
 
+```dotenv
+CLOUDFLARE_API_TOKEN=...
+CLOUDFLARE_ACCOUNT_ID=...
+CLOUDFLARE_D1_DATABASE_ID=...
+CLOUDFLARE_R2_BUCKET_NAME=maskly-failed-mails
+MASKLY_EMAIL_DOMAIN=alias.example.com
+CHROME_EXTENSION_ORIGIN=chrome-extension://your-extension-id
+```
+
+```powershell
 pnpm deploy:db
 pnpm deploy:app
 pnpm deploy:secret
