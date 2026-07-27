@@ -4,6 +4,7 @@ dist/
 .output/
 coverage/
 .wrangler/
+.wrangler.generated.json
 .dev.vars
 *.local
 *.log
