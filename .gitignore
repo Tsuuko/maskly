@@ -1,0 +1,12 @@
+node_modules/
+.turbo/
+dist/
+.output/
+coverage/
+.wrangler/
+.dev.vars
+*.local
+*.log
+
+# WXT generated files
+.wxt/
