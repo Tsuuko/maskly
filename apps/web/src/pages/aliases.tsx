@@ -1,0 +1,400 @@
+import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
+import { ArchiveRestore, Copy, Download, MoreHorizontal, Plus, Power, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { api, query } from "../api.js";
+import {
+  Badge,
+  Dialog,
+  EmptyState,
+  ErrorNotice,
+  Field,
+  formatDate,
+  IconButton,
+  Loading,
+  Pagination,
+  SearchBox,
+} from "../components.js";
+
+type PageData = { items: Alias[]; page: number; total: number; totalPages: number };
+const tabs: Array<{ value: AliasStatus; label: string }> = [
+  { value: "active", label: "Active" },
+  { value: "disabled", label: "Disabled" },
+  { value: "deleted", label: "Deleted" },
+];
+
+export function AliasesPage() {
+  const [status, setStatus] = useState<AliasStatus>("active");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<PageData | null>(null);
+  const [error, setError] = useState<unknown>();
+  const [editing, setEditing] = useState<Alias | "new" | null>(null);
+  const load = useCallback(async () => {
+    try {
+      setError(undefined);
+      setData(await api(`/aliases${query({ status, q, page })}`));
+    } catch (value) {
+      setError(value);
+    }
+  }, [status, q, page]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  async function mutate(alias: Alias, action: "toggle" | "delete" | "restore" | "permanent") {
+    if (
+      action === "permanent" &&
+      !confirm(`Permanently delete ${alias.fullAddress}? This cannot be undone.`)
+    )
+      return;
+    const path = action === "permanent" ? `/aliases/${alias.id}/permanent` : `/aliases/${alias.id}`;
+    const init =
+      action === "delete" || action === "permanent"
+        ? { method: "DELETE" }
+        : {
+            method: "PATCH",
+            body: JSON.stringify({
+              status:
+                action === "restore" ? "active" : alias.status === "active" ? "disabled" : "active",
+            }),
+          };
+    try {
+      await api(path, init);
+      await load();
+    } catch (value) {
+      setError(value);
+    }
+  }
+  return (
+    <section className="page">
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">Address management</p>
+          <h1>Aliases</h1>
+        </div>
+        <div className="header-actions">
+          <a
+            className="button secondary"
+            href={`/api/aliases/export${query({ format: "csv", status })}`}
+          >
+            <Download size={17} />
+            Export
+          </a>
+          <button type="button" className="button primary" onClick={() => setEditing("new")}>
+            <Plus size={17} />
+            Create alias
+          </button>
+        </div>
+      </header>
+      <div className="toolbar">
+        <div className="tabs">
+          {tabs.map((tab) => (
+            <button
+              type="button"
+              key={tab.value}
+              className={status === tab.value ? "active" : ""}
+              onClick={() => {
+                setStatus(tab.value);
+                setPage(1);
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <SearchBox
+          value={q}
+          onChange={(value) => {
+            setQ(value);
+            setPage(1);
+          }}
+          placeholder="Search aliases, sites, destinations"
+        />
+      </div>
+      {error ? <ErrorNotice error={error} /> : null}
+      {!data ? (
+        <Loading />
+      ) : data.items.length === 0 ? (
+        <EmptyState
+          title="No aliases here"
+          detail={q ? "Try a different search." : `There are no ${status} aliases.`}
+        />
+      ) : (
+        <>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Alias</th>
+                  <th>Label / site</th>
+                  <th>Destinations</th>
+                  <th>Received</th>
+                  <th>Last received</th>
+                  <th>Created</th>
+                  <th aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((alias) => (
+                  <tr key={alias.id}>
+                    <td>
+                      <button
+                        type="button"
+                        className="link alias-address"
+                        onClick={() => setEditing(alias)}
+                      >
+                        {alias.fullAddress}
+                      </button>
+                    </td>
+                    <td>
+                      <strong>{alias.label ?? "—"}</strong>
+                      <small>{alias.siteKey ?? alias.siteUrl ?? "No site"}</small>
+                    </td>
+                    <td>
+                      <div className="badge-stack">
+                        {alias.destinations.map((destination) => (
+                          <Badge
+                            key={destination.id}
+                            tone={destination.status === "verified" ? "success" : "warning"}
+                          >
+                            {destination.email}
+                          </Badge>
+                        ))}
+                      </div>
+                    </td>
+                    <td>{alias.receiveCount.toLocaleString()}</td>
+                    <td>{formatDate(alias.lastReceivedAt)}</td>
+                    <td>{formatDate(alias.createdAt)}</td>
+                    <td>
+                      <div className="row-actions">
+                        <IconButton
+                          label="Copy alias"
+                          onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
+                        >
+                          <Copy size={16} />
+                        </IconButton>
+                        {alias.status === "deleted" ? (
+                          <>
+                            <IconButton label="Restore" onClick={() => mutate(alias, "restore")}>
+                              <ArchiveRestore size={16} />
+                            </IconButton>
+                            <IconButton
+                              label="Permanently delete"
+                              onClick={() => mutate(alias, "permanent")}
+                            >
+                              <Trash2 size={16} />
+                            </IconButton>
+                          </>
+                        ) : (
+                          <>
+                            <IconButton
+                              label={alias.status === "active" ? "Disable" : "Enable"}
+                              onClick={() => mutate(alias, "toggle")}
+                            >
+                              <Power size={16} />
+                            </IconButton>
+                            <IconButton label="Delete" onClick={() => mutate(alias, "delete")}>
+                              <Trash2 size={16} />
+                            </IconButton>
+                          </>
+                        )}
+                        <IconButton label="Edit" onClick={() => setEditing(alias)}>
+                          <MoreHorizontal size={16} />
+                        </IconButton>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pagination page={data.page} totalPages={data.totalPages} onPage={setPage} />
+        </>
+      )}
+      {editing ? (
+        <AliasDialog
+          alias={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            await load();
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function AliasDialog({
+  alias,
+  onClose,
+  onSaved,
+}: {
+  alias: Alias | null;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [error, setError] = useState<unknown>();
+  const [saving, setSaving] = useState(false);
+  const [mode, setMode] = useState<GenerationMode>(alias?.generationMode ?? "site_random");
+  const [siteName, setSiteName] = useState(alias?.siteKey?.split(".")[0] ?? "");
+  const [localPart, setLocalPart] = useState(alias?.localPart ?? "");
+  const [randomLength, setRandomLength] = useState(alias?.randomLength ?? 6);
+  const [label, setLabel] = useState(alias?.label ?? "");
+  const [siteUrl, setSiteUrl] = useState(alias?.siteUrl ?? "");
+  const [note, setNote] = useState(alias?.note ?? "");
+  const [destinationIds, setDestinationIds] = useState<string[]>(alias?.destinationIds ?? []);
+  useEffect(() => {
+    api<Settings>("/settings")
+      .then((value) => {
+        setSettings(value);
+        if (!alias) {
+          setMode(value.defaultGenerationMode);
+          setRandomLength(
+            value.defaultGenerationMode === "random"
+              ? value.defaultRandomLength
+              : value.defaultSiteRandomLength,
+          );
+          if (value.defaultDestinationId) setDestinationIds([value.defaultDestinationId]);
+        }
+      })
+      .catch(setError);
+  }, [alias]);
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(undefined);
+    try {
+      const body = alias
+        ? { label, siteUrl, note, destinationIds }
+        : {
+            generationMode: mode,
+            siteName,
+            localPart,
+            randomLength,
+            destinationIds,
+            label,
+            siteUrl,
+            note,
+          };
+      await api(alias ? `/aliases/${alias.id}` : "/aliases", {
+        method: alias ? "PATCH" : "POST",
+        body: JSON.stringify(body),
+      });
+      await onSaved();
+    } catch (value) {
+      setError(value);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Dialog title={alias ? "Edit alias" : "Create alias"} onClose={onClose}>
+      <form className="form" onSubmit={submit}>
+        {error ? <ErrorNotice error={error} /> : null}
+        {!alias ? (
+          <>
+            <Field label="Generation mode">
+              <div className="segmented">
+                {(["site_random", "random", "manual"] as const).map((value) => (
+                  <button
+                    type="button"
+                    key={value}
+                    className={mode === value ? "active" : ""}
+                    onClick={() => setMode(value)}
+                  >
+                    {value === "site_random"
+                      ? "Site + random"
+                      : value === "random"
+                        ? "Random"
+                        : "Manual"}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            {mode === "site_random" ? (
+              <Field label="Site name">
+                <input
+                  required
+                  value={siteName}
+                  onChange={(e) => setSiteName(e.target.value)}
+                  placeholder="amazon"
+                />
+              </Field>
+            ) : null}
+            {mode === "manual" ? (
+              <Field label="Local part">
+                <input
+                  required
+                  value={localPart}
+                  onChange={(e) => setLocalPart(e.target.value)}
+                  placeholder="job-hunting"
+                />
+              </Field>
+            ) : (
+              <Field label="Random length">
+                <input
+                  type="number"
+                  min={4}
+                  max={32}
+                  value={randomLength}
+                  onChange={(e) => setRandomLength(Number(e.target.value))}
+                />
+              </Field>
+            )}
+          </>
+        ) : (
+          <div className="read-only-value">{alias.fullAddress}</div>
+        )}
+        <Field label="Destinations">
+          <div className="check-list">
+            {settings?.destinations
+              .filter((d) => d.status === "verified")
+              .map((destination) => (
+                <label key={destination.id}>
+                  <input
+                    type="checkbox"
+                    checked={destinationIds.includes(destination.id)}
+                    onChange={(e) =>
+                      setDestinationIds(
+                        e.target.checked
+                          ? [...destinationIds, destination.id]
+                          : destinationIds.filter((id) => id !== destination.id),
+                      )
+                    }
+                  />
+                  {destination.email}
+                </label>
+              ))}
+          </div>
+        </Field>
+        <Field label="Label">
+          <input value={label} onChange={(e) => setLabel(e.target.value)} />
+        </Field>
+        <Field label="Site URL">
+          <input
+            type="url"
+            value={siteUrl}
+            onChange={(e) => setSiteUrl(e.target.value)}
+            placeholder="https://example.com"
+          />
+        </Field>
+        <Field label="Note">
+          <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <footer className="dialog-actions">
+          <button type="button" className="button secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="button primary"
+            disabled={saving || destinationIds.length === 0}
+          >
+            {saving ? "Saving…" : alias ? "Save changes" : "Create alias"}
+          </button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}
