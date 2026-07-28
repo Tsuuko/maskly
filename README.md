@@ -24,12 +24,46 @@ The Web app uses MSW API mocks by default in development, so it can also run wit
 
 ## Cloudflare setup
 
-1. Create one D1 database and one R2 bucket.
-2. Create and verify Email Routing destination addresses in Cloudflare.
-3. Route the alias domain catch-all to the `maskly-email` Worker.
-4. Route the `maskly-app` Worker to the web hostname and protect it with Cloudflare Access.
-5. Create a Cloudflare API token that can deploy Workers, edit Worker secrets, update D1, use R2, and list Email Routing destinations.
+1. Create a Cloudflare API token with the permissions listed below.
+2. Create one D1 database and one R2 bucket as described below.
+3. Create and verify Email Routing destination addresses in Cloudflare.
+4. Route the alias domain catch-all to the `maskly-email` Worker.
+5. Route the `maskly-app` Worker to the web hostname and protect it with Cloudflare Access.
 6. Create an Access service token for the Chrome extension.
+
+### API token permissions
+
+Create a custom API token and restrict its resources to the Cloudflare account used by maskly. Configure these account permissions:
+
+| Permission | Access | Purpose |
+| --- | --- | --- |
+| Workers Scripts | Edit | Deploy both Workers and update the App Worker secret |
+| D1 | Edit | Apply database migrations and configure the D1 binding |
+| Workers R2 Storage | Edit | Configure and access the failed-message bucket |
+| Email Routing Addresses | Read | Synchronize verified forwarding destinations from the Settings page |
+
+The deployment scripts do not modify Email Routing rules. Configure the alias-domain catch-all route manually in the Cloudflare dashboard. If you later add Worker routes or custom-domain automation, the token may also need the corresponding zone or Workers Routes permission.
+
+### D1 and R2 resources
+
+The values in `.env` only reference existing resources; deployment does not create them. Resource names are your choice, but the examples and Worker configuration use `maskly` and `maskly-failed-mails`.
+
+Create both resources in the Cloudflare dashboard, or authenticate Wrangler and create them from the repository root:
+
+```powershell
+pnpm --filter @maskly/app-worker exec wrangler login
+pnpm --filter @maskly/app-worker exec wrangler d1 create maskly
+pnpm --filter @maskly/app-worker exec wrangler r2 bucket create maskly-failed-mails
+```
+
+The D1 command prints a generated `database_id`. Set that UUID and the exact R2 bucket name in the root `.env`:
+
+```dotenv
+CLOUDFLARE_D1_DATABASE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+CLOUDFLARE_R2_BUCKET_NAME=maskly-failed-mails
+```
+
+Creating the D1 database does not create its tables. `pnpm deploy:db` applies the committed migrations after `.env` has been configured.
 
 Worker config files contain placeholder resource IDs. Deployment commands generate ignored `.wrangler.generated.json` files from environment variables.
 
