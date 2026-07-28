@@ -1,6 +1,6 @@
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
 import { ArchiveRestore, Download, Pencil, Plus, Power, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, download, query } from "../api.js";
 import {
   Badge,
@@ -28,6 +28,8 @@ export function AliasesPage() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<PageData | null>(null);
   const [error, setError] = useState<unknown>();
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
   const [editing, setEditing] = useState<Alias | "new" | null>(null);
   const load = useCallback(async () => {
     try {
@@ -40,6 +42,22 @@ export function AliasesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(
+    () => () => {
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+  async function copyAlias(address: string) {
+    try {
+      await navigator.clipboard.writeText(address);
+      setToast("Alias copied");
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 2000);
+    } catch (value) {
+      setError(value);
+    }
+  }
   async function mutate(alias: Alias, action: "toggle" | "delete" | "restore" | "permanent") {
     if (
       action === "permanent" &&
@@ -143,7 +161,7 @@ export function AliasesPage() {
                       <button
                         type="button"
                         className="link alias-address"
-                        onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
+                        onClick={() => copyAlias(alias.fullAddress)}
                       >
                         {alias.fullAddress}
                       </button>
@@ -218,6 +236,7 @@ export function AliasesPage() {
           }}
         />
       ) : null}
+      {toast ? <output className="toast">{toast}</output> : null}
     </section>
   );
 }
