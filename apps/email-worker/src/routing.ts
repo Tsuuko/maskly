@@ -14,7 +14,7 @@ export async function decideRoute(db: D1Database, localPart: string): Promise<Ro
     .bind(localPart)
     .first<AliasRow>();
   if (alias?.status === "disabled") return rejected(alias.id, "disabled", "ALIAS_DISABLED");
-  if (alias?.status === "deleted") return rejected(alias.id, "deleted", "ALIAS_DELETED");
+  if (alias?.status === "deleted") return catchAllRoute(db, alias.id, "deleted");
   if (alias) {
     const destinations = await db
       .prepare(
@@ -30,11 +30,19 @@ export async function decideRoute(db: D1Database, localPart: string): Promise<Ro
       rejectReason: null,
     };
   }
+  return catchAllRoute(db, null, "unregistered");
+}
+
+async function catchAllRoute(
+  db: D1Database,
+  aliasId: string | null,
+  aliasStatus: "deleted" | "unregistered",
+): Promise<RoutingDecision> {
   const settings = await db
     .prepare("SELECT catch_all_destination_ids FROM settings WHERE id = 1")
     .first<{ catch_all_destination_ids: string }>();
   const ids = parseJsonArray(settings?.catch_all_destination_ids);
-  if (!ids.length) return rejected(null, "unregistered", "CATCH_ALL_NOT_CONFIGURED");
+  if (!ids.length) return rejected(aliasId, aliasStatus, "CATCH_ALL_NOT_CONFIGURED");
   const placeholders = ids.map(() => "?").join(",");
   const destinations = await db
     .prepare(
@@ -43,8 +51,8 @@ export async function decideRoute(db: D1Database, localPart: string): Promise<Ro
     .bind(...ids)
     .all<DestinationRow>();
   return {
-    aliasId: null,
-    aliasStatus: "unregistered",
+    aliasId,
+    aliasStatus,
     routeType: "catch_all",
     destinations: destinations.results,
     rejectReason: null,

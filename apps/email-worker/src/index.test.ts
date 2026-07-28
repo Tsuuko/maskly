@@ -3,7 +3,7 @@ import { deliver } from "./delivery.js";
 import { decodedHeader, senderFromHeader } from "./headers.js";
 import { rawForFailedDelivery } from "./index.js";
 import { metadata } from "./persistence.js";
-import { parseRecipient } from "./routing.js";
+import { decideRoute, parseRecipient } from "./routing.js";
 
 const destinations = [
   { id: "dst_main", email: "main@example.com" },
@@ -16,6 +16,33 @@ describe("email routing", () => {
       domain: "example.com",
     });
     expect(parseRecipient("invalid")).toBeNull();
+  });
+  it("routes deleted aliases to catch-all destinations", async () => {
+    const db = mockRoutingDb({
+      alias: { id: "als_deleted", local_part: "old", status: "deleted" },
+      catchAllIds: ["dst_main"],
+    });
+
+    await expect(decideRoute(db, "old")).resolves.toMatchObject({
+      aliasId: "als_deleted",
+      aliasStatus: "deleted",
+      routeType: "catch_all",
+      destinations,
+      rejectReason: null,
+    });
+  });
+  it("continues rejecting disabled aliases", async () => {
+    const db = mockRoutingDb({
+      alias: { id: "als_disabled", local_part: "paused", status: "disabled" },
+      catchAllIds: ["dst_main"],
+    });
+
+    await expect(decideRoute(db, "paused")).resolves.toMatchObject({
+      aliasId: "als_disabled",
+      aliasStatus: "disabled",
+      routeType: "reject",
+      rejectReason: "ALIAS_DISABLED",
+    });
   });
   it("continues forwarding after one destination fails", async () => {
     const forward = vi.fn(async (email: string) => {
@@ -155,3 +182,26 @@ describe("email routing", () => {
     expect(decodedHeader("=?iso-8859-8-e?Q?=E0?=")).toBe("א");
   });
 });
+
+function mockRoutingDb(options: {
+  alias: { id: string; local_part: string; status: "active" | "disabled" | "deleted" };
+  catchAllIds: string[];
+}) {
+  return {
+    prepare(query: string) {
+      const statement = {
+        bind: () => statement,
+        async first() {
+          if (query.includes("catch_all_destination_ids")) {
+            return { catch_all_destination_ids: JSON.stringify(options.catchAllIds) };
+          }
+          return options.alias;
+        },
+        async all() {
+          return { results: destinations };
+        },
+      };
+      return statement;
+    },
+  } as unknown as D1Database;
+}
