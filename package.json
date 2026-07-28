@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "turbo run build",
-    "check": "pnpm test:deploy-env && turbo run check",
+    "check": "pnpm test:deploy-env && turbo run check && pnpm --filter @maskly/email-worker build",
     "dev": "turbo run dev --parallel",
     "deploy:app": "node scripts/run-with-deploy-env.mjs deploy:app:env",
     "deploy:app:env": "pnpm --filter @maskly/web build && node scripts/prepare-cloudflare-config.mjs app && pnpm --filter @maskly/app-worker exec wrangler deploy --config .wrangler.generated.json",
