@@ -1,5 +1,12 @@
 import type { Settings } from "@maskly/shared";
-import { Activity, AtSign, Inbox, ListChecks, Settings as SettingsIcon } from "lucide-react";
+import {
+  Activity,
+  AtSign,
+  ExternalLink,
+  Inbox,
+  ListChecks,
+  Settings as SettingsIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, Route, Routes } from "react-router-dom";
 import { api } from "./api.js";
@@ -47,6 +54,7 @@ function Layout() {
             <a href={metricsUrl} target="_blank" rel="noreferrer">
               <Activity size={18} />
               <span>Email Metrics</span>
+              <ExternalLink className="nav-external-icon" size={13} />
             </a>
           ) : null}
         </nav>
