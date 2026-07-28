@@ -13,8 +13,7 @@
   },
   "dependencies": {
     "@maskly/db": "workspace:*",
-    "@maskly/shared": "workspace:*",
-    "postal-mime": "2.7.5"
+    "@maskly/shared": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",

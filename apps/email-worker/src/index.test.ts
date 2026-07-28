@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { deliver } from "./delivery.js";
+import { decodedHeader, senderFromHeader } from "./headers.js";
+import { metadata } from "./persistence.js";
 import { parseRecipient } from "./routing.js";
 
 const destinations = [
@@ -37,5 +39,48 @@ describe("email routing", () => {
       "catch_all",
     );
     expect(result.result).toBe("catch_all_forwarded");
+  });
+  it("extracts decoded metadata without parsing the MIME body", () => {
+    const headers = new Headers({
+      from: "=?UTF-8?B?44Ki44Oe44K+44Oz?= <store@amazon.co.jp>",
+      "message-id": "<amazon-message@example.com>",
+      subject: "=?UTF-8?B?44GU5rOo5paH44Gu44GK55+l44KJ44Gb?=",
+    });
+    const value = metadata({
+      from: "bounce@amazon.co.jp",
+      headers,
+      rawSize: 8 * 1024 * 1024,
+      to: "Alias@Example.COM",
+    });
+
+    expect(value).toMatchObject({
+      rcptTo: "alias@example.com",
+      mailFrom: "bounce@amazon.co.jp",
+      headerFrom: "store@amazon.co.jp",
+      subject: "ご注文のお知らせ",
+      messageId: "<amazon-message@example.com>",
+      rawSize: 8 * 1024 * 1024,
+    });
+  });
+  it("handles missing optional message headers", () => {
+    expect(
+      metadata({
+        from: "",
+        headers: new Headers(),
+        rawSize: 0,
+        to: "alias@example.com",
+      }),
+    ).toMatchObject({
+      mailFrom: null,
+      headerFrom: null,
+      subject: null,
+      messageId: null,
+    });
+  });
+  it("decodes adjacent quoted-printable header words", () => {
+    expect(
+      decodedHeader("=?UTF-8?Q?Amazon=E3=81=8B=E3=82=89?= =?UTF-8?Q?=E3=81=AE=E9=80=9A=E7=9F=A5?="),
+    ).toBe("Amazonからの通知");
+    expect(senderFromHeader('"Amazon Store" <store@amazon.co.jp>')).toBe("store@amazon.co.jp");
   });
 });

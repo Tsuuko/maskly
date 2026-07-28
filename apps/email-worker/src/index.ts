@@ -31,8 +31,8 @@ export default {
       return;
     }
 
+    const messageMetadata = metadata(message);
     const raw = await new Response(message.raw).arrayBuffer();
-    const messageMetadata = await metadata(raw, message.to.toLowerCase(), message.from || null);
     const summary = await deliver(message, route.destinations, route.routeType);
     await saveResult(env, raw, route, messageMetadata, summary);
   },

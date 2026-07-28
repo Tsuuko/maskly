@@ -1,3 +1,8 @@
+import { getDomain } from "tldts";
+import { randomString } from "./runtime.js";
+
+export { parseJsonArray, randomId, randomString } from "./runtime.js";
+
 export const GENERATION_MODES = ["site_random", "random", "manual"] as const;
 export type GenerationMode = (typeof GENERATION_MODES)[number];
 
@@ -120,8 +125,6 @@ export type ApiResponse<T> = {
 };
 
 const LOCAL_PART_PATTERN = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
-const RANDOM_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
-
 export function normalizeLocalPart(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -142,12 +145,6 @@ export function validateRandomLength(value: number): string | null {
   return null;
 }
 
-export function randomString(length: number): string {
-  const bytes = new Uint8Array(length);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => RANDOM_ALPHABET[byte % RANDOM_ALPHABET.length]).join("");
-}
-
 export function generateLocalPart(
   mode: Exclude<GenerationMode, "manual">,
   options: { siteName?: string; randomLength: number },
@@ -159,10 +156,6 @@ export function generateLocalPart(
   const siteName = normalizeLocalPart(options.siteName ?? "").replace(/[^a-z0-9]+/g, "-");
   if (!siteName) throw new Error("Site name is required for site_random aliases.");
   return `${siteName}-${randomString(options.randomLength)}`;
-}
-
-export function randomId(prefix: "dst" | "als" | "log" | "fin"): string {
-  return `${prefix}_${randomString(12)}`;
 }
 
 export function toFullAddress(localPart: string, domain: string): string {
@@ -182,18 +175,6 @@ export function siteLabelFromKey(siteKey: string): string {
   return siteKey.split(".")[0] ?? siteKey;
 }
 
-export function parseJsonArray(value: string | null | undefined): string[] {
-  if (!value) return [];
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
 export function toIso(value: string | Date): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
-
-import { getDomain } from "tldts";

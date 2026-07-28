@@ -1,21 +1,18 @@
-import { randomId } from "@maskly/shared";
-import PostalMime from "postal-mime";
+import { randomId } from "@maskly/shared/runtime";
+import { cleanHeader, decodedHeader, senderFromHeader } from "./headers.js";
 import type { DeliverySummary, MessageMetadata, RoutingDecision } from "./types.js";
 
-export async function metadata(
-  raw: ArrayBuffer,
-  rcptTo: string,
-  mailFrom: string | null,
-): Promise<MessageMetadata> {
-  const parsed = await PostalMime.parse(raw);
+type MetadataSource = Pick<ForwardableEmailMessage, "from" | "headers" | "rawSize" | "to">;
+
+export function metadata(message: MetadataSource): MessageMetadata {
   return {
     receivedAt: new Date().toISOString(),
-    rcptTo,
-    mailFrom,
-    headerFrom: parsed.from?.address ?? parsed.from?.name ?? null,
-    subject: parsed.subject ?? null,
-    messageId: parsed.messageId ?? null,
-    rawSize: raw.byteLength,
+    rcptTo: message.to.toLowerCase(),
+    mailFrom: message.from || null,
+    headerFrom: senderFromHeader(message.headers.get("from")),
+    subject: decodedHeader(message.headers.get("subject")),
+    messageId: cleanHeader(message.headers.get("message-id")),
+    rawSize: message.rawSize,
   };
 }
 

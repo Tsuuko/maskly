@@ -1,4 +1,4 @@
-import { parseJsonArray } from "@maskly/shared";
+import { parseJsonArray } from "@maskly/shared/runtime";
 import type { AliasRow, DestinationRow, RoutingDecision } from "./types.js";
 
 export function parseRecipient(address: string): { localPart: string; domain: string } | null {

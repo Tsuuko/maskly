@@ -78,9 +78,6 @@ importers:
       '@maskly/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      postal-mime:
-        specifier: 2.7.5
-        version: 2.7.5
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
