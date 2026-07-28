@@ -42,7 +42,7 @@ export function FailedInboxPage() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("unread");
   const [page, setPage] = useState(1);
-  const [loadExternalImages, setLoadExternalImages] = useState(false);
+  const [loadExternalImages, setLoadExternalImages] = useState(true);
   const load = useCallback(async () => {
     try {
       setData(await api(`/failed-inbox${query({ q, status, page })}`));
@@ -54,7 +54,7 @@ export function FailedInboxPage() {
     void load();
   }, [load]);
   useEffect(() => {
-    setLoadExternalImages(false);
+    setLoadExternalImages(true);
     if (id) api<Detail>(`/failed-inbox/${id}`).then(setDetail).catch(setError);
     else setDetail(null);
   }, [id]);
