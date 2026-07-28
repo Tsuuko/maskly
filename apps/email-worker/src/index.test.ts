@@ -83,4 +83,18 @@ describe("email routing", () => {
     ).toBe("Amazonからの通知");
     expect(senderFromHeader('"Amazon Store" <store@amazon.co.jp>')).toBe("store@amazon.co.jp");
   });
+  it("decodes multibyte characters split across adjacent encoded words", () => {
+    expect(decodedHeader("=?UTF-8?B?QeOB?= =?UTF-8?B?gg==?=")).toBe("Aあ");
+    expect(decodedHeader("=?UTF-8?Q?A=E3=81?= =?UTF-8?Q?=82?=")).toBe("Aあ");
+    expect(decodedHeader("=?UTF-8*ja?B?44GC?=")).toBe("あ");
+  });
+  it("preserves whitespace outside valid encoded words", () => {
+    expect(decodedHeader("Question?= =?Answer")).toBe("Question?= =?Answer");
+  });
+  it("extracts quoted and commented sender addresses", () => {
+    expect(senderFromHeader('Example (store@example.invalid) <"foo bar"@example.com>')).toBe(
+      '"foo bar"@example.com',
+    );
+    expect(senderFromHeader("foo(comment@example.invalid)@example.com")).toBe("foo@example.com");
+  });
 });
