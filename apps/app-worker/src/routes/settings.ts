@@ -42,6 +42,7 @@ settingsRoutes.get("/settings", async (c) => {
   if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
   return ok(c, {
     emailDomain: c.env.MASKLY_EMAIL_DOMAIN,
+    emailWorkerMetricsUrl: `https://dash.cloudflare.com/${encodeURIComponent(c.env.CLOUDFLARE_ACCOUNT_ID)}/workers/services/view/maskly-email/production/metrics`,
     defaultDestinationId: settings.default_destination_id,
     catchAllDestinationIds: parseJsonArray(settings.catch_all_destination_ids),
     defaultGenerationMode: settings.default_generation_mode,

@@ -236,6 +236,8 @@ function createInitialState(): MockState {
     logs: structuredClone(initialLogs),
     settings: {
       emailDomain,
+      emailWorkerMetricsUrl:
+        "https://dash.cloudflare.com/mock-account/workers/services/view/maskly-email/production/metrics",
       defaultDestinationId: "dst_main",
       catchAllDestinationIds: ["dst_main"],
       defaultGenerationMode: "site_random",

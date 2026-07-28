@@ -110,6 +110,7 @@ export type FailedInboxItem = {
 
 export type Settings = {
   emailDomain: string;
+  emailWorkerMetricsUrl: string;
   defaultDestinationId: string | null;
   catchAllDestinationIds: string[];
   defaultGenerationMode: GenerationMode;

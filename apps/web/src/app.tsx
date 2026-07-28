@@ -1,5 +1,8 @@
-import { AtSign, Inbox, ListChecks, Settings as SettingsIcon } from "lucide-react";
+import type { Settings } from "@maskly/shared";
+import { Activity, AtSign, Inbox, ListChecks, Settings as SettingsIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, Route, Routes } from "react-router-dom";
+import { api } from "./api.js";
 import { AliasesPage } from "./pages/aliases.js";
 import { FailedInboxPage } from "./pages/failed-inbox.js";
 import { LogsPage } from "./pages/logs.js";
@@ -13,6 +16,19 @@ const nav = [
 ];
 
 function Layout() {
+  const [metricsUrl, setMetricsUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void api<Settings>("/settings")
+      .then((settings) => {
+        if (!cancelled) setMetricsUrl(settings.emailWorkerMetricsUrl);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <div className="app-shell">
       <aside>
@@ -27,6 +43,12 @@ function Layout() {
               <span>{label}</span>
             </NavLink>
           ))}
+          {metricsUrl ? (
+            <a href={metricsUrl} target="_blank" rel="noreferrer">
+              <Activity size={18} />
+              <span>Email Metrics</span>
+            </a>
+          ) : null}
         </nav>
         <div className="sidebar-foot">Private email routing</div>
       </aside>

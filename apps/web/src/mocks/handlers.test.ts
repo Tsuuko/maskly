@@ -16,7 +16,11 @@ afterAll(() => server.close());
 describe("Web API mocks", () => {
   it("returns settings and persists updates", async () => {
     const initial = await request("/api/settings");
-    expect((await initial.json()).data.emailDomain).toBe("alias.maskly.test");
+    const initialSettings = (await initial.json()).data;
+    expect(initialSettings.emailDomain).toBe("alias.maskly.test");
+    expect(initialSettings.emailWorkerMetricsUrl).toBe(
+      "https://dash.cloudflare.com/mock-account/workers/services/view/maskly-email/production/metrics",
+    );
 
     const update = await request("/api/settings", {
       method: "PATCH",
