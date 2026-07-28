@@ -71,6 +71,8 @@ Worker config files contain placeholder resource IDs. Deployment commands genera
 
 Create the root deployment environment file from the committed template, fill in the account-specific values, and deploy in order. The root `.env` is ignored by Git.
 
+For manual deployment, values in the root `.env` take precedence over variables inherited from the terminal. When `.env` is absent, such as in GitHub Actions, deployment uses the existing process environment.
+
 ```powershell
 Copy-Item .env.example .env
 ```
