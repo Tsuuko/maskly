@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { deliver } from "./delivery.js";
 import { decodedHeader, senderFromHeader } from "./headers.js";
+import { rawForFailedDelivery } from "./index.js";
 import { metadata } from "./persistence.js";
 import { parseRecipient } from "./routing.js";
 
@@ -39,6 +40,56 @@ describe("email routing", () => {
       "catch_all",
     );
     expect(result.result).toBe("catch_all_forwarded");
+  });
+  it("does not read the raw stream after successful delivery", async () => {
+    const message = {
+      get raw(): ReadableStream<Uint8Array> {
+        throw new Error("raw should not be read");
+      },
+    };
+    await expect(rawForFailedDelivery(message, { failures: [] })).resolves.toBeNull();
+  });
+  it("reads the raw stream only when delivery failed", async () => {
+    const raw = new TextEncoder().encode("raw MIME");
+    const message = { raw: new Blob([raw]).stream() };
+    const value = await rawForFailedDelivery(message, {
+      failures: [
+        {
+          destinationId: "dst_main",
+          email: "main@example.com",
+          errorCode: "FORWARD_FAILED",
+          errorMessage: "mailbox unavailable",
+        },
+      ],
+    });
+    expect(value ? new TextDecoder().decode(value) : null).toBe("raw MIME");
+  });
+  it("continues logging when failed delivery raw cannot be read", async () => {
+    const error = new Error("already consumed");
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const message = {
+      get raw(): ReadableStream<Uint8Array> {
+        throw error;
+      },
+    };
+
+    await expect(
+      rawForFailedDelivery(message, {
+        failures: [
+          {
+            destinationId: "dst_main",
+            email: "main@example.com",
+            errorCode: "FORWARD_FAILED",
+            errorMessage: "mailbox unavailable",
+          },
+        ],
+      }),
+    ).resolves.toBeNull();
+    expect(consoleError).toHaveBeenCalledWith(
+      "Failed to read raw MIME after delivery failure",
+      error,
+    );
+    consoleError.mockRestore();
   });
   it("extracts decoded metadata without parsing the MIME body", () => {
     const headers = new Headers({

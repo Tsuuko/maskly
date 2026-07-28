@@ -1,7 +1,7 @@
 import { deliver } from "./delivery.js";
 import { metadata, saveDomainMismatch, saveRejection, saveResult } from "./persistence.js";
 import { decideRoute, parseRecipient } from "./routing.js";
-import type { Env, RoutingDecision } from "./types.js";
+import type { DeliverySummary, Env, RoutingDecision } from "./types.js";
 
 export default {
   async email(message: ForwardableEmailMessage, env: Env): Promise<void> {
@@ -32,10 +32,23 @@ export default {
     }
 
     const messageMetadata = metadata(message);
-    const raw = await new Response(message.raw).arrayBuffer();
     const summary = await deliver(message, route.destinations, route.routeType);
+    const raw = await rawForFailedDelivery(message, summary);
     await saveResult(env, raw, route, messageMetadata, summary);
   },
 };
 
 export { deliver, decideRoute, parseRecipient };
+
+export async function rawForFailedDelivery(
+  message: Pick<ForwardableEmailMessage, "raw">,
+  delivery: Pick<DeliverySummary, "failures">,
+): Promise<ArrayBuffer | null> {
+  if (!delivery.failures.length) return null;
+  try {
+    return await new Response(message.raw).arrayBuffer();
+  } catch (error) {
+    console.error("Failed to read raw MIME after delivery failure", error);
+    return null;
+  }
+}

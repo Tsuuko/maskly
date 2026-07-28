@@ -18,7 +18,7 @@ export function metadata(message: MetadataSource): MessageMetadata {
 
 export async function saveResult(
   env: { DB: D1Database; FAILED_MAILS: R2Bucket },
-  raw: ArrayBuffer,
+  raw: ArrayBuffer | null,
   route: RoutingDecision,
   message: MessageMetadata,
   delivery: DeliverySummary,
@@ -28,16 +28,20 @@ export async function saveResult(
   let r2Key: string | null = null;
   let inboxSaveFailed = false;
   if (delivery.failures.length) {
-    failedId = randomId("fin");
-    const date = new Date(message.receivedAt);
-    r2Key = `failed-mails/${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, "0")}/${String(date.getUTCDate()).padStart(2, "0")}/${failedId}.eml`;
-    try {
-      await env.FAILED_MAILS.put(r2Key, raw, { httpMetadata: { contentType: "message/rfc822" } });
-    } catch (error) {
+    if (raw === null) {
       inboxSaveFailed = true;
-      failedId = null;
-      r2Key = null;
-      console.error("Failed to persist raw MIME", error);
+    } else {
+      failedId = randomId("fin");
+      const date = new Date(message.receivedAt);
+      r2Key = `failed-mails/${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, "0")}/${String(date.getUTCDate()).padStart(2, "0")}/${failedId}.eml`;
+      try {
+        await env.FAILED_MAILS.put(r2Key, raw, { httpMetadata: { contentType: "message/rfc822" } });
+      } catch (error) {
+        inboxSaveFailed = true;
+        failedId = null;
+        r2Key = null;
+        console.error("Failed to persist raw MIME", error);
+      }
     }
   }
   const reason = inboxSaveFailed
