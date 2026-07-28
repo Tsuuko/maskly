@@ -44,6 +44,17 @@ Create a custom API token and restrict its resources to the Cloudflare account u
 
 The deployment scripts do not modify Email Routing rules. Configure the alias-domain catch-all route manually in the Cloudflare dashboard. If you later add Worker routes or custom-domain automation, the token may also need the corresponding zone or Workers Routes permission.
 
+### Chrome extension Access service token
+
+The extension's `Access client ID` and `Access client secret` are Cloudflare Zero Trust Access service token credentials. They are not the `CLOUDFLARE_API_TOKEN` used for deployment.
+
+1. Open Cloudflare Dashboard → **Zero Trust → Access → Service Auth → Service Tokens**.
+2. Create a service token for the extension and copy its **Client ID** and **Client Secret**. The secret may only be shown once.
+3. In the Access application protecting the `maskly-app` hostname, add a policy that allows this service token.
+4. Enter the credentials in the extension popup's settings together with the App Worker API endpoint, for example `https://maskly.example.com/api`.
+
+The extension sends the service token as `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers. Use a dedicated token with an appropriate expiration for the extension, and treat the client secret as sensitive.
+
 ### D1 and R2 resources
 
 The values in `.env` only reference existing resources; deployment does not create them. Resource names are your choice, but the examples and Worker configuration use `maskly` and `maskly-failed-mails`.
