@@ -1,7 +1,7 @@
 const MAX_HEADER_LENGTH = 2048;
 const ENCODED_WORD = /=\?([^?]+)\?([bq])\?([^?]*)\?=/gi;
 const MAILBOX =
-  /(?:"(?:[^"\\\r\n]|\\.)+"|[a-z0-9.!#$%&'*+/=?^_`{|}~-]+)@(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|\[[^\]\r\n]+\])/i;
+  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s()<>[\]:;@\\,"]+)@(?:[^\s()<>{}[\]:;@\\,"]+|\[[^\]\r\n]+\])/iu;
 
 type EncodedToken = {
   bytes: Uint8Array | null;
@@ -136,13 +136,14 @@ function decodeTokenRuns(value: string, tokens: EncodedToken[]): void {
 
 function normalizeCharset(value: string): string {
   const charset = value.trim().split("*", 1)[0]?.toLowerCase() ?? value;
-  if (charset === "iso-8859-8-i") return "iso-8859-8";
+  if (charset === "iso-8859-8-i" || charset === "iso-8859-8-e") return "iso-8859-8";
   return charset;
 }
 
 function withoutComments(value: string): string {
   let result = "";
   let commentDepth = 0;
+  let domainLiteral = false;
   let escaped = false;
   let quoted = false;
   for (const character of value) {
@@ -161,11 +162,21 @@ function withoutComments(value: string): string {
       result += character;
       continue;
     }
-    if (!quoted && character === "(") {
+    if (!commentDepth && !quoted && character === "[") {
+      domainLiteral = true;
+      result += character;
+      continue;
+    }
+    if (!commentDepth && !quoted && character === "]") {
+      domainLiteral = false;
+      result += character;
+      continue;
+    }
+    if (!quoted && !domainLiteral && character === "(") {
       commentDepth++;
       continue;
     }
-    if (!quoted && commentDepth && character === ")") {
+    if (!quoted && !domainLiteral && commentDepth && character === ")") {
       commentDepth--;
       continue;
     }

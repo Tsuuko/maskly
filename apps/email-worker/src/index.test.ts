@@ -97,4 +97,10 @@ describe("email routing", () => {
     );
     expect(senderFromHeader("foo(comment@example.invalid)@example.com")).toBe("foo@example.com");
   });
+  it("extracts extended international sender addresses", () => {
+    expect(senderFromHeader('User <""@example.com>')).toBe('""@example.com');
+    expect(senderFromHeader("利用者 <ユーザー@例え.テスト>")).toBe("ユーザー@例え.テスト");
+    expect(senderFromHeader("Literal <foo@[bar(baz)]>")).toBe("foo@[bar(baz)]");
+    expect(decodedHeader("=?iso-8859-8-e?Q?=E0?=")).toBe("א");
+  });
 });
