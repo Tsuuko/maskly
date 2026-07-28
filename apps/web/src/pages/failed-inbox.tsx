@@ -1,5 +1,5 @@
 import type { FailedInboxItem } from "@maskly/shared";
-import { Archive, Download, Image, Mail, MailOpen, Paperclip, Trash2 } from "lucide-react";
+import { Archive, Download, Mail, MailOpen, Paperclip, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, download, query } from "../api.js";
@@ -21,7 +21,6 @@ type Detail = FailedInboxItem & {
   body: {
     text: string | null;
     html: string | null;
-    hasExternalImages: boolean;
     attachments: Array<{
       index: number;
       filename: string;
@@ -42,7 +41,6 @@ export function FailedInboxPage() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("unread");
   const [page, setPage] = useState(1);
-  const [loadExternalImages, setLoadExternalImages] = useState(true);
   const load = useCallback(async () => {
     try {
       setData(await api(`/failed-inbox${query({ q, status, page })}`));
@@ -54,7 +52,6 @@ export function FailedInboxPage() {
     void load();
   }, [load]);
   useEffect(() => {
-    setLoadExternalImages(true);
     if (id) api<Detail>(`/failed-inbox/${id}`).then(setDetail).catch(setError);
     else setDetail(null);
   }, [id]);
@@ -196,17 +193,6 @@ export function FailedInboxPage() {
           ) : (
             <div className="message-detail">
               <div className="message-detail-actions">
-                {detail.body.hasExternalImages ? (
-                  <label className="toggle-control">
-                    <input
-                      type="checkbox"
-                      checked={loadExternalImages}
-                      onChange={(event) => setLoadExternalImages(event.target.checked)}
-                    />
-                    <Image size={16} />
-                    Load external images
-                  </label>
-                ) : null}
                 <button
                   type="button"
                   className="button secondary"
@@ -249,7 +235,7 @@ export function FailedInboxPage() {
                   <iframe
                     title="Sanitized email body"
                     sandbox="allow-popups allow-popups-to-escape-sandbox"
-                    srcDoc={emailPreviewDocument(detail.body.html, loadExternalImages)}
+                    srcDoc={emailPreviewDocument(detail.body.html)}
                   />
                 ) : detail.body.text ? (
                   <pre>{detail.body.text}</pre>
@@ -320,20 +306,8 @@ export function FailedInboxPage() {
   );
 }
 
-function emailPreviewDocument(body: string, loadExternalImages: boolean): string {
-  let previewBody = body;
-  if (loadExternalImages) {
-    const document = new DOMParser().parseFromString(body, "text/html");
-    for (const image of document.querySelectorAll("img[data-external-src]")) {
-      const source = image.getAttribute("data-external-src");
-      if (!source) continue;
-      image.setAttribute("src", source);
-      image.setAttribute("referrerpolicy", "no-referrer");
-      image.removeAttribute("data-external-src");
-    }
-    previewBody = document.body.innerHTML;
-  }
-  return `<!doctype html><html><head><base target="_blank"><style>${EMAIL_PREVIEW_CSS}</style></head><body>${previewBody}</body></html>`;
+function emailPreviewDocument(body: string): string {
+  return `<!doctype html><html><head><base target="_blank"><style>${EMAIL_PREVIEW_CSS}</style></head><body>${body}</body></html>`;
 }
 
 const EMAIL_PREVIEW_CSS = `

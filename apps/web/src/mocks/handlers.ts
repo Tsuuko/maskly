@@ -497,8 +497,7 @@ export const handlers = [
       ...item,
       body: {
         text: `This mocked message to ${item.rcptTo} could not be delivered.\n\n${item.errorSummary ?? "Forwarding failed."}`,
-        html: `<main><h1>${item.subject ?? "Failed delivery"}</h1><p>This mocked HTML message to <strong>${item.rcptTo}</strong> could not be delivered.</p><p><a href="https://example.com">Open the original service</a></p><img alt="Remote image" data-external-src="https://images.example.com/pixel.png" /></main>`,
-        hasExternalImages: true,
+        html: `<main><h1>${item.subject ?? "Failed delivery"}</h1><p>This mocked HTML message to <strong>${item.rcptTo}</strong> could not be delivered.</p><p><a href="https://example.com">Open the original service</a></p><img alt="Remote image" src="https://images.example.com/pixel.png" /></main>`,
         attachments: [
           {
             index: 0,

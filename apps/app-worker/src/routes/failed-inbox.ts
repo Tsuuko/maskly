@@ -93,9 +93,9 @@ failedInboxRoutes.get("/failed-inbox/:id", async (c) => {
   const object = await c.env.FAILED_MAILS.get(item.r2Key);
   if (!object) throw new ApiError(404, "RAW_MAIL_NOT_FOUND", "Raw message was not found.");
   const parsed = await PostalMime.parse(await object.arrayBuffer());
-  const { html: sanitized, hasExternalImages } = parsed.html
+  const sanitized = parsed.html
     ? sanitizeEmailHtml(parsed.html, parsed.attachments, item.id)
-    : { html: null, hasExternalImages: false };
+    : null;
   if (item.status === "unread")
     await c.env.DB.prepare(
       "UPDATE failed_inbox_items SET status = 'read', updated_at = ? WHERE id = ?",
@@ -108,7 +108,6 @@ failedInboxRoutes.get("/failed-inbox/:id", async (c) => {
     body: {
       text: parsed.text ?? null,
       html: sanitized,
-      hasExternalImages,
       attachments: parsed.attachments.map((attachment, index) => ({
         index,
         filename: attachment.filename ?? `attachment-${index + 1}`,
@@ -152,11 +151,7 @@ async function getItem(db: D1Database, id: string) {
   return mapFailed(row);
 }
 
-export function sanitizeEmailHtml(
-  html: string,
-  attachments: Attachment[],
-  itemId: string,
-): { html: string; hasExternalImages: boolean } {
+export function sanitizeEmailHtml(html: string, attachments: Attachment[], itemId: string): string {
   const contentIdToIndex = new Map(
     attachments
       .map((attachment, index) => {
@@ -171,7 +166,7 @@ export function sanitizeEmailHtml(
       ...sanitizeHtml.defaults.allowedAttributes,
       "*": ["align", "bgcolor", "height", "style", "valign", "width"],
       a: ["href", "name", "rel", "target"],
-      img: ["alt", "data-external-src", "height", "src", "title", "width"],
+      img: ["alt", "height", "src", "title", "width"],
     },
     allowedStyles: {
       "*": {
@@ -215,15 +210,14 @@ export function sanitizeEmailHtml(
           }
         }
         if (/^(?:https?:)?\/\//i.test(source)) {
-          const { src: _src, ...rest } = attributes;
-          return { tagName: "img", attribs: { ...rest, "data-external-src": source } };
+          return { tagName: "img", attribs: attributes };
         }
         const { src: _src, ...rest } = attributes;
         return { tagName: "img", attribs: rest };
       },
     },
   });
-  return { html: sanitized, hasExternalImages: /data-external-src=/i.test(sanitized) };
+  return sanitized;
 }
 
 function decodeContentId(value: string): string | null {

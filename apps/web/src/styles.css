@@ -628,20 +628,6 @@ textarea {
   flex-wrap: wrap;
   gap: 8px;
 }
-.toggle-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-right: auto;
-  color: #4f5d56;
-  font-size: 12px;
-  cursor: pointer;
-}
-.toggle-control input {
-  width: 16px;
-  min-height: 16px;
-  accent-color: var(--accent);
-}
 .message-body {
   min-height: 260px;
   max-height: 48vh;

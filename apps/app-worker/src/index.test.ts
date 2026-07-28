@@ -32,11 +32,9 @@ describe("failed email HTML", () => {
       "fin_test",
     );
 
-    expect(result.html).toContain('href="https://example.com"');
-    expect(result.html).toContain('target="_blank"');
-    expect(result.html).toContain("/api/failed-inbox/fin_test/attachments/0?inline=1");
-    expect(result.html).toContain('data-external-src="https://tracker.example/pixel.gif"');
-    expect(result.html).not.toContain('<img src="https://tracker.example/pixel.gif"');
-    expect(result.hasExternalImages).toBe(true);
+    expect(result).toContain('href="https://example.com"');
+    expect(result).toContain('target="_blank"');
+    expect(result).toContain("/api/failed-inbox/fin_test/attachments/0?inline=1");
+    expect(result).toContain('src="https://tracker.example/pixel.gif"');
   });
 });

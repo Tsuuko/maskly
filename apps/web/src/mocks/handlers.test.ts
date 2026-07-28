@@ -117,7 +117,6 @@ describe("Web API mocks", () => {
     expect(detail.status).toBe("read");
     expect(detail.body.text).toContain("could not be delivered");
     expect(detail.body.html).toContain("mocked HTML message");
-    expect(detail.body.hasExternalImages).toBe(true);
     expect(detail.body.attachments[0]).toMatchObject({ filename: "invoice.pdf", index: 0 });
     const attachment = await request("/api/failed-inbox/fin_github/attachments/0");
     expect(attachment.status).toBe(200);
