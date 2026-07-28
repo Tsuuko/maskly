@@ -1,5 +1,5 @@
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
-import { ArchiveRestore, Copy, Download, MoreHorizontal, Plus, Power, Trash2 } from "lucide-react";
+import { ArchiveRestore, Download, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, download, query } from "../api.js";
 import {
@@ -143,10 +143,11 @@ export function AliasesPage() {
                       <button
                         type="button"
                         className="link alias-address"
-                        onClick={() => setEditing(alias)}
+                        onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
                       >
                         {alias.fullAddress}
                       </button>
+                      {alias.note ? <small className="alias-note">{alias.note}</small> : null}
                     </td>
                     <td>
                       <strong>{alias.label ?? "—"}</strong>
@@ -169,12 +170,6 @@ export function AliasesPage() {
                     <td>{formatDate(alias.createdAt)}</td>
                     <td>
                       <div className="row-actions">
-                        <IconButton
-                          label="Copy alias"
-                          onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
-                        >
-                          <Copy size={16} />
-                        </IconButton>
                         {alias.status === "deleted" ? (
                           <>
                             <IconButton label="Restore" onClick={() => mutate(alias, "restore")}>
@@ -201,7 +196,7 @@ export function AliasesPage() {
                           </>
                         )}
                         <IconButton label="Edit" onClick={() => setEditing(alias)}>
-                          <MoreHorizontal size={16} />
+                          <Pencil size={16} />
                         </IconButton>
                       </div>
                     </td>
