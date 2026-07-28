@@ -116,6 +116,7 @@ describe("Web API mocks", () => {
     const detail = (await response.json()).data;
     expect(detail.status).toBe("read");
     expect(detail.body.text).toContain("could not be delivered");
+    expect(detail.body.html).toContain("mocked HTML message");
     expect(mockState.failedItems.find((item) => item.id === "fin_github")?.status).toBe("read");
   });
 

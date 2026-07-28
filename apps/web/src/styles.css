@@ -621,6 +621,11 @@ textarea {
   background: #fff7f6;
   font-size: 12px;
 }
+.message-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .message-body {
   min-height: 260px;
   max-height: 48vh;

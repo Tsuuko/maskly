@@ -484,7 +484,7 @@ export const handlers = [
       ...item,
       body: {
         text: `This mocked message to ${item.rcptTo} could not be delivered.\n\n${item.errorSummary ?? "Forwarding failed."}`,
-        html: null,
+        html: `<main><h1>${item.subject ?? "Failed delivery"}</h1><p>This mocked HTML message to <strong>${item.rcptTo}</strong> could not be delivered.</p></main>`,
         headers: [
           { key: "From", value: item.headerFrom ?? item.mailFrom ?? "Unknown" },
           { key: "To", value: item.rcptTo },

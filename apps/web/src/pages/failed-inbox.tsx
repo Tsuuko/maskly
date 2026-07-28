@@ -184,6 +184,16 @@ export function FailedInboxPage() {
             <Loading />
           ) : (
             <div className="message-detail">
+              <div className="message-detail-actions">
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => download(`/api/failed-inbox/${detail.id}/raw`).catch(setError)}
+                >
+                  <Download size={17} />
+                  Download raw MIME
+                </button>
+              </div>
               <div className="message-meta">
                 <div>
                   <span>Recipient</span>
@@ -213,10 +223,14 @@ export function FailedInboxPage() {
                 ))}
               </div>
               <div className="message-body">
-                {detail.body.text ? (
+                {detail.body.html ? (
+                  <iframe
+                    title="Sanitized email body"
+                    sandbox=""
+                    srcDoc={emailPreviewDocument(detail.body.html)}
+                  />
+                ) : detail.body.text ? (
                   <pre>{detail.body.text}</pre>
-                ) : detail.body.html ? (
-                  <iframe title="Sanitized email body" sandbox="" srcDoc={detail.body.html} />
                 ) : (
                   <EmptyState
                     title="No readable body"
@@ -236,14 +250,6 @@ export function FailedInboxPage() {
                 </dl>
               </details>
               <footer className="dialog-actions">
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => download(`/api/failed-inbox/${detail.id}/raw`).catch(setError)}
-                >
-                  <Download size={17} />
-                  Download raw MIME
-                </button>
                 <button type="button" className="button danger" onClick={() => remove(detail)}>
                   <Trash2 size={17} />
                   Delete
@@ -256,3 +262,27 @@ export function FailedInboxPage() {
     </section>
   );
 }
+
+function emailPreviewDocument(body: string): string {
+  return `<!doctype html><html><head><base target="_blank"><style>${EMAIL_PREVIEW_CSS}</style></head><body>${body}</body></html>`;
+}
+
+const EMAIL_PREVIEW_CSS = `
+  :root { color-scheme: light; }
+  html { background: #f6f8f7; }
+  body {
+    box-sizing: border-box;
+    max-width: 840px;
+    min-height: 100%;
+    margin: 0 auto;
+    padding: 24px;
+    background: #fff;
+    color: #17211b;
+    font: 14px/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow-wrap: anywhere;
+  }
+  img { max-width: 100%; height: auto; }
+  table { max-width: 100%; border-collapse: collapse; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  a { color: #176b45; }
+`;
