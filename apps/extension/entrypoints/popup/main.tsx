@@ -1,5 +1,5 @@
 import type { Alias } from "@maskly/shared";
-import { Copy, ExternalLink, Plus, Settings } from "lucide-react";
+import { Copy, ExternalLink, Plus, Settings, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type ExtensionSettings, getSettings } from "../../utils/settings.js";
@@ -51,6 +51,23 @@ function App() {
       );
     } catch (value) {
       setError(value instanceof Error ? value.message : "Could not create an alias.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(alias: Alias) {
+    if (!confirm(`Delete ${alias.fullAddress}? It can be restored from the Web app later.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await browser.runtime.sendMessage({ type: "delete", id: alias.id });
+      setSite((current) =>
+        current
+          ? { ...current, aliases: current.aliases.filter((item) => item.id !== alias.id) }
+          : current,
+      );
+    } catch (value) {
+      setError(value instanceof Error ? value.message : "Could not delete the alias.");
     } finally {
       setBusy(false);
     }
@@ -110,6 +127,15 @@ function App() {
                     onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
                   >
                     <Copy size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${alias.fullAddress}`}
+                    title={`Delete ${alias.fullAddress}`}
+                    disabled={busy}
+                    onClick={() => remove(alias)}
+                  >
+                    <Trash2 size={15} />
                   </button>
                 </div>
               ))

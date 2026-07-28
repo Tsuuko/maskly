@@ -29,6 +29,10 @@ async function handle(message: { type: string; [key: string]: unknown }) {
         randomLength: message.length,
       }),
     });
+  if (message.type === "delete")
+    return request<void>(`/aliases/${encodeURIComponent(String(message.id))}`, {
+      method: "DELETE",
+    });
   throw new Error("Unknown extension request.");
 }
 
@@ -45,6 +49,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
+  if (response.status === 204) return undefined as T;
   const payload = (await response.json()) as { data: T | null; error: { message: string } | null };
   if (!response.ok || !payload.data)
     throw new Error(payload.error?.message ?? "maskly request failed.");
