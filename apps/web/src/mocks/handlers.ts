@@ -473,6 +473,19 @@ export const handlers = [
     });
   }),
 
+  http.get(`${API}/failed-inbox/:id/attachments/:index`, ({ params }) => {
+    const item = failedById(String(params.id));
+    if (!item) return fail(404, "FAILED_ITEM_NOT_FOUND", "Failed inbox item not found.");
+    const index = Number(params.index);
+    if (index !== 0) return fail(404, "ATTACHMENT_NOT_FOUND", "Attachment was not found.");
+    return new HttpResponse(new TextEncoder().encode("mock attachment"), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="invoice.pdf"`,
+      },
+    });
+  }),
+
   http.get(`${API}/failed-inbox/:id`, ({ params }) => {
     const item = failedById(String(params.id));
     if (!item) return fail(404, "FAILED_ITEM_NOT_FOUND", "Failed inbox item not found.");
@@ -484,7 +497,18 @@ export const handlers = [
       ...item,
       body: {
         text: `This mocked message to ${item.rcptTo} could not be delivered.\n\n${item.errorSummary ?? "Forwarding failed."}`,
-        html: `<main><h1>${item.subject ?? "Failed delivery"}</h1><p>This mocked HTML message to <strong>${item.rcptTo}</strong> could not be delivered.</p></main>`,
+        html: `<main><h1>${item.subject ?? "Failed delivery"}</h1><p>This mocked HTML message to <strong>${item.rcptTo}</strong> could not be delivered.</p><p><a href="https://example.com">Open the original service</a></p><img alt="Remote image" data-external-src="https://images.example.com/pixel.png" /></main>`,
+        hasExternalImages: true,
+        attachments: [
+          {
+            index: 0,
+            filename: "invoice.pdf",
+            mimeType: "application/pdf",
+            size: 15,
+            disposition: "attachment",
+            related: false,
+          },
+        ],
         headers: [
           { key: "From", value: item.headerFrom ?? item.mailFrom ?? "Unknown" },
           { key: "To", value: item.rcptTo },

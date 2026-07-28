@@ -623,8 +623,24 @@ textarea {
 }
 .message-detail-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
+}
+.toggle-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: auto;
+  color: #4f5d56;
+  font-size: 12px;
+  cursor: pointer;
+}
+.toggle-control input {
+  width: 16px;
+  min-height: 16px;
+  accent-color: var(--accent);
 }
 .message-body {
   min-height: 260px;
@@ -649,6 +665,63 @@ textarea {
   width: 100%;
   min-height: 440px;
   border: 0;
+}
+.attachments {
+  display: grid;
+  gap: 9px;
+}
+.attachments-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.attachments-heading h2 {
+  font-size: 14px;
+}
+.attachments-heading span {
+  min-width: 20px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: #53605a;
+  background: #edf0ef;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+.attachment-list {
+  display: grid;
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--line);
+}
+.attachment-item {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: white;
+  color: #67736d;
+}
+.attachment-item > div {
+  min-width: 0;
+}
+.attachment-item strong,
+.attachment-item small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.attachment-item strong {
+  color: #26332c;
+  font-size: 13px;
+}
+.attachment-item small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
 }
 details {
   font-size: 13px;
