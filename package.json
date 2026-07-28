@@ -17,11 +17,11 @@
     "deploy:email": "node scripts/run-with-deploy-env.mjs deploy:email:env",
     "deploy:email:env": "node scripts/prepare-cloudflare-config.mjs email && pnpm --filter @maskly/email-worker exec wrangler deploy --config .wrangler.generated.json",
     "deploy:secret": "node scripts/run-with-deploy-env.mjs deploy:secret:env",
-    "deploy:secret:env": "node scripts/put-app-secret.mjs",
+    "deploy:secret:env": "node scripts/prepare-cloudflare-config.mjs app && node scripts/put-app-secret.mjs",
     "format": "biome format --write .",
     "lint": "turbo run lint",
     "test": "turbo run test",
-    "test:deploy-env": "node --test scripts/run-with-deploy-env.test.mjs",
+    "test:deploy-env": "node --test scripts/*.test.mjs",
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
