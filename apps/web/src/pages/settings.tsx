@@ -1,4 +1,10 @@
-import { type GenerationMode, MAX_BLOCKED_SENDERS_PER_TYPE, type Settings } from "@maskly/shared";
+import {
+  type GenerationMode,
+  MAX_BLOCKED_SENDERS_PER_TYPE,
+  normalizeBlockedSenderAddress,
+  normalizeBlockedSenderDomain,
+  type Settings,
+} from "@maskly/shared";
 import { RefreshCw, Save } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
@@ -212,7 +218,7 @@ export function SettingsPage() {
           <div className="form-grid">
             <Field
               label="Email addresses"
-              hint={`One complete email address per line. Maximum ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
+              hint={`One complete email address per line. ${blockedSenderCount(settings.blockedSenderAddresses, normalizeBlockedSenderAddress)} / ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
             >
               <textarea
                 rows={6}
@@ -228,7 +234,7 @@ export function SettingsPage() {
             </Field>
             <Field
               label="Domains"
-              hint={`One domain per line. Subdomains are also blocked. Maximum ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
+              hint={`One domain per line. Subdomains are also blocked. ${blockedSenderCount(settings.blockedSenderDomains, normalizeBlockedSenderDomain)} / ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
             >
               <textarea
                 rows={6}
@@ -262,4 +268,8 @@ export function SettingsPage() {
       </form>
     </section>
   );
+}
+
+function blockedSenderCount(values: string[], normalize: (value: string) => string): number {
+  return new Set(values.map(normalize).filter(Boolean)).size;
 }
