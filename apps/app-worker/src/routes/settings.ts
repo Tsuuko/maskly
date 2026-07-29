@@ -27,8 +27,13 @@ type CloudflareAddress = { id: string; email: string; verified?: string | null; 
 type CloudflareResponse = {
   success: boolean;
   result?: CloudflareAddress[];
+  result_info?: { total_pages?: number };
   errors?: Array<{ message?: string }>;
 };
+type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+type BoundQuery = { query: string; values: unknown[] };
+
+const DESTINATIONS_PER_UPSERT = 16;
 
 export const settingsRoutes = new Hono<AppBindings>();
 
@@ -98,37 +103,83 @@ settingsRoutes.patch("/settings", async (c) => {
 });
 
 settingsRoutes.post("/destinations/sync", async (c) => {
-  const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${c.env.CLOUDFLARE_ACCOUNT_ID}/email/routing/addresses`,
-    {
-      headers: { Authorization: `Bearer ${c.env.EMAIL_ROUTING_API_TOKEN}` },
-    },
+  const addresses = await fetchCloudflareAddresses(
+    c.env.CLOUDFLARE_ACCOUNT_ID,
+    c.env.EMAIL_ROUTING_API_TOKEN,
   );
-  const payload = await response.json<CloudflareResponse>();
-  if (!response.ok || !payload.success || !payload.result) {
-    throw new ApiError(
-      500,
-      "DESTINATION_SYNC_FAILED",
-      payload.errors?.[0]?.message ?? "Cloudflare destination sync failed.",
-    );
-  }
   const syncedAt = new Date().toISOString();
-  const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(
-      "UPDATE destinations SET status = 'unavailable', updated_at = ?, last_synced_at = ?",
-    ).bind(syncedAt, syncedAt),
-  ];
-  for (const address of payload.result) {
-    const status: DestinationStatus = address.verified ? "verified" : "pending";
-    statements.push(
-      c.env.DB.prepare(
-        `INSERT INTO destinations (id, cloudflare_address_id, email, status, last_synced_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET cloudflare_address_id = excluded.cloudflare_address_id, status = excluded.status, last_synced_at = excluded.last_synced_at, updated_at = excluded.updated_at`,
-      ).bind(randomId("dst"), address.id, address.email.toLowerCase(), status, syncedAt, syncedAt),
-    );
-  }
+  const statements = destinationSyncQueries(addresses, syncedAt).map(({ query, values }) =>
+    c.env.DB.prepare(query).bind(...values),
+  );
   await c.env.DB.batch(statements);
-  return ok(c, { syncedAt, count: payload.result.length });
+  return ok(c, { syncedAt, count: addresses.length });
 });
+
+export async function fetchCloudflareAddresses(
+  accountId: string,
+  apiToken: string,
+  fetcher: FetchFunction = fetch,
+): Promise<CloudflareAddress[]> {
+  const addresses = new Map<string, CloudflareAddress>();
+  let page = 1;
+  for (;;) {
+    const url = new URL(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/email/routing/addresses`,
+    );
+    url.searchParams.set("page", String(page));
+    const response = await fetcher(url, {
+      headers: { Authorization: `Bearer ${apiToken}` },
+    });
+    const payload = await response.json<CloudflareResponse>();
+    if (!response.ok || !payload.success || !payload.result) {
+      throw new ApiError(
+        500,
+        "DESTINATION_SYNC_FAILED",
+        payload.errors?.[0]?.message ?? "Cloudflare destination sync failed.",
+      );
+    }
+    for (const address of payload.result) addresses.set(address.email.toLowerCase(), address);
+    const totalPages = payload.result_info?.total_pages;
+    if (totalPages === undefined) break;
+    if (!Number.isSafeInteger(totalPages) || totalPages < 0) {
+      throw new ApiError(500, "DESTINATION_SYNC_FAILED", "Cloudflare returned invalid pagination.");
+    }
+    if (totalPages <= page) break;
+    page++;
+  }
+  return [...addresses.values()];
+}
+
+export function destinationSyncQueries(
+  addresses: CloudflareAddress[],
+  syncedAt: string,
+): BoundQuery[] {
+  const queries: BoundQuery[] = [
+    {
+      query: "UPDATE destinations SET status = 'unavailable', updated_at = ?, last_synced_at = ?",
+      values: [syncedAt, syncedAt],
+    },
+  ];
+  for (let offset = 0; offset < addresses.length; offset += DESTINATIONS_PER_UPSERT) {
+    const chunk = addresses.slice(offset, offset + DESTINATIONS_PER_UPSERT);
+    const rows = chunk.map(() => "(?, ?, ?, ?, ?, ?)").join(", ");
+    queries.push({
+      query: `INSERT INTO destinations (id, cloudflare_address_id, email, status, last_synced_at, updated_at) VALUES ${rows} ON CONFLICT(email) DO UPDATE SET cloudflare_address_id = excluded.cloudflare_address_id, status = excluded.status, last_synced_at = excluded.last_synced_at, updated_at = excluded.updated_at`,
+      values: chunk.flatMap((address) => {
+        const status: DestinationStatus = address.verified ? "verified" : "pending";
+        return [
+          randomId("dst"),
+          address.id,
+          address.email.toLowerCase(),
+          status,
+          syncedAt,
+          syncedAt,
+        ];
+      }),
+    });
+  }
+  return queries;
+}
 
 function numberField(value: unknown, fallback: number): number {
   return value === undefined ? fallback : typeof value === "number" ? value : Number.NaN;

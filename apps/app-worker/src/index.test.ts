@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { paged, pageParams } from "./http.js";
 import { sanitizeEmailHtml } from "./routes/failed-inbox.js";
+import { destinationSyncQueries, fetchCloudflareAddresses } from "./routes/settings.js";
 
 describe("API paging", () => {
   it("clamps invalid values to defaults", () => {
@@ -38,5 +39,63 @@ describe("failed email HTML", () => {
     expect(result.html).toContain('data-external-src="https://tracker.example/pixel.gif"');
     expect(result.html).not.toContain('<img src="https://tracker.example/pixel.gif"');
     expect(result.hasExternalImages).toBe(true);
+  });
+});
+
+describe("destination sync", () => {
+  it("loads every Cloudflare API page before returning addresses", async () => {
+    const requestedPages: number[] = [];
+    const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const page = Number(url.searchParams.get("page"));
+      requestedPages.push(page);
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer runtime-token");
+      return Response.json({
+        success: true,
+        result: [{ id: `address-${page}`, email: `user-${page}@example.com`, verified: null }],
+        result_info: { total_pages: 2 },
+      });
+    };
+
+    const addresses = await fetchCloudflareAddresses("account-id", "runtime-token", fetcher);
+
+    expect(requestedPages).toEqual([1, 2]);
+    expect(addresses.map((address) => address.email)).toEqual([
+      "user-1@example.com",
+      "user-2@example.com",
+    ]);
+  });
+
+  it("fails the complete sync when a later Cloudflare API page fails", async () => {
+    const fetcher = async (input: RequestInfo | URL) => {
+      const page = Number(new URL(String(input)).searchParams.get("page"));
+      return page === 1
+        ? Response.json({
+            success: true,
+            result: [{ id: "address-1", email: "user-1@example.com", verified: null }],
+            result_info: { total_pages: 2 },
+          })
+        : Response.json(
+            { success: false, errors: [{ message: "Second page unavailable" }] },
+            { status: 503 },
+          );
+    };
+
+    await expect(
+      fetchCloudflareAddresses("account-id", "runtime-token", fetcher),
+    ).rejects.toMatchObject({ code: "DESTINATION_SYNC_FAILED" });
+  });
+
+  it("keeps multi-row D1 upserts within the binding and query limits", () => {
+    const addresses = Array.from({ length: 200 }, (_, index) => ({
+      id: `address-${index}`,
+      email: `user-${index}@example.com`,
+      verified: "2026-07-29T00:00:00Z",
+    }));
+
+    const queries = destinationSyncQueries(addresses, "2026-07-29T00:00:00Z");
+
+    expect(queries).toHaveLength(14);
+    expect(Math.max(...queries.map((query) => query.values.length))).toBeLessThanOrEqual(100);
   });
 });
