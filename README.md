@@ -187,9 +187,11 @@ pnpm --filter @maskly/extension build
 
 Reload the unpacked extension on `chrome://extensions`. Reconfigure the Access application only when its hostname, policies, or service token changes; reconfigure Email Routing only when the email domain or target Worker changes.
 
-## Version-tag deployment
+## GitHub Actions
 
-GitHub Actions deploys only for tags matching `v*`. Configure these values in the repository's `production` environment (or at repository level):
+### Cloudflare deployment
+
+The `Deploy` workflow runs for tags matching `v*` and can also be started manually with **Run workflow**. Configure these values in the repository's `production` environment (or at repository level):
 
 | Type | Name |
 | --- | --- |
@@ -201,11 +203,17 @@ GitHub Actions deploys only for tags matching `v*`. Configure these values in th
 | Variable | `MASKLY_EMAIL_DOMAIN` |
 | Variable | `CHROME_EXTENSION_ORIGIN` |
 
-Push a release tag after the manual Cloudflare setup is complete:
+The workflow validates the repository, applies pending migrations, deploys both Workers, and installs the runtime secret. Custom domains, Access applications and policies, Email Routing rules, D1/R2 creation, and destination-address verification remain manual Cloudflare configuration.
+
+### Extension release
+
+The `Release extension` workflow runs only for tags matching `v*`. It builds the Chrome extension with the tag version, creates a GitHub Release with generated release notes, and attaches `maskly-extension-<tag>-chrome.zip`. It does not deploy anything to Cloudflare.
+
+Push a version tag after the manual Cloudflare setup is complete. This triggers both the deployment and extension-release workflows:
 
 ```sh
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The workflow validates the repository, applies pending migrations, deploys both Workers, installs the runtime secret, and uploads the built Chrome extension as an artifact. Custom domains, Access applications and policies, Email Routing rules, D1/R2 creation, and destination-address verification remain manual Cloudflare configuration.
+Starting `Deploy` manually deploys Cloudflare resources only and does not create a GitHub Release.

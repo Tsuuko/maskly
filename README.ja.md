@@ -187,9 +187,11 @@ pnpm --filter @maskly/extension build
 
 `chrome://extensions`で展開済みの拡張機能を再読み込みします。Accessアプリケーションは、ホスト名、ポリシー、サービストークンを変更した場合にだけ再設定します。Email Routingは、メールドメインまたは対象Workerを変更した場合にだけ再設定します。
 
-## バージョンタグによるデプロイ
+## GitHub Actions
 
-GitHub Actionsは`v*`に一致するタグだけをデプロイします。リポジトリの`production` environment、またはリポジトリ全体に次の値を設定してください。
+### Cloudflareへのデプロイ
+
+`Deploy`ワークフローは`v*`に一致するタグで実行され、**Run workflow**から手動でも実行できます。リポジトリの`production` environment、またはリポジトリ全体に次の値を設定してください。
 
 | 種類 | 名前 |
 | --- | --- |
@@ -201,11 +203,17 @@ GitHub Actionsは`v*`に一致するタグだけをデプロイします。リ�
 | Variable | `MASKLY_EMAIL_DOMAIN` |
 | Variable | `CHROME_EXTENSION_ORIGIN` |
 
-Cloudflare側の手動セットアップが完了したら、リリースタグをpushします。
+このワークフローは、リポジトリの検証、未適用マイグレーションの適用、2つのWorkerのデプロイ、実行時secretの登録を行います。カスタムドメイン、Accessアプリケーションとポリシー、Email Routingルール、D1/R2の作成、転送先アドレスの認証は、Cloudflare上で手動設定する必要があります。
+
+### 拡張機能のリリース
+
+`Release extension`ワークフローは`v*`に一致するタグでのみ実行されます。タグをバージョンとしてChrome拡張機能をビルドし、自動生成したリリースノート付きのGitHub Releaseを作成して、`maskly-extension-<tag>-chrome.zip`を添付します。Cloudflareへのデプロイは行いません。
+
+Cloudflare側の手動セットアップが完了したら、バージョンタグをpushします。これにより、デプロイと拡張機能リリースの両ワークフローが実行されます。
 
 ```sh
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-ワークフローは、リポジトリの検証、未適用マイグレーションの適用、2つのWorkerのデプロイ、実行時secretの登録を行い、ビルドしたChrome拡張機能をartifactとしてアップロードします。カスタムドメイン、Accessアプリケーションとポリシー、Email Routingルール、D1/R2の作成、転送先アドレスの認証は、Cloudflare上で手動設定する必要があります。
+`Deploy`を手動実行した場合はCloudflareへのデプロイだけを行い、GitHub Releaseは作成しません。

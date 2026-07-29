@@ -1,21 +1,15 @@
-name: Deploy release
+name: Release extension
+
 on:
   push:
     tags: ["v*"]
+
 permissions:
-  contents: read
+  contents: write
+
 jobs:
-  deploy:
+  release:
     runs-on: ubuntu-latest
-    environment: production
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_EMAIL_ROUTING_API_TOKEN: ${{ secrets.CLOUDFLARE_EMAIL_ROUTING_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
-      CLOUDFLARE_R2_BUCKET_NAME: ${{ vars.CLOUDFLARE_R2_BUCKET_NAME }}
-      MASKLY_EMAIL_DOMAIN: ${{ vars.MASKLY_EMAIL_DOMAIN }}
-      CHROME_EXTENSION_ORIGIN: ${{ vars.CHROME_EXTENSION_ORIGIN }}
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -26,16 +20,17 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm deploy:db
-      - run: pnpm deploy:app
-      - run: pnpm deploy:secret
-      - run: pnpm deploy:email
-      - run: pnpm --filter @maskly/extension build
+      - name: Build extension archive
+        run: |
+          pnpm --filter @maskly/extension exec wxt zip
+          mv apps/extension/.output/*-chrome.zip \
+            "apps/extension/.output/maskly-extension-${GITHUB_REF_NAME}-chrome.zip"
         env:
           WXT_VERSION: ${{ github.ref_name }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: maskly-extension-${{ github.ref_name }}
-          path: apps/extension/.output/chrome-mv3
-          if-no-files-found: error
+      - name: Create GitHub release
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" apps/extension/.output/*.zip --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
