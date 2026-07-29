@@ -4,7 +4,7 @@ export type Env = {
   ASSETS: Fetcher;
   MASKLY_EMAIL_DOMAIN: string;
   CLOUDFLARE_ACCOUNT_ID: string;
-  CLOUDFLARE_API_TOKEN: string;
+  EMAIL_ROUTING_API_TOKEN: string;
   CHROME_EXTENSION_ORIGIN?: string;
 };
 

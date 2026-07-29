@@ -32,18 +32,21 @@ The Web app uses MSW API mocks by default in development, so it can also run wit
    `workers.dev` and preview URLs are disabled in Wrangler so they cannot bypass Access.
 6. Create an Access service token for the Chrome extension.
 
-### API token permissions
+### Deployment API token permissions
 
-Create a custom API token and restrict its resources to the Cloudflare account used by maskly. Configure these account permissions:
+Create a custom API token and restrict its resources to the Cloudflare account used by maskly. This token is used only by Wrangler and GitHub Actions; it is not stored in either Worker. Configure these account permissions:
 
 | Permission | Access | Purpose |
 | --- | --- | --- |
 | Workers Scripts | Edit | Deploy both Workers and update the App Worker secret |
 | D1 | Edit | Apply database migrations and configure the D1 binding |
 | Workers R2 Storage | Edit | Configure and access the failed-message bucket |
-| Email Routing Addresses | Read | Synchronize verified forwarding destinations from the Settings page |
 
 The deployment scripts do not modify Email Routing rules. Configure the alias-domain catch-all route manually in the Cloudflare dashboard. If you later add Worker routes or custom-domain automation, the token may also need the corresponding zone or Workers Routes permission.
+
+### Runtime destination sync token
+
+Create a second custom API token with only **Email Routing Addresses: Read**, restricted to the same Cloudflare account. Set it as `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` in the deployment environment. The deployment script stores it in the App Worker as `EMAIL_ROUTING_API_TOKEN` and removes the legacy deployment-token secret if present.
 
 ### Chrome extension Access service token
 
@@ -91,6 +94,7 @@ Copy-Item .env.example .env
 
 ```dotenv
 CLOUDFLARE_API_TOKEN=...
+CLOUDFLARE_EMAIL_ROUTING_API_TOKEN=...
 CLOUDFLARE_ACCOUNT_ID=...
 CLOUDFLARE_D1_DATABASE_ID=...
 CLOUDFLARE_R2_BUCKET_NAME=maskly-failed-mails
@@ -117,4 +121,4 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Configure repository variables `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_R2_BUCKET_NAME`, `MASKLY_EMAIL_DOMAIN`, and `CHROME_EXTENSION_ORIGIN`. Configure `CLOUDFLARE_API_TOKEN` as a repository or production-environment secret. The workflow uploads the built Chrome extension as an artifact.
+Configure repository variables `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_R2_BUCKET_NAME`, `MASKLY_EMAIL_DOMAIN`, and `CHROME_EXTENSION_ORIGIN`. Configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` as repository or production-environment secrets. The workflow uploads the built Chrome extension as an artifact.

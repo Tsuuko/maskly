@@ -101,7 +101,7 @@ settingsRoutes.post("/destinations/sync", async (c) => {
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${c.env.CLOUDFLARE_ACCOUNT_ID}/email/routing/addresses`,
     {
-      headers: { Authorization: `Bearer ${c.env.CLOUDFLARE_API_TOKEN}` },
+      headers: { Authorization: `Bearer ${c.env.EMAIL_ROUTING_API_TOKEN}` },
     },
   );
   const payload = await response.json<CloudflareResponse>();
