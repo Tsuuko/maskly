@@ -165,9 +165,12 @@ The extension stores these credentials in Chrome extension storage and sends the
 1. Open the Access-protected web app and go to **Settings**.
 2. Click **Sync from Cloudflare** and confirm the verified destination addresses appear.
 3. Select a default destination and any catch-all destinations, then save.
-4. Create an alias and send a test message to it from another mailbox.
-5. Confirm the message is forwarded and appears in the receive log.
-6. Create an alias from the Chrome extension to verify its Access policy, API endpoint, and CORS origin.
+4. Optionally add blocked sender email addresses or domains, one per line. A domain rule also matches its subdomains.
+5. Create an alias and send a test message to it from another mailbox.
+6. Confirm the message is forwarded and appears in the receive log.
+7. Create an alias from the Chrome extension to verify its Access policy, API endpoint, and CORS origin.
+
+Sender blocking checks both the SMTP envelope sender and the parsed `From` header. A match is rejected before the Worker reads the MIME body or attempts forwarding.
 
 External images in received HTML are blocked by default in the failed-inbox viewer. Use the Email Worker metrics link in Settings and Cloudflare Worker logs when diagnosing delivery failures.
 

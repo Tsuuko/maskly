@@ -17,4 +17,14 @@ describe("database primitives", () => {
     expect(migration).toContain("REFERENCES aliases(id) ON DELETE CASCADE");
     expect(migration).toContain("REFERENCES receive_logs(id) ON DELETE SET NULL");
   });
+
+  it("adds sender blocking settings as validated JSON arrays", () => {
+    const migrationPath = fileURLToPath(
+      new URL("../migrations/0002_sender_blocking.sql", import.meta.url),
+    );
+    const migration = readFileSync(migrationPath, "utf8");
+    expect(migration).toContain("blocked_sender_addresses");
+    expect(migration).toContain("blocked_sender_domains");
+    expect(migration.match(/json_valid/g)).toHaveLength(2);
+  });
 });

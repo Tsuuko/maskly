@@ -1,6 +1,20 @@
 import { parseJsonArray } from "@maskly/shared/runtime";
 import type { AliasRow, DestinationRow, RoutingDecision } from "./types.js";
 
+export type SenderBlockSettings = {
+  blockedSenderAddresses: string[];
+  blockedSenderDomains: string[];
+};
+
+type RoutingContextRow = {
+  id: string | null;
+  local_part: string | null;
+  status: AliasRow["status"] | null;
+  catch_all_destination_ids: string;
+  blocked_sender_addresses: string;
+  blocked_sender_domains: string;
+};
+
 export function parseRecipient(address: string): { localPart: string; domain: string } | null {
   const normalized = address.trim().toLowerCase();
   const separator = normalized.lastIndexOf("@");
@@ -8,13 +22,55 @@ export function parseRecipient(address: string): { localPart: string; domain: st
   return { localPart: normalized.slice(0, separator), domain: normalized.slice(separator + 1) };
 }
 
-export async function decideRoute(db: D1Database, localPart: string): Promise<RoutingDecision> {
-  const alias = await db
-    .prepare("SELECT id, local_part, status FROM aliases WHERE local_part = ? COLLATE NOCASE")
+export function blockedSenderReason(
+  senders: Array<string | null | undefined>,
+  settings: SenderBlockSettings,
+): "SENDER_ADDRESS_BLOCKED" | "SENDER_DOMAIN_BLOCKED" | null {
+  const addresses = new Set(settings.blockedSenderAddresses.map((value) => value.toLowerCase()));
+  const domains = new Set(settings.blockedSenderDomains.map((value) => value.toLowerCase()));
+  for (const sender of senders) {
+    const normalized = sender?.trim().toLowerCase();
+    if (!normalized) continue;
+    if (addresses.has(normalized)) return "SENDER_ADDRESS_BLOCKED";
+    const parsed = parseRecipient(normalized);
+    if (!parsed) continue;
+    let candidate = parsed.domain;
+    while (candidate.includes(".")) {
+      if (domains.has(candidate)) return "SENDER_DOMAIN_BLOCKED";
+      candidate = candidate.slice(candidate.indexOf(".") + 1);
+    }
+  }
+  return null;
+}
+
+export async function decideRoute(
+  db: D1Database,
+  localPart: string,
+  senders: Array<string | null | undefined> = [],
+): Promise<RoutingDecision> {
+  const context = await db
+    .prepare(
+      `SELECT a.id, a.local_part, a.status, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE WHERE s.id = 1`,
+    )
     .bind(localPart)
-    .first<AliasRow>();
+    .first<RoutingContextRow>();
+  if (!context) throw new Error("Settings row is missing.");
+  const alias =
+    context.id && context.local_part && context.status
+      ? { id: context.id, local_part: context.local_part, status: context.status }
+      : null;
+  const senderRejectReason = blockedSenderReason(senders, {
+    blockedSenderAddresses: parseJsonArray(context.blocked_sender_addresses),
+    blockedSenderDomains: parseJsonArray(context.blocked_sender_domains),
+  });
+  if (senderRejectReason) {
+    const aliasStatus =
+      alias?.status === "active" ? "registered" : (alias?.status ?? "unregistered");
+    return rejected(alias?.id ?? null, aliasStatus, senderRejectReason);
+  }
   if (alias?.status === "disabled") return rejected(alias.id, "disabled", "ALIAS_DISABLED");
-  if (alias?.status === "deleted") return catchAllRoute(db, alias.id, "deleted");
+  const catchAllIds = parseJsonArray(context.catch_all_destination_ids);
+  if (alias?.status === "deleted") return catchAllRoute(db, alias.id, "deleted", catchAllIds);
   if (alias) {
     const destinations = await db
       .prepare(
@@ -30,18 +86,15 @@ export async function decideRoute(db: D1Database, localPart: string): Promise<Ro
       rejectReason: null,
     };
   }
-  return catchAllRoute(db, null, "unregistered");
+  return catchAllRoute(db, null, "unregistered", catchAllIds);
 }
 
 async function catchAllRoute(
   db: D1Database,
   aliasId: string | null,
   aliasStatus: "deleted" | "unregistered",
+  ids: string[],
 ): Promise<RoutingDecision> {
-  const settings = await db
-    .prepare("SELECT catch_all_destination_ids FROM settings WHERE id = 1")
-    .first<{ catch_all_destination_ids: string }>();
-  const ids = parseJsonArray(settings?.catch_all_destination_ids);
   if (!ids.length) return rejected(aliasId, aliasStatus, "CATCH_ALL_NOT_CONFIGURED");
   const placeholders = ids.map(() => "?").join(",");
   const destinations = await db
@@ -61,7 +114,7 @@ async function catchAllRoute(
 
 function rejected(
   aliasId: string | null,
-  aliasStatus: "disabled" | "deleted" | "unregistered",
+  aliasStatus: RoutingDecision["aliasStatus"],
   rejectReason: string,
 ): RoutingDecision {
   return { aliasId, aliasStatus, routeType: "reject", destinations: [], rejectReason };

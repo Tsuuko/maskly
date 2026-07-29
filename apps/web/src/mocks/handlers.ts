@@ -5,9 +5,14 @@ import {
   GENERATION_MODES,
   type GenerationMode,
   generateLocalPart,
+  MAX_BLOCKED_SENDERS_PER_TYPE,
+  normalizeBlockedSenderAddress,
+  normalizeBlockedSenderDomain,
   normalizeLocalPart,
   randomId,
   siteKeyFromUrl,
+  validateBlockedSenderAddress,
+  validateBlockedSenderDomain,
   validateLocalPart,
   validateRandomLength,
 } from "@maskly/shared";
@@ -86,6 +91,21 @@ function optionalString(value: unknown): string | null | undefined {
   return typeof value === "string" ? value.trim() : undefined;
 }
 
+function blockedSenderArray(value: unknown, type: "address" | "domain"): string[] | null {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
+  const normalize =
+    type === "address" ? normalizeBlockedSenderAddress : normalizeBlockedSenderDomain;
+  const validate = type === "address" ? validateBlockedSenderAddress : validateBlockedSenderDomain;
+  const normalized = [...new Set(value.map(normalize).filter(Boolean))];
+  if (
+    normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE ||
+    normalized.some((item) => validate(item))
+  ) {
+    return null;
+  }
+  return normalized.sort();
+}
+
 function invalidOptionalString(body: JsonRecord, fields: readonly string[]) {
   return fields.find((field) => {
     const value = body[field];
@@ -125,6 +145,17 @@ export const handlers = [
     ) {
       return fail(400, "INVALID_RANDOM_LENGTH", "Random lengths must be between 4 and 32.");
     }
+    const blockedSenderAddresses =
+      body.blockedSenderAddresses === undefined
+        ? mockState.settings.blockedSenderAddresses
+        : blockedSenderArray(body.blockedSenderAddresses, "address");
+    const blockedSenderDomains =
+      body.blockedSenderDomains === undefined
+        ? mockState.settings.blockedSenderDomains
+        : blockedSenderArray(body.blockedSenderDomains, "domain");
+    if (!blockedSenderAddresses || !blockedSenderDomains) {
+      return fail(400, "INVALID_BLOCKED_SENDER", "Invalid blocked sender list.");
+    }
     if (
       body.defaultDestinationId !== undefined &&
       body.defaultDestinationId !== null &&
@@ -160,6 +191,8 @@ export const handlers = [
       defaultGenerationMode: mode as GenerationMode,
       defaultSiteRandomLength: siteLength,
       defaultRandomLength: randomLength,
+      blockedSenderAddresses,
+      blockedSenderDomains,
     };
     return ok({ updated: true });
   }),

@@ -25,11 +25,17 @@ describe("Web API mocks", () => {
     const update = await request("/api/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ defaultRandomLength: 16 }),
+      body: JSON.stringify({
+        defaultRandomLength: 16,
+        blockedSenderAddresses: [" News@Example.COM "],
+        blockedSenderDomains: [" @Spam.Example. "],
+      }),
     });
     expect(update.ok).toBe(true);
     expect(mockState.settings.defaultRandomLength).toBe(16);
     expect(mockState.settings.catchAllDestinationIds).toEqual(["dst_main"]);
+    expect(mockState.settings.blockedSenderAddresses).toEqual(["news@example.com"]);
+    expect(mockState.settings.blockedSenderDomains).toEqual(["spam.example"]);
 
     const clear = await request("/api/settings", {
       method: "PATCH",

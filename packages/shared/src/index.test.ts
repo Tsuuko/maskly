@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   generateLocalPart,
+  MAX_BLOCKED_SENDERS_PER_TYPE,
+  normalizeBlockedSenderAddress,
+  normalizeBlockedSenderDomain,
   normalizeLocalPart,
   siteKeyFromUrl,
+  validateBlockedSenderAddress,
+  validateBlockedSenderDomain,
   validateLocalPart,
 } from "./index.js";
 
 describe("shared alias rules", () => {
+  it("allows up to 1,000 blocked senders per type", () => {
+    expect(MAX_BLOCKED_SENDERS_PER_TYPE).toBe(1_000);
+  });
+
   it("normalizes and validates local parts", () => {
     expect(normalizeLocalPart("  Job-Hunting ")).toBe("job-hunting");
     expect(validateLocalPart("foo..bar")).toContain("consecutive");
@@ -23,5 +32,20 @@ describe("shared alias rules", () => {
   it("derives site keys", () => {
     expect(siteKeyFromUrl("https://sellercentral.amazon.co.jp/orders")).toBe("amazon.co.jp");
     expect(siteKeyFromUrl("https://accounts.google.com")).toBe("google.com");
+  });
+
+  it("normalizes and validates blocked senders", () => {
+    expect(normalizeBlockedSenderAddress(" Store@Example.COM ")).toBe("store@example.com");
+    expect(normalizeBlockedSenderDomain(" @Mail.Example.COM. ")).toBe("mail.example.com");
+    expect(validateBlockedSenderAddress("store@example.com")).toBeNull();
+    expect(validateBlockedSenderAddress("store+orders@example.com")).toBeNull();
+    expect(validateBlockedSenderAddress("example.com")).toContain("complete email address");
+    expect(validateBlockedSenderAddress("store@@example.com")).toContain("complete email address");
+    expect(validateBlockedSenderAddress("store@orders@example.com")).toContain(
+      "complete email address",
+    );
+    expect(validateBlockedSenderAddress("store name@example.com")).toContain("whitespace");
+    expect(validateBlockedSenderDomain("mail.example.com")).toBeNull();
+    expect(validateBlockedSenderDomain("com")).toContain("registrable domain");
   });
 });

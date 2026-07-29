@@ -1,8 +1,13 @@
 import {
   type DestinationStatus,
   GENERATION_MODES,
+  MAX_BLOCKED_SENDERS_PER_TYPE,
+  normalizeBlockedSenderAddress,
+  normalizeBlockedSenderDomain,
   parseJsonArray,
   randomId,
+  validateBlockedSenderAddress,
+  validateBlockedSenderDomain,
   validateRandomLength,
 } from "@maskly/shared";
 import { Hono } from "hono";
@@ -15,6 +20,8 @@ type SettingsRow = {
   default_generation_mode: "site_random" | "random" | "manual";
   default_site_random_length: number;
   default_random_length: number;
+  blocked_sender_addresses: string;
+  blocked_sender_domains: string;
   updated_at: string;
 };
 type DestinationRow = {
@@ -53,6 +60,8 @@ settingsRoutes.get("/settings", async (c) => {
     defaultGenerationMode: settings.default_generation_mode,
     defaultSiteRandomLength: settings.default_site_random_length,
     defaultRandomLength: settings.default_random_length,
+    blockedSenderAddresses: parseJsonArray(settings.blocked_sender_addresses),
+    blockedSenderDomains: parseJsonArray(settings.blocked_sender_domains),
     lastDestinationSyncAt: destinations.results[0]?.last_synced_at ?? null,
     destinations: destinations.results.map(({ id, email, status }) => ({ id, email, status })),
   });
@@ -82,13 +91,25 @@ settingsRoutes.patch("/settings", async (c) => {
   if (validateRandomLength(siteLength) || validateRandomLength(randomLength)) {
     throw new ApiError(400, "INVALID_RANDOM_LENGTH", "Random lengths must be between 4 and 32.");
   }
+  const blockedSenderAddresses = blockedSenderList(
+    body.blockedSenderAddresses === undefined
+      ? parseJsonArray(current.blocked_sender_addresses)
+      : blockedSenderInput(body.blockedSenderAddresses, "address"),
+    "address",
+  );
+  const blockedSenderDomains = blockedSenderList(
+    body.blockedSenderDomains === undefined
+      ? parseJsonArray(current.blocked_sender_domains)
+      : blockedSenderInput(body.blockedSenderDomains, "domain"),
+    "domain",
+  );
   const selectedIds = [
     ...new Set([...(defaultDestinationId ? [defaultDestinationId] : []), ...catchAllIds]),
   ];
   await requireVerified(c.env.DB, selectedIds);
 
   await c.env.DB.prepare(
-    `UPDATE settings SET default_destination_id = ?, catch_all_destination_ids = ?, default_generation_mode = ?, default_site_random_length = ?, default_random_length = ?, updated_at = ? WHERE id = 1`,
+    `UPDATE settings SET default_destination_id = ?, catch_all_destination_ids = ?, default_generation_mode = ?, default_site_random_length = ?, default_random_length = ?, blocked_sender_addresses = ?, blocked_sender_domains = ?, updated_at = ? WHERE id = 1`,
   )
     .bind(
       defaultDestinationId,
@@ -96,6 +117,8 @@ settingsRoutes.patch("/settings", async (c) => {
       mode,
       siteLength,
       randomLength,
+      JSON.stringify(blockedSenderAddresses),
+      JSON.stringify(blockedSenderDomains),
       new Date().toISOString(),
     )
     .run();
@@ -183,6 +206,43 @@ export function destinationSyncQueries(
 
 function numberField(value: unknown, fallback: number): number {
   return value === undefined ? fallback : typeof value === "number" ? value : Number.NaN;
+}
+
+function blockedSenderInput(value: unknown, type: "address" | "domain"): string[] {
+  const field = type === "address" ? "blockedSenderAddresses" : "blockedSenderDomains";
+  if (!Array.isArray(value)) {
+    throw new ApiError(400, "INVALID_INPUT", `${field} must be an array of strings.`);
+  }
+  if (value.length > MAX_BLOCKED_SENDERS_PER_TYPE) {
+    throw new ApiError(
+      400,
+      "TOO_MANY_BLOCKED_SENDERS",
+      `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} blocked sender ${type === "address" ? "addresses" : "domains"} are allowed.`,
+    );
+  }
+  if (!value.every((item) => typeof item === "string")) {
+    throw new ApiError(400, "INVALID_INPUT", `${field} must be an array of strings.`);
+  }
+  return [...new Set(value)];
+}
+
+function blockedSenderList(values: string[], type: "address" | "domain"): string[] {
+  const normalize =
+    type === "address" ? normalizeBlockedSenderAddress : normalizeBlockedSenderDomain;
+  const validate = type === "address" ? validateBlockedSenderAddress : validateBlockedSenderDomain;
+  const normalized = [...new Set(values.map(normalize).filter(Boolean))];
+  if (normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE) {
+    throw new ApiError(
+      400,
+      "TOO_MANY_BLOCKED_SENDERS",
+      `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} blocked sender ${type === "address" ? "addresses" : "domains"} are allowed.`,
+    );
+  }
+  for (const value of normalized) {
+    const error = validate(value);
+    if (error) throw new ApiError(400, "INVALID_BLOCKED_SENDER", `${value}: ${error}`);
+  }
+  return normalized.sort();
 }
 
 export async function requireVerified(db: D1Database, ids: string[]): Promise<void> {

@@ -1,6 +1,12 @@
 import { deliver } from "./delivery.js";
-import { metadata, saveDomainMismatch, saveRejection, saveResult } from "./persistence.js";
-import { decideRoute, parseRecipient } from "./routing.js";
+import {
+  metadata,
+  saveDomainMismatch,
+  saveRejection,
+  saveResult,
+  saveSenderRejection,
+} from "./persistence.js";
+import { blockedSenderReason, decideRoute, parseRecipient } from "./routing.js";
 import type { DeliverySummary, Env, RoutingDecision } from "./types.js";
 
 export default {
@@ -15,30 +21,43 @@ export default {
       return;
     }
 
+    const messageMetadata = metadata(message);
     let route: RoutingDecision;
     try {
-      route = await decideRoute(env.DB, recipient.localPart);
+      route = await decideRoute(env.DB, recipient.localPart, [
+        message.from,
+        messageMetadata.headerFrom,
+      ]);
     } catch (error) {
       console.error("D1_LOOKUP_FAILED", error);
       throw error;
     }
     if (route.routeType === "reject") {
-      message.setReject("Address not available");
-      await saveRejection(env.DB, route, {
-        rcptTo: message.to.toLowerCase(),
-        mailFrom: message.from || null,
-      });
+      const senderRejectReason =
+        route.rejectReason === "SENDER_ADDRESS_BLOCKED"
+          ? "SENDER_ADDRESS_BLOCKED"
+          : route.rejectReason === "SENDER_DOMAIN_BLOCKED"
+            ? "SENDER_DOMAIN_BLOCKED"
+            : null;
+      message.setReject(senderRejectReason ? "Sender not allowed" : "Address not available");
+      if (senderRejectReason) {
+        await saveSenderRejection(env.DB, route, messageMetadata, senderRejectReason);
+      } else {
+        await saveRejection(env.DB, route, {
+          rcptTo: message.to.toLowerCase(),
+          mailFrom: message.from || null,
+        });
+      }
       return;
     }
 
-    const messageMetadata = metadata(message);
     const summary = await deliver(message, route.destinations, route.routeType);
     const raw = await rawForFailedDelivery(message, summary);
     await saveResult(env, raw, route, messageMetadata, summary);
   },
 };
 
-export { deliver, decideRoute, parseRecipient };
+export { blockedSenderReason, deliver, decideRoute, parseRecipient };
 
 export async function rawForFailedDelivery(
   message: Pick<ForwardableEmailMessage, "raw">,

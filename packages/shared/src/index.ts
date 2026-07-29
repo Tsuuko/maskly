@@ -32,6 +32,8 @@ export const ALIAS_STATUSES_FOR_LOG = [
 ] as const;
 export type AliasLogStatus = (typeof ALIAS_STATUSES_FOR_LOG)[number];
 
+export const MAX_BLOCKED_SENDERS_PER_TYPE = 1_000;
+
 export type Destination = {
   id: string;
   cloudflareAddressId: string | null;
@@ -116,6 +118,8 @@ export type Settings = {
   defaultGenerationMode: GenerationMode;
   defaultSiteRandomLength: number;
   defaultRandomLength: number;
+  blockedSenderAddresses: string[];
+  blockedSenderDomains: string[];
   lastDestinationSyncAt: string | null;
   destinations: Pick<Destination, "id" | "email" | "status">[];
 };
@@ -126,6 +130,8 @@ export type ApiResponse<T> = {
 };
 
 const LOCAL_PART_PATTERN = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
+const BLOCKED_SENDER_LOCAL_PART_PATTERN =
+  /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/i;
 export function normalizeLocalPart(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -142,6 +148,40 @@ export function validateLocalPart(value: string): string | null {
 export function validateRandomLength(value: number): string | null {
   if (!Number.isInteger(value) || value < 4 || value > 32) {
     return "Random length must be an integer between 4 and 32.";
+  }
+  return null;
+}
+
+export function normalizeBlockedSenderAddress(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function validateBlockedSenderAddress(value: string): string | null {
+  const normalized = normalizeBlockedSenderAddress(value);
+  if (!normalized) return "Blocked sender address is required.";
+  if (normalized.length > 320) return "Blocked sender address must be 320 characters or fewer.";
+  if (/\s/.test(normalized)) return "Blocked sender address cannot contain whitespace.";
+  const separator = normalized.indexOf("@");
+  if (separator <= 0 || separator !== normalized.lastIndexOf("@")) {
+    return "Blocked sender address must be a complete email address.";
+  }
+  const localPart = normalized.slice(0, separator);
+  if (localPart.length > 64 || !BLOCKED_SENDER_LOCAL_PART_PATTERN.test(localPart)) {
+    return "Blocked sender address has an invalid local part.";
+  }
+  return validateBlockedSenderDomain(normalized.slice(separator + 1));
+}
+
+export function normalizeBlockedSenderDomain(value: string): string {
+  return value.trim().toLowerCase().replace(/^@/, "").replace(/\.$/, "");
+}
+
+export function validateBlockedSenderDomain(value: string): string | null {
+  const normalized = normalizeBlockedSenderDomain(value);
+  if (!normalized) return "Blocked sender domain is required.";
+  if (normalized.length > 253) return "Blocked sender domain must be 253 characters or fewer.";
+  if (/\s|@/.test(normalized) || !getDomain(normalized)) {
+    return "Blocked sender domain must be a registrable domain or one of its subdomains.";
   }
   return null;
 }

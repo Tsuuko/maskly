@@ -1,4 +1,4 @@
-import type { GenerationMode, Settings } from "@maskly/shared";
+import { type GenerationMode, MAX_BLOCKED_SENDERS_PER_TYPE, type Settings } from "@maskly/shared";
 import { RefreshCw, Save } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
@@ -194,6 +194,51 @@ export function SettingsPage() {
                 value={settings.defaultRandomLength}
                 onChange={(event) =>
                   setSettings({ ...settings, defaultRandomLength: Number(event.target.value) })
+                }
+              />
+            </Field>
+          </div>
+        </section>
+        <section className="settings-section">
+          <div className="section-heading">
+            <div>
+              <h2>Blocked senders</h2>
+              <p>
+                Reject matching SMTP envelope or From addresses before forwarding. Domain rules
+                include subdomains.
+              </p>
+            </div>
+          </div>
+          <div className="form-grid">
+            <Field
+              label="Email addresses"
+              hint={`One complete email address per line. Maximum ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
+            >
+              <textarea
+                rows={6}
+                placeholder={"sender@example.com\nnewsletter@example.org"}
+                value={settings.blockedSenderAddresses.join("\n")}
+                onChange={(event) =>
+                  setSettings({
+                    ...settings,
+                    blockedSenderAddresses: event.target.value.split(/\r?\n/),
+                  })
+                }
+              />
+            </Field>
+            <Field
+              label="Domains"
+              hint={`One domain per line. Subdomains are also blocked. Maximum ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
+            >
+              <textarea
+                rows={6}
+                placeholder={"example.com\nmail.example.org"}
+                value={settings.blockedSenderDomains.join("\n")}
+                onChange={(event) =>
+                  setSettings({
+                    ...settings,
+                    blockedSenderDomains: event.target.value.split(/\r?\n/),
+                  })
                 }
               />
             </Field>

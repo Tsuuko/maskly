@@ -3,7 +3,7 @@ import { deliver } from "./delivery.js";
 import { decodedHeader, senderFromHeader } from "./headers.js";
 import { rawForFailedDelivery } from "./index.js";
 import { metadata } from "./persistence.js";
-import { decideRoute, parseRecipient } from "./routing.js";
+import { blockedSenderReason, decideRoute, parseRecipient } from "./routing.js";
 
 const destinations = [
   { id: "dst_main", email: "main@example.com" },
@@ -42,6 +42,34 @@ describe("email routing", () => {
       aliasStatus: "disabled",
       routeType: "reject",
       rejectReason: "ALIAS_DISABLED",
+    });
+  });
+  it("blocks exact addresses and domain subdomains from either sender source", () => {
+    const settings = {
+      blockedSenderAddresses: ["blocked@example.com"],
+      blockedSenderDomains: ["marketing.example.org"],
+    };
+
+    expect(blockedSenderReason(["Blocked@Example.COM", null], settings)).toBe(
+      "SENDER_ADDRESS_BLOCKED",
+    );
+    expect(
+      blockedSenderReason(["bounce@mailer.invalid", "news@eu.marketing.example.org"], settings),
+    ).toBe("SENDER_DOMAIN_BLOCKED");
+    expect(blockedSenderReason(["allowed@example.com"], settings)).toBeNull();
+  });
+  it("rejects a blocked sender before loading forwarding destinations", async () => {
+    const db = mockRoutingDb({
+      alias: { id: "als_active", local_part: "orders", status: "active" },
+      catchAllIds: ["dst_main"],
+      blockedAddresses: ["blocked@example.com"],
+    });
+
+    await expect(decideRoute(db, "orders", ["BLOCKED@EXAMPLE.COM"])).resolves.toMatchObject({
+      aliasId: "als_active",
+      aliasStatus: "registered",
+      routeType: "reject",
+      rejectReason: "SENDER_ADDRESS_BLOCKED",
     });
   });
   it("continues forwarding after one destination fails", async () => {
@@ -186,14 +214,21 @@ describe("email routing", () => {
 function mockRoutingDb(options: {
   alias: { id: string; local_part: string; status: "active" | "disabled" | "deleted" };
   catchAllIds: string[];
+  blockedAddresses?: string[];
+  blockedDomains?: string[];
 }) {
   return {
     prepare(query: string) {
       const statement = {
         bind: () => statement,
         async first() {
-          if (query.includes("catch_all_destination_ids")) {
-            return { catch_all_destination_ids: JSON.stringify(options.catchAllIds) };
+          if (query.includes("LEFT JOIN aliases")) {
+            return {
+              ...options.alias,
+              catch_all_destination_ids: JSON.stringify(options.catchAllIds),
+              blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
+              blocked_sender_domains: JSON.stringify(options.blockedDomains ?? []),
+            };
           }
           return options.alias;
         },

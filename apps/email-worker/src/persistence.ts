@@ -127,6 +127,36 @@ export async function saveRejection(
   }
 }
 
+export async function saveSenderRejection(
+  db: D1Database,
+  route: RoutingDecision,
+  message: MessageMetadata,
+  rejectReason: "SENDER_ADDRESS_BLOCKED" | "SENDER_DOMAIN_BLOCKED",
+): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, header_from, subject, message_id, raw_size, error_reason) VALUES (?, ?, ?, ?, ?, 'reject', 'rejected', ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        randomId("log"),
+        message.receivedAt,
+        route.aliasId,
+        message.rcptTo,
+        route.aliasStatus,
+        message.mailFrom,
+        message.headerFrom,
+        message.subject,
+        message.messageId,
+        message.rawSize,
+        rejectReason,
+      )
+      .run();
+  } catch (error) {
+    console.error("D1_WRITE_FAILED while logging sender rejection", error);
+  }
+}
+
 export async function saveDomainMismatch(
   db: D1Database,
   values: { rcptTo: string; mailFrom: string | null },
