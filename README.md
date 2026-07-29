@@ -1,5 +1,7 @@
 # maskly
 
+[English](README.md) | [日本語](README.ja.md)
+
 Personal inbound-only email aliases built on Cloudflare Workers, D1, R2, and Email Routing.
 
 ## Development
@@ -22,48 +24,42 @@ pnpm --filter @maskly/web dev
 
 The Web app uses MSW API mocks by default in development, so it can also run without the App Worker. Set `VITE_API_MOCKING=false` in `apps/web/.env.local` to use the real Worker API. Production builds disable API mocking by default through `apps/web/.env.production`.
 
-## Cloudflare setup
+## Production setup
 
-1. Create a Cloudflare API token with the permissions listed below.
-2. Create one D1 database and one R2 bucket as described below.
-3. Create and verify Email Routing destination addresses in Cloudflare.
-4. Route the alias domain catch-all to the `maskly-email` Worker.
-5. Route the `maskly-app` Worker to the web hostname and protect it with Cloudflare Access. Its
-   `workers.dev` and preview URLs are disabled in Wrangler so they cannot bypass Access.
-6. Create an Access service token for the Chrome extension.
+maskly uses two Cloudflare Workers:
 
-### Deployment API token permissions
+- `maskly-app` serves the web app and API. Publish it on a custom hostname and protect that hostname with Cloudflare Access.
+- `maskly-email` receives the alias domain's Email Routing catch-all messages.
 
-Create a custom API token and restrict its resources to the Cloudflare account used by maskly. This token is used only by Wrangler and GitHub Actions; it is not stored in either Worker. Configure these account permissions:
+Before starting, add the email domain to Cloudflare, make sure its DNS zone is active, and enable Email Routing for it. In **Email > Email Routing > Destination addresses**, add every forwarding address and complete its verification email.
+
+### 1. Configure Cloudflare authentication
+
+For local deployment, authenticate Wrangler with `wrangler login`. Wrangler then uses the stored OAuth credentials, so `CLOUDFLARE_API_TOKEN` does not need to be set in `.env`.
+
+GitHub Actions and other non-interactive deployment environments cannot use `wrangler login`. For those environments, open **Cloudflare Dashboard > My Profile > API Tokens > Create Token > Create Custom Token** and create a deployment token. Set **Account Resources** to **Include > Specific account > the account that owns maskly**, then give it these account permissions:
 
 | Permission | Access | Purpose |
 | --- | --- | --- |
-| Workers Scripts | Edit | Deploy both Workers and update the App Worker secret |
-| D1 | Edit | Apply database migrations and configure the D1 binding |
-| Workers R2 Storage | Edit | Configure and access the failed-message bucket |
+| Workers Scripts | Edit | Deploy both Workers and manage the App Worker secret |
+| D1 | Edit | Apply the database migrations |
+| Workers R2 Storage | Edit | Configure the failed-message bucket binding |
 
-The deployment scripts do not modify Email Routing rules. Configure the alias-domain catch-all route manually in the Cloudflare dashboard. If you later add Worker routes or custom-domain automation, the token may also need the corresponding zone or Workers Routes permission.
+Set this token as `CLOUDFLARE_API_TOKEN` in the non-interactive deployment environment. It is used only while deploying and is not stored in either Worker. The deployment scripts do not create Email Routing rules or the App Worker custom domain, so the token does not need Email Routing rule or zone permissions for the documented setup.
 
-### Runtime destination sync token
+The App Worker still needs a separate runtime token to synchronize destination addresses. From the same API Tokens page, create another custom token, restrict it to the maskly account, and give it exactly this account permission:
 
-Create a second custom API token with only **Email Routing Addresses: Read**, restricted to the same Cloudflare account. Set it as `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` in the deployment environment. The deployment script stores it in the App Worker as `EMAIL_ROUTING_API_TOKEN` and removes the legacy deployment-token secret if present.
+| Permission | Access | Purpose |
+| --- | --- | --- |
+| Email Routing Addresses | Read | List destination addresses when **Sync from Cloudflare** is clicked |
 
-### Chrome extension Access service token
+Set the runtime token as `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` when running `pnpm deploy:secret`. The command stores it in `maskly-app` under the Worker secret name `EMAIL_ROUTING_API_TOKEN`. It also removes the old `CLOUDFLARE_API_TOKEN` Worker secret if one exists. Do not manually add either deployment environment variable as a Worker binding.
 
-The extension's `Access client ID` and `Access client secret` are Cloudflare Zero Trust Access service token credentials. They are not the `CLOUDFLARE_API_TOKEN` used for deployment.
+### 2. Create D1 and R2
 
-1. Open Cloudflare Dashboard → **Zero Trust → Access → Service Auth → Service Tokens**.
-2. Create a service token for the extension and copy its **Client ID** and **Client Secret**. The secret may only be shown once.
-3. In the Access application protecting the `maskly-app` hostname, add a policy that allows this service token.
-4. Enter the credentials in the extension popup's settings together with the App Worker API endpoint, for example `https://maskly.example.com/api`.
+maskly needs one D1 database and one R2 bucket. The examples use `maskly` and `maskly-failed-mails`, but the names can be changed.
 
-The extension sends the service token as `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers. Use a dedicated token with an appropriate expiration for the extension, and treat the client secret as sensitive.
-
-### D1 and R2 resources
-
-The values in `.env` only reference existing resources; deployment does not create them. Resource names are your choice, but the examples and Worker configuration use `maskly` and `maskly-failed-mails`.
-
-Create both resources in the Cloudflare dashboard, or authenticate Wrangler and create them from the repository root:
+Create them in the Cloudflare dashboard, or authenticate Wrangler and run these commands from the repository root:
 
 ```powershell
 pnpm --filter @maskly/app-worker exec wrangler login
@@ -71,38 +67,117 @@ pnpm --filter @maskly/app-worker exec wrangler d1 create maskly
 pnpm --filter @maskly/app-worker exec wrangler r2 bucket create maskly-failed-mails
 ```
 
-The D1 command prints a generated `database_id`. Set that UUID and the exact R2 bucket name in the root `.env`:
+If Wrangler offers to add either resource to `wrangler.jsonc`, answer **No**. Both Workers already contain the required bindings. If the bindings were added automatically, remove the new entries and leave exactly these existing bindings in each Worker config:
 
-```dotenv
-CLOUDFLARE_D1_DATABASE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-CLOUDFLARE_R2_BUCKET_NAME=maskly-failed-mails
+| Resource | Binding used by the code |
+| --- | --- |
+| D1 database | `DB` |
+| R2 bucket | `FAILED_MAILS` |
+
+Copy the D1 `database_id` printed by Wrangler, or obtain it from the D1 database page. The R2 value used below is the bucket name, not an ID. Resource creation does not create the D1 tables; the migration step does that.
+
+### 3. Build the extension and get its ID
+
+The App Worker only accepts extension API requests from the configured Chrome extension origin, so determine the extension ID before the first App Worker deployment:
+
+```powershell
+pnpm install
+pnpm --filter @maskly/extension build
 ```
 
-Creating the D1 database does not create its tables. `pnpm deploy:db` applies the committed migrations after `.env` has been configured.
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `apps/extension/.output/chrome-mv3`. Copy the ID shown for maskly and form the origin as `chrome-extension://<extension-id>`. If Chrome assigns a different ID later, update `CHROME_EXTENSION_ORIGIN` and redeploy the App Worker.
 
-Worker config files contain placeholder resource IDs. Deployment commands generate ignored `.wrangler.generated.json` files from environment variables.
+### 4. Configure the deployment environment
 
-## Manual deployment
-
-Create the root deployment environment file from the committed template, fill in the account-specific values, and deploy in order. The root `.env` is ignored by Git.
-
-For manual deployment, values in the root `.env` take precedence over variables inherited from the terminal. When `.env` is absent, such as in GitHub Actions, deployment uses the existing process environment.
+Create the root `.env` from the committed template. It is ignored by Git and must not be committed:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
+Fill the resource values and runtime token. Leave `CLOUDFLARE_API_TOKEN` empty or remove its line when using credentials saved by `wrangler login`; set it only for token-based deployment:
+
 ```dotenv
-CLOUDFLARE_API_TOKEN=...
+# Optional locally after wrangler login; required for GitHub Actions
+CLOUDFLARE_API_TOKEN=
+# Required when running pnpm deploy:secret: Email Routing Addresses Read only
 CLOUDFLARE_EMAIL_ROUTING_API_TOKEN=...
 CLOUDFLARE_ACCOUNT_ID=...
-CLOUDFLARE_D1_DATABASE_ID=...
+CLOUDFLARE_D1_DATABASE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 CLOUDFLARE_R2_BUCKET_NAME=maskly-failed-mails
 MASKLY_EMAIL_DOMAIN=alias.example.com
 CHROME_EXTENSION_ORIGIN=chrome-extension://your-extension-id
 ```
 
+`MASKLY_EMAIL_DOMAIN` must be the domain handled by Email Routing, without `@` or a URL scheme. The account ID is available on the Cloudflare account overview. For local deployment, `.env` values take precedence over variables inherited from the terminal. GitHub Actions uses its environment because `.env` is absent there.
+
+The checked-in Worker configs intentionally contain placeholder account values. The root deployment commands generate ignored `.wrangler.generated.json` files from `.env`; use those commands for production instead of the package-level `deploy` or `db:migrate:remote` scripts.
+
+### 5. Deploy in order
+
+Run the validation first, then deploy the database, App Worker, runtime secret, and Email Worker:
+
 ```powershell
+pnpm check
+pnpm deploy:db
+pnpm deploy:app
+pnpm deploy:secret
+pnpm deploy:email
+```
+
+Running `pnpm deploy:db` again is safe: Wrangler applies only migrations that have not already run. Run `pnpm deploy:secret` on the first deployment and whenever the runtime token is rotated.
+
+### 6. Publish and protect the App Worker
+
+The App Worker's `workers.dev` and preview URLs are disabled in `wrangler.jsonc`, preventing those hostnames from bypassing Access. Give it an explicit custom hostname:
+
+1. Open **Workers & Pages > maskly-app > Settings > Domains & Routes**.
+2. Add a **Custom Domain**, such as `maskly.example.com`, from a zone in the same account.
+3. Open **Zero Trust > Access controls > Applications**, choose **Create new application**, then **Self-hosted and private > Add public hostname** for that hostname.
+4. Add an **Allow** policy for the identities that may use the web app, then create the application.
+5. Confirm an unauthenticated browser is redirected to Access and an allowed identity can open the app.
+
+Do not add an unprotected route to the same Worker on another hostname.
+
+### 7. Route inbound email
+
+After `maskly-email` has been deployed:
+
+1. Open **Email > Email Routing > Routing rules** for `MASKLY_EMAIL_DOMAIN`.
+2. Edit the catch-all address, choose **Send to a Worker**, and select `maskly-email`.
+3. Enable the catch-all rule.
+
+The deployment scripts deliberately do not modify this rule. A message sent to an unregistered recipient is handled according to the catch-all destinations selected later in maskly settings.
+
+### 8. Configure Access for the extension
+
+The extension uses a Cloudflare Access service token; this is separate from both API tokens created earlier.
+
+1. Open **Zero Trust > Access controls > Service credentials > Service Tokens**.
+2. Create a dedicated service token, choose an appropriate expiration, and record its **Client ID** and **Client Secret**. The secret may be shown only once.
+3. Add a **Service Auth** policy to the `maskly-app` Access application with that service token as an Include rule.
+4. Open the extension settings and enter `https://<app-hostname>/api`, the Client ID, and the Client Secret.
+
+The extension stores these credentials in Chrome extension storage and sends them as `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers. Treat the client secret as sensitive.
+
+### 9. Finish setup and verify delivery
+
+1. Open the Access-protected web app and go to **Settings**.
+2. Click **Sync from Cloudflare** and confirm the verified destination addresses appear.
+3. Select a default destination and any catch-all destinations, then save.
+4. Create an alias and send a test message to it from another mailbox.
+5. Confirm the message is forwarded and appears in the receive log.
+6. Create an alias from the Chrome extension to verify its Access policy, API endpoint, and CORS origin.
+
+External images in received HTML are blocked by default in the failed-inbox viewer. Use the Email Worker metrics link in Settings and Cloudflare Worker logs when diagnosing delivery failures.
+
+## Updating a deployment
+
+After pulling a new version, install dependencies, validate, and run the same idempotent deployment sequence:
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm check
 pnpm deploy:db
 pnpm deploy:app
 pnpm deploy:secret
@@ -110,15 +185,27 @@ pnpm deploy:email
 pnpm --filter @maskly/extension build
 ```
 
-Load `apps/extension/.output/chrome-mv3` as an unpacked Chrome extension. Configure its API endpoint and Access service token from the popup settings.
+Reload the unpacked extension on `chrome://extensions`. Reconfigure the Access application only when its hostname, policies, or service token changes; reconfigure Email Routing only when the email domain or target Worker changes.
 
 ## Version-tag deployment
 
-GitHub Actions deploys only for tags matching `v*`:
+GitHub Actions deploys only for tags matching `v*`. Configure these values in the repository's `production` environment (or at repository level):
+
+| Type | Name |
+| --- | --- |
+| Secret | `CLOUDFLARE_API_TOKEN` |
+| Secret | `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` |
+| Variable | `CLOUDFLARE_ACCOUNT_ID` |
+| Variable | `CLOUDFLARE_D1_DATABASE_ID` |
+| Variable | `CLOUDFLARE_R2_BUCKET_NAME` |
+| Variable | `MASKLY_EMAIL_DOMAIN` |
+| Variable | `CHROME_EXTENSION_ORIGIN` |
+
+Push a release tag after the manual Cloudflare setup is complete:
 
 ```sh
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Configure repository variables `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_R2_BUCKET_NAME`, `MASKLY_EMAIL_DOMAIN`, and `CHROME_EXTENSION_ORIGIN`. Configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` as repository or production-environment secrets. The workflow uploads the built Chrome extension as an artifact.
+The workflow validates the repository, applies pending migrations, deploys both Workers, installs the runtime secret, and uploads the built Chrome extension as an artifact. Custom domains, Access applications and policies, Email Routing rules, D1/R2 creation, and destination-address verification remain manual Cloudflare configuration.
