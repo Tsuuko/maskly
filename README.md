@@ -28,7 +28,8 @@ The Web app uses MSW API mocks by default in development, so it can also run wit
 2. Create one D1 database and one R2 bucket as described below.
 3. Create and verify Email Routing destination addresses in Cloudflare.
 4. Route the alias domain catch-all to the `maskly-email` Worker.
-5. Route the `maskly-app` Worker to the web hostname and protect it with Cloudflare Access.
+5. Route the `maskly-app` Worker to the web hostname and protect it with Cloudflare Access. Its
+   `workers.dev` and preview URLs are disabled in Wrangler so they cannot bypass Access.
 6. Create an Access service token for the Chrome extension.
 
 ### API token permissions
