@@ -29,7 +29,8 @@ The Web app uses MSW API mocks by default in development, so it can also run wit
 maskly uses two Cloudflare Workers:
 
 - `maskly-app` serves the web app and API. Publish it on a custom hostname and protect that hostname with Cloudflare Access.
-- `maskly-email` receives the alias domain's Email Routing catch-all messages.
+- `maskly-email` receives the alias domain's Email Routing catch-all messages. Its `workers.dev`
+  and preview URLs are also disabled in Wrangler.
 
 Before starting, add the email domain to Cloudflare, make sure its DNS zone is active, and enable Email Routing for it. In **Email > Email Routing > Destination addresses**, add every forwarding address and complete its verification email.
 
@@ -129,7 +130,8 @@ Running `pnpm deploy:db` again is safe: Wrangler applies only migrations that ha
 
 ### 6. Publish and protect the App Worker
 
-The App Worker's `workers.dev` and preview URLs are disabled in `wrangler.jsonc`, preventing those hostnames from bypassing Access. Give it an explicit custom hostname:
+Both Workers' `workers.dev` and preview URLs are disabled in their `wrangler.jsonc` files. The App
+Worker still needs an explicit custom hostname:
 
 1. Open **Workers & Pages > maskly-app > Settings > Domains & Routes**.
 2. Add a **Custom Domain**, such as `maskly.example.com`, from a zone in the same account.

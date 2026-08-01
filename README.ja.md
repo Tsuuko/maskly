@@ -29,7 +29,7 @@ pnpm --filter @maskly/web dev
 masklyは2つのCloudflare Workerを使用します。
 
 - `maskly-app`はWebアプリとAPIを提供します。カスタムホスト名で公開し、そのホスト名をCloudflare Accessで保護します。
-- `maskly-email`は、エイリアスドメインに届くEmail Routingのcatch-allメールを受信します。
+- `maskly-email`は、エイリアスドメインに届くEmail Routingのcatch-allメールを受信します。こちらも`wrangler.jsonc`で`workers.dev`とプレビューURLを無効化しています。
 
 作業を始める前に、メールドメインをCloudflareへ追加し、DNSゾーンが有効になっていることを確認して、Email Routingを有効にしてください。**Email > Email Routing > Destination addresses**で転送先アドレスをすべて追加し、各アドレスに届く確認メールから認証を完了します。
 
@@ -129,7 +129,7 @@ pnpm deploy:email
 
 ### 6. App Workerを公開して保護する
 
-App Workerの`workers.dev`とプレビューURLは`wrangler.jsonc`で無効化されているため、それらのホスト名からAccessを迂回することはできません。App Workerに明示的なカスタムホスト名を設定します。
+両Workerの`workers.dev`とプレビューURLは、それぞれの`wrangler.jsonc`で無効化されています。App Workerには明示的なカスタムホスト名を設定します。
 
 1. **Workers & Pages > maskly-app > Settings > Domains & Routes**を開きます。
 2. 同じアカウント内のゾーンから、`maskly.example.com`などの**Custom Domain**を追加します。
