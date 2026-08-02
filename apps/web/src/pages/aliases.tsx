@@ -32,6 +32,7 @@ export function AliasesPage() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const [editing, setEditing] = useState<Alias | "new" | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const load = useCallback(async () => {
     try {
       setError(undefined);
@@ -83,6 +84,39 @@ export function AliasesPage() {
       setError(value);
     }
   }
+  function toggleRow(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleAll() {
+    if (!data) return;
+    const allSelected = data.items.every((alias) => selected.has(alias.id));
+    setSelected(allSelected ? new Set() : new Set(data.items.map((alias) => alias.id)));
+  }
+  async function bulkDelete() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    if (status === "deleted") {
+      if (!confirm(`Permanently delete ${ids.length} aliases? This cannot be undone.`)) return;
+    } else if (!confirm(`Delete ${ids.length} aliases?`)) return;
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          api(status === "deleted" ? `/aliases/${id}/permanent` : `/aliases/${id}`, {
+            method: "DELETE",
+          }),
+        ),
+      );
+      setSelected(new Set());
+      await load();
+    } catch (value) {
+      setError(value);
+    }
+  }
   return (
     <section className="page">
       <header className="page-header">
@@ -121,17 +155,33 @@ export function AliasesPage() {
               onClick={() => {
                 setStatus(tab.value);
                 setPage(1);
+                setSelected(new Set());
               }}
             >
               {tab.label}
             </button>
           ))}
         </div>
+        {selected.size > 0 ? (
+          <div className="bulk-actions">
+            <span className="bulk-count">{selected.size} selected</span>
+            <button
+              type="button"
+              className="button ghost danger-text"
+              disabled={!data}
+              onClick={() => void bulkDelete()}
+            >
+              <Trash2 size={16} />
+              {status === "deleted" ? "Delete permanently" : "Bulk Delete"}
+            </button>
+          </div>
+        ) : null}
         <SearchBox
           value={q}
           onChange={(value) => {
             setQ(value);
             setPage(1);
+            setSelected(new Set());
           }}
           placeholder="Search aliases, sites, destinations"
         />
@@ -150,6 +200,14 @@ export function AliasesPage() {
             <table>
               <thead>
                 <tr>
+                  <th className="select-cell">
+                    <input
+                      type="checkbox"
+                      checked={!!data.items.length && data.items.every((a) => selected.has(a.id))}
+                      onChange={toggleAll}
+                      aria-label="Select all"
+                    />
+                  </th>
                   <th>Alias</th>
                   <th>Label / site</th>
                   <th>Destinations</th>
@@ -161,7 +219,15 @@ export function AliasesPage() {
               </thead>
               <tbody>
                 {data.items.map((alias) => (
-                  <tr key={alias.id}>
+                  <tr key={alias.id} className={selected.has(alias.id) ? "selected" : ""}>
+                    <td className="select-cell">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(alias.id)}
+                        onChange={() => toggleRow(alias.id)}
+                        aria-label={`Select ${alias.fullAddress}`}
+                      />
+                    </td>
                     <td>
                       <button
                         type="button"
@@ -229,6 +295,14 @@ export function AliasesPage() {
             </table>
           </div>
           <Pagination page={data.page} totalPages={data.totalPages} onPage={setPage} />
+          <Pagination
+            page={data.page}
+            totalPages={data.totalPages}
+            onPage={(p) => {
+              setPage(p);
+              setSelected(new Set());
+            }}
+          />
         </>
       )}
       {editing ? (

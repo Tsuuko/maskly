@@ -244,6 +244,24 @@ h2 {
   outline: 0;
   background: transparent;
 }
+.bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.bulk-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger);
+  white-space: nowrap;
+}
+.select-cell {
+  width: 44px;
+  padding-left: 12px;
+  padding-right: 8px;
+  text-align: center;
+}
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
@@ -276,6 +294,12 @@ tr:last-child td {
 }
 tbody tr:hover {
   background: #fafcfb;
+}
+tr.selected td {
+  background: #f0f7ff;
+}
+tr.selected:hover td {
+  background: #eaf3ff;
 }
 td strong,
 td small {
@@ -500,6 +524,26 @@ select {
   color: var(--ink);
   background: white;
   outline: 0;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  display: inline-block;
+  vertical-align: middle;
+  accent-color: #087653;
+  cursor: pointer;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+input[type="checkbox"]:focus,
+input[type="radio"]:focus {
+  border: 0;
+  box-shadow: none;
 }
 input:focus,
 textarea:focus,
