@@ -138,6 +138,7 @@ h2 {
   gap: 3px;
 }
 .alias-copy small {
+  min-width: 0;
   overflow: hidden;
   color: #69766f;
   font-size: 11px;
@@ -150,8 +151,9 @@ h2 {
   gap: 2px;
 }
 .address {
-  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  padding: 0;
   border: 0;
   color: #087653;
   background: transparent;
