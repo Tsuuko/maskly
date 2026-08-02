@@ -319,6 +319,13 @@ export const handlers = [
     return row ? ok(row) : fail(404, "SITE_NOT_FOUND", "Site not found.");
   }),
 
+  http.delete(`${API}/aliases/numbering/:siteKey`, ({ params }) => {
+    const siteKey = String(params.siteKey);
+    delete mockState.siteNumbering[siteKey];
+    delete mockState.aliasCounters[siteKey];
+    return empty();
+  }),
+
   http.post(`${API}/aliases`, async ({ request }) => {
     const body = await bodyOf(request);
     if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");

@@ -813,6 +813,21 @@ textarea {
   grid-column: 1 / -1;
   justify-self: end;
 }
+.numbering-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.button.ghost {
+  color: var(--danger);
+  background: transparent;
+  border-color: transparent;
+}
+.button.ghost:hover {
+  background: #fff2f0;
+}
 .message-meta {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

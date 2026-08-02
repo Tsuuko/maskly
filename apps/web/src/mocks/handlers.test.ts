@@ -136,6 +136,19 @@ describe("Web API mocks", () => {
     expect(example.nextNumber).toBe(2);
   });
 
+  it("deletes a site counter", async () => {
+    const before = await (await request("/api/aliases/numbering")).json();
+    expect(before.data.some((s: { siteKey: string }) => s.siteKey === "github.com")).toBe(true);
+
+    const res = await request("/api/aliases/numbering/github.com", { method: "DELETE" });
+    expect(res.status).toBe(204);
+
+    const after = await (await request("/api/aliases/numbering")).json();
+    const githubAfter = after.data.find((s: { siteKey: string }) => s.siteKey === "github.com");
+    expect(githubAfter.nextNumber).toBe(1);
+    expect(Object.hasOwn(mockState.siteNumbering, "github.com")).toBe(false);
+  });
+
   it("requires soft deletion before permanent alias deletion", async () => {
     const rejected = await request("/api/aliases/als_github/permanent", { method: "DELETE" });
     expect(rejected.status).toBe(409);

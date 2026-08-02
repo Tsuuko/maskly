@@ -1,4 +1,4 @@
-import { ArrowLeft, Hash, Save, Users } from "lucide-react";
+import { ArrowLeft, Hash, Save, Trash2, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
@@ -54,6 +54,31 @@ export function NumberingPage() {
   }, [selectedSite]);
 
   const parsedDraft = parseNextNumber(draft);
+
+  async function deleteCounter() {
+    if (!selectedSite) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await api(`/aliases/numbering/${encodeURIComponent(selectedSite.siteKey)}`, {
+        method: "DELETE",
+      });
+      setSites(
+        (current) => current?.filter((site) => site.siteKey !== selectedSite.siteKey) ?? current,
+      );
+      setSelectedSiteKey((current) => {
+        if (current !== selectedSite.siteKey) return current;
+        const remaining = sites?.filter((site) => site.siteKey !== selectedSite.siteKey) ?? [];
+        return remaining[0]?.siteKey ?? null;
+      });
+      setToast(`Counter for ${selectedSite.siteKey} deleted`);
+      window.setTimeout(() => setToast(null), 2200);
+    } catch (value) {
+      setError(value);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function save() {
     if (!selectedSite) return;
@@ -208,14 +233,25 @@ export function NumberingPage() {
                     onChange={(event) => setDraft(event.target.value)}
                   />
                 </Field>
-                <button
-                  type="submit"
-                  className="button primary"
-                  disabled={saving || parsedDraft === null}
-                >
-                  <Save size={16} />
-                  {saving ? "Saving…" : "Save next number"}
-                </button>
+                <div className="numbering-actions">
+                  <button
+                    type="button"
+                    className="button ghost danger-text"
+                    disabled={saving}
+                    onClick={() => void deleteCounter()}
+                  >
+                    <Trash2 size={16} />
+                    Delete counter
+                  </button>
+                  <button
+                    type="submit"
+                    className="button primary"
+                    disabled={saving || parsedDraft === null}
+                  >
+                    <Save size={16} />
+                    {saving ? "Saving…" : "Save next number"}
+                  </button>
+                </div>
               </form>
             </section>
           ) : null}
