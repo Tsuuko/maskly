@@ -18,7 +18,7 @@ describe("API paging", () => {
 });
 
 describe("numbering site merge", () => {
-  it("merges counters and alias counts, computing latestNumber from next_number", () => {
+  it("merges counters and alias counts, returning nextNumber from next_number", () => {
     const counters = [
       { site_key: "amazon.co.jp", next_number: 13, updated_at: "2026-07-27T14:20:00.000Z" },
       { site_key: "github.com", next_number: 5, updated_at: "2026-07-26T09:15:00.000Z" },
@@ -40,19 +40,19 @@ describe("numbering site merge", () => {
       {
         siteKey: "amazon.co.jp",
         aliasCount: 0,
-        latestNumber: 12,
+        nextNumber: 13,
         updatedAt: "2026-07-27T14:20:00.000Z",
       },
       {
         siteKey: "example-bank.jp",
         aliasCount: 1,
-        latestNumber: 0,
+        nextNumber: 1,
         updatedAt: "2026-07-24T17:40:00.000Z",
       },
       {
         siteKey: "github.com",
         aliasCount: 2,
-        latestNumber: 4,
+        nextNumber: 5,
         updatedAt: "2026-07-26T09:15:00.000Z",
       },
     ]);

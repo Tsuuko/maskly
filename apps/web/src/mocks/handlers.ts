@@ -133,7 +133,7 @@ function siteNumberingRows() {
       return {
         siteKey,
         aliasCount: aliases.length,
-        latestNumber: state?.latestNumber ?? 0,
+        nextNumber: state?.nextNumber ?? 1,
         updatedAt: state?.updatedAt ?? aliases[0]?.updatedAt ?? new Date().toISOString(),
       };
     });
@@ -305,20 +305,16 @@ export const handlers = [
     const siteKey = String(params.siteKey);
     const body = await bodyOf(request);
     if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
-    const latestNumber = body.latestNumber;
-    if (
-      typeof latestNumber !== "number" ||
-      !Number.isSafeInteger(latestNumber) ||
-      latestNumber < 0
-    ) {
-      return fail(400, "INVALID_NUMBER", "Latest number must be a non-negative integer.");
+    const nextNumber = body.nextNumber;
+    if (typeof nextNumber !== "number" || !Number.isSafeInteger(nextNumber) || nextNumber < 1) {
+      return fail(400, "INVALID_NUMBER", "Next number must be a positive integer.");
     }
     const knownSite =
       Object.hasOwn(mockState.siteNumbering, siteKey) ||
       mockState.aliases.some((alias) => alias.siteKey === siteKey);
     if (!knownSite) return fail(404, "SITE_NOT_FOUND", "Site not found.");
     const updatedAt = new Date().toISOString();
-    mockState.siteNumbering[siteKey] = { latestNumber, updatedAt };
+    mockState.siteNumbering[siteKey] = { nextNumber, updatedAt };
     const row = siteNumberingRows().find((item) => item.siteKey === siteKey);
     return row ? ok(row) : fail(404, "SITE_NOT_FOUND", "Site not found.");
   }),
@@ -358,13 +354,10 @@ export const handlers = [
       mode === "site_random" ? siteGenerationKey(siteKey ?? undefined, siteName) : null;
     let sequence: number | undefined;
     if (sequenceKey) {
-      sequence =
-        (mockState.siteNumbering[sequenceKey]?.latestNumber ??
-          mockState.aliasCounters[sequenceKey] ??
-          0) + 1;
+      sequence = mockState.siteNumbering[sequenceKey]?.nextNumber ?? 1;
       mockState.aliasCounters[sequenceKey] = sequence;
       mockState.siteNumbering[sequenceKey] = {
-        latestNumber: sequence,
+        nextNumber: sequence + 1,
         updatedAt: new Date().toISOString(),
       };
     }

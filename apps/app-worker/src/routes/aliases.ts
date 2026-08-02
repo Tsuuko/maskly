@@ -233,9 +233,9 @@ aliasRoutes.get("/aliases/numbering", async (c) => {
 aliasRoutes.patch("/aliases/numbering/:siteKey", async (c) => {
   const siteKey = c.req.param("siteKey");
   const body = asRecord(await c.req.json<unknown>());
-  const latestNumber = body.latestNumber;
-  if (typeof latestNumber !== "number" || !Number.isSafeInteger(latestNumber) || latestNumber < 0) {
-    throw new ApiError(400, "INVALID_NUMBER", "Latest number must be a non-negative integer.");
+  const nextNumber = body.nextNumber;
+  if (typeof nextNumber !== "number" || !Number.isSafeInteger(nextNumber) || nextNumber < 1) {
+    throw new ApiError(400, "INVALID_NUMBER", "Next number must be a positive integer.");
   }
   const known = await c.env.DB.prepare(
     "SELECT 1 FROM alias_generation_counters WHERE site_key = ? UNION SELECT 1 FROM aliases WHERE site_key = ? LIMIT 1",
@@ -247,7 +247,7 @@ aliasRoutes.patch("/aliases/numbering/:siteKey", async (c) => {
   await c.env.DB.prepare(
     "INSERT INTO alias_generation_counters (site_key, next_number, updated_at) VALUES (?, ?, ?) ON CONFLICT(site_key) DO UPDATE SET next_number = excluded.next_number, updated_at = excluded.updated_at",
   )
-    .bind(siteKey, latestNumber + 1, now)
+    .bind(siteKey, nextNumber, now)
     .run();
   const aliasRow = await c.env.DB.prepare(
     "SELECT COUNT(*) AS alias_count FROM aliases WHERE site_key = ?",
@@ -257,7 +257,7 @@ aliasRoutes.patch("/aliases/numbering/:siteKey", async (c) => {
   return ok(c, {
     siteKey,
     aliasCount: aliasRow?.alias_count ?? 0,
-    latestNumber,
+    nextNumber,
     updatedAt: now,
   });
 });
@@ -397,7 +397,7 @@ export async function reserveAliasSequence(
 export type NumberingSite = {
   siteKey: string;
   aliasCount: number;
-  latestNumber: number;
+  nextNumber: number;
   updatedAt: string;
 };
 
@@ -419,7 +419,7 @@ export function mergeNumberingSites(
       return {
         siteKey,
         aliasCount: counts?.alias_count ?? 0,
-        latestNumber: counter ? counter.next_number - 1 : 0,
+        nextNumber: counter ? counter.next_number : 1,
         updatedAt: counter?.updated_at ?? counts?.latest_alias_updated ?? new Date().toISOString(),
       };
     });

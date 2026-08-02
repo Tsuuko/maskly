@@ -96,20 +96,20 @@ describe("Web API mocks", () => {
     expect(other.localPart).toMatch(/^other-1[a-z0-9]{5}$/);
   });
 
-  it("edits the latest site number without changing the alias list", async () => {
+  it("edits the next site number without changing the alias list", async () => {
     const initial = await request("/api/aliases/numbering");
     const amazon = (await initial.json()).data.find(
       (site: { siteKey: string }) => site.siteKey === "amazon.co.jp",
     );
-    expect(amazon).toMatchObject({ latestNumber: 12, aliasCount: 1 });
+    expect(amazon).toMatchObject({ nextNumber: 13, aliasCount: 1 });
 
     const update = await request("/api/aliases/numbering/amazon.co.jp", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ latestNumber: 10 }),
+      body: JSON.stringify({ nextNumber: 10 }),
     });
     expect(update.ok).toBe(true);
-    expect((await update.json()).data.latestNumber).toBe(10);
+    expect((await update.json()).data.nextNumber).toBe(10);
     expect(mockState.aliases).toHaveLength(5);
   });
 
@@ -133,7 +133,7 @@ describe("Web API mocks", () => {
     const example = (await numbering.json()).data.find(
       (site: { siteKey: string }) => site.siteKey === "example.com",
     );
-    expect(example.latestNumber).toBe(1);
+    expect(example.nextNumber).toBe(2);
   });
 
   it("requires soft deletion before permanent alias deletion", async () => {

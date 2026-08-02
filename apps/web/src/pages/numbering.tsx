@@ -7,14 +7,14 @@ import { EmptyState, ErrorNotice, Field, formatDate, SearchBox } from "../compon
 type NumberingSite = {
   siteKey: string;
   aliasCount: number;
-  latestNumber: number;
+  nextNumber: number;
   updatedAt: string;
 };
 
-function parseLatestNumber(value: string) {
+function parseNextNumber(value: string) {
   if (!value.trim()) return null;
   const number = Number(value);
-  return Number.isSafeInteger(number) && number >= 0 ? number : null;
+  return Number.isSafeInteger(number) && number >= 1 ? number : null;
 }
 
 export function NumberingPage() {
@@ -50,15 +50,15 @@ export function NumberingPage() {
   }, [search, sites]);
 
   useEffect(() => {
-    if (selectedSite) setDraft(String(selectedSite.latestNumber));
+    if (selectedSite) setDraft(String(selectedSite.nextNumber));
   }, [selectedSite]);
 
-  const parsedDraft = parseLatestNumber(draft);
+  const parsedDraft = parseNextNumber(draft);
 
   async function save() {
     if (!selectedSite) return;
     if (parsedDraft === null) {
-      setError(new Error("Latest number must be a non-negative integer."));
+      setError(new Error("Next number must be a positive integer."));
       return;
     }
     setSaving(true);
@@ -68,14 +68,14 @@ export function NumberingPage() {
         `/aliases/numbering/${encodeURIComponent(selectedSite.siteKey)}`,
         {
           method: "PATCH",
-          body: JSON.stringify({ latestNumber: parsedDraft }),
+          body: JSON.stringify({ nextNumber: parsedDraft }),
         },
       );
       setSites(
         (current) =>
           current?.map((site) => (site.siteKey === updated.siteKey ? updated : site)) ?? current,
       );
-      setToast(`Latest number for ${updated.siteKey} saved`);
+      setToast(`Next number for ${updated.siteKey} saved`);
       window.setTimeout(() => setToast(null), 2200);
     } catch (value) {
       setError(value);
@@ -91,8 +91,8 @@ export function NumberingPage() {
           <p className="eyebrow">Alias management</p>
           <h1>Numbering</h1>
           <p className="page-intro">
-            Keep a latest number for each site. When incremental prefixes are enabled in Settings,
-            new site aliases use the next number in that site&apos;s sequence.
+            Keep a next number for each site. When incremental prefixes are enabled in Settings, new
+            site aliases use the next number in that site&apos;s sequence.
           </p>
         </div>
         <Link className="button secondary" to="/aliases">
@@ -116,7 +116,7 @@ export function NumberingPage() {
             <div className="section-heading numbering-section-heading">
               <div>
                 <h2>Sites</h2>
-                <p>Select a site to edit its latest number.</p>
+                <p>Select a site to edit its next number.</p>
               </div>
               <span className="count-pill">{sites.length}</span>
             </div>
@@ -141,9 +141,7 @@ export function NumberingPage() {
                         {site.aliasCount} {site.aliasCount === 1 ? "alias" : "aliases"}
                       </small>
                     </span>
-                    <span className="numbering-site-latest">
-                      {site.latestNumber > 0 ? `#${site.latestNumber}` : "—"}
-                    </span>
+                    <span className="numbering-site-latest">{`#${site.nextNumber}`}</span>
                   </button>
                 ))
               ) : (
@@ -174,8 +172,8 @@ export function NumberingPage() {
 
               <div className="numbering-stats">
                 <div>
-                  <span>Latest number</span>
-                  <strong>{selectedSite.latestNumber > 0 ? selectedSite.latestNumber : "—"}</strong>
+                  <span>Next number</span>
+                  <strong>{selectedSite.nextNumber}</strong>
                 </div>
                 <div>
                   <span>Aliases</span>
@@ -198,29 +196,25 @@ export function NumberingPage() {
                 }}
               >
                 <Field
-                  label="Latest number"
-                  hint="Set 10 here to start the next numbered alias at 11."
+                  label="Next generated number"
+                  hint="Set 10 here so the next numbered alias starts at 10."
                 >
                   <input
                     type="number"
-                    min={0}
+                    min={1}
                     step={1}
                     inputMode="numeric"
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
                   />
                 </Field>
-                <div className="numbering-preview">
-                  <span>Next generated number</span>
-                  <strong>{parsedDraft === null ? "—" : parsedDraft + 1}</strong>
-                </div>
                 <button
                   type="submit"
                   className="button primary"
                   disabled={saving || parsedDraft === null}
                 >
                   <Save size={16} />
-                  {saving ? "Saving…" : "Save latest number"}
+                  {saving ? "Saving…" : "Save next number"}
                 </button>
               </form>
             </section>

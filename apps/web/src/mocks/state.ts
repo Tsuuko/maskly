@@ -226,7 +226,7 @@ export type MockState = {
 };
 
 export type MockSiteNumbering = {
-  latestNumber: number;
+  nextNumber: number;
   updatedAt: string;
 };
 
@@ -242,19 +242,19 @@ function createInitialState(): MockState {
     aliasCounters: {},
     siteNumbering: {
       "amazon.co.jp": {
-        latestNumber: 12,
+        nextNumber: 13,
         updatedAt: "2026-07-27T14:20:00.000Z",
       },
       "github.com": {
-        latestNumber: 4,
+        nextNumber: 5,
         updatedAt: "2026-07-26T09:15:00.000Z",
       },
       "example-bank.jp": {
-        latestNumber: 2,
+        nextNumber: 3,
         updatedAt: "2026-07-24T17:40:00.000Z",
       },
       "old-shop.example": {
-        latestNumber: 0,
+        nextNumber: 1,
         updatedAt: "2026-07-20T08:30:00.000Z",
       },
     },
