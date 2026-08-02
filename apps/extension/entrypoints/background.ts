@@ -29,8 +29,17 @@ async function handle(message: { type: string; [key: string]: unknown }) {
         randomLength: message.length,
       }),
     });
+  if (message.type === "edit")
+    return request<Alias>(`/extension/aliases/${encodeURIComponent(String(message.id))}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        localPart: message.localPart,
+        label: message.label,
+        note: message.note,
+      }),
+    });
   if (message.type === "delete")
-    return request<void>(`/aliases/${encodeURIComponent(String(message.id))}`, {
+    return request<void>(`/extension/aliases/${encodeURIComponent(String(message.id))}`, {
       method: "DELETE",
     });
   throw new Error("Unknown extension request.");

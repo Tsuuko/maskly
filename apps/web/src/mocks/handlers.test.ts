@@ -133,6 +133,26 @@ describe("Web API mocks", () => {
     expect(alias?.label).toBe("GitHub");
   });
 
+  it("updates an alias address, label, and note", async () => {
+    const response = await request("/api/aliases/als_github", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        localPart: "github-security",
+        label: "Security",
+        note: "Updated from the extension",
+      }),
+    });
+
+    expect(response.ok).toBe(true);
+    expect((await response.json()).data).toMatchObject({
+      localPart: "github-security",
+      fullAddress: "github-security@alias.maskly.test",
+      label: "Security",
+      note: "Updated from the extension",
+    });
+  });
+
   it("serves export and raw MIME downloads through fetch handlers", async () => {
     const exported = await request("/api/aliases/export?format=csv&status=active");
     expect(exported.headers.get("Content-Disposition")).toContain("maskly-aliases.csv");

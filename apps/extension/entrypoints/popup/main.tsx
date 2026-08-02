@@ -1,5 +1,5 @@
-import type { Alias } from "@maskly/shared";
-import { Copy, ExternalLink, Plus, Settings, Trash2 } from "lucide-react";
+import { type Alias, normalizeLocalPart, validateLocalPart } from "@maskly/shared";
+import { Copy, ExternalLink, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type ExtensionSettings, getSettings } from "../../utils/settings.js";
@@ -11,12 +11,17 @@ type Site = {
   aliases: Alias[];
   defaults: { default_site_random_length: number; default_random_length: number };
 };
+type AliasDraft = { localPart: string; label: string; note: string };
+
 function App() {
   const [url, setUrl] = useState("");
   const [site, setSite] = useState<Site | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [editingAliasId, setEditingAliasId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<AliasDraft | null>(null);
+  const [editError, setEditError] = useState("");
   useEffect(() => {
     browser.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
       const currentUrl = tab?.url;
@@ -72,6 +77,57 @@ function App() {
       setBusy(false);
     }
   }
+  function startEditing(alias: Alias) {
+    setEditingAliasId(alias.id);
+    setEditDraft({
+      localPart: alias.localPart,
+      label: alias.label ?? "",
+      note: alias.note ?? "",
+    });
+    setEditError("");
+  }
+  function cancelEditing() {
+    setEditingAliasId(null);
+    setEditDraft(null);
+    setEditError("");
+  }
+  async function saveEditing(alias: Alias) {
+    if (!site || !editDraft) return;
+    const localPart = normalizeLocalPart(editDraft.localPart);
+    const validationError = validateLocalPart(localPart);
+    if (validationError) {
+      setEditError(validationError);
+      return;
+    }
+    if (site.aliases.some((item) => item.id !== alias.id && item.localPart === localPart)) {
+      setEditError("That address is already in use.");
+      return;
+    }
+    setEditError("");
+    setBusy(true);
+    try {
+      const updated = await browser.runtime.sendMessage({
+        type: "edit",
+        id: alias.id,
+        localPart,
+        label: editDraft.label.trim() || null,
+        note: editDraft.note.trim() || null,
+      });
+      setSite((current) =>
+        current
+          ? {
+              ...current,
+              aliases: current.aliases.map((item) => (item.id === alias.id ? updated : item)),
+            }
+          : current,
+      );
+      cancelEditing();
+    } catch (value) {
+      setEditError(value instanceof Error ? value.message : "Could not update the alias.");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <main>
       <header>
@@ -112,31 +168,59 @@ function App() {
             <h2>Active aliases</h2>
             {site?.aliases.length ? (
               site.aliases.map((alias) => (
-                <div key={alias.id}>
-                  <button
-                    type="button"
-                    className="address"
-                    onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
-                  >
-                    {alias.fullAddress}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Copy alias"
-                    title="Copy alias"
-                    onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
-                  >
-                    <Copy size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${alias.fullAddress}`}
-                    title={`Delete ${alias.fullAddress}`}
-                    disabled={busy}
-                    onClick={() => remove(alias)}
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                <div key={alias.id} className="alias-row">
+                  {editingAliasId === alias.id && editDraft ? (
+                    <AliasEditor
+                      alias={alias}
+                      draft={editDraft}
+                      error={editError}
+                      onChange={setEditDraft}
+                      onCancel={cancelEditing}
+                      onSave={() => saveEditing(alias)}
+                    />
+                  ) : (
+                    <>
+                      <div className="alias-copy">
+                        <button
+                          type="button"
+                          className="address"
+                          onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
+                        >
+                          {alias.fullAddress}
+                        </button>
+                        {alias.label ? <small>{alias.label}</small> : null}
+                        {alias.note ? <small>{alias.note}</small> : null}
+                      </div>
+                      <div className="alias-actions">
+                        <button
+                          type="button"
+                          aria-label="Copy alias"
+                          title="Copy alias"
+                          onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
+                        >
+                          <Copy size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Edit alias"
+                          title="Edit alias"
+                          disabled={busy}
+                          onClick={() => startEditing(alias)}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${alias.fullAddress}`}
+                          title={`Delete ${alias.fullAddress}`}
+                          disabled={busy}
+                          onClick={() => remove(alias)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               ))
             ) : (
@@ -162,6 +246,63 @@ function App() {
     </main>
   );
 }
+
+function AliasEditor({
+  alias,
+  draft,
+  error,
+  onChange,
+  onCancel,
+  onSave,
+}: {
+  alias: Alias;
+  draft: AliasDraft;
+  error: string;
+  onChange: (draft: AliasDraft) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  const domain = alias.fullAddress.slice(alias.localPart.length + 1);
+  return (
+    <div className="alias-editor">
+      <label>
+        Address
+        <span className="address-input">
+          <input
+            value={draft.localPart}
+            onChange={(event) => onChange({ ...draft, localPart: event.target.value })}
+          />
+          <small>@{domain}</small>
+        </span>
+      </label>
+      <label>
+        Label
+        <input
+          value={draft.label}
+          onChange={(event) => onChange({ ...draft, label: event.target.value })}
+        />
+      </label>
+      <label>
+        Note
+        <textarea
+          rows={3}
+          value={draft.note}
+          onChange={(event) => onChange({ ...draft, note: event.target.value })}
+        />
+      </label>
+      {error ? <p className="error">{error}</p> : null}
+      <div className="edit-actions">
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="primary" onClick={onSave}>
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Options({ onClose }: { onClose: () => void }) {
   const [settings, setSettings] = useState<ExtensionSettings>({
     apiEndpoint: "",

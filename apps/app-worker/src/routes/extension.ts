@@ -79,3 +79,24 @@ extensionRoutes.post("/extension/aliases", async (c) => {
     c.env,
   );
 });
+
+extensionRoutes.patch("/extension/aliases/:id", async (c) => {
+  const body = await c.req.text();
+  return aliasRoutes.request(
+    `/aliases/${encodeURIComponent(c.req.param("id"))}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": c.req.header("Content-Type") ?? "application/json" },
+      body,
+    },
+    c.env,
+  );
+});
+
+extensionRoutes.delete("/extension/aliases/:id", (c) =>
+  aliasRoutes.request(
+    `/aliases/${encodeURIComponent(c.req.param("id"))}`,
+    { method: "DELETE" },
+    c.env,
+  ),
+);

@@ -13,7 +13,7 @@ const app = new Hono<AppBindings>();
 app.use("/api/extension/*", async (c, next) => {
   const middleware = cors({
     origin: (origin) => (origin === c.env.CHROME_EXTENSION_ORIGIN ? origin : ""),
-    allowMethods: ["GET", "POST", "OPTIONS"],
+    allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "CF-Access-Client-Id", "CF-Access-Client-Secret"],
   });
   return middleware(c, next);

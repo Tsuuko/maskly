@@ -223,6 +223,19 @@ aliasRoutes.patch("/aliases/:id", async (c) => {
   const body = asRecord(await c.req.json<unknown>());
   const sets: string[] = [];
   const values: unknown[] = [];
+  if (body.localPart !== undefined) {
+    const localPart = normalizeLocalPart(requiredString(body.localPart, "localPart"));
+    const validationError = validateLocalPart(localPart);
+    if (validationError) throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
+    const existing = await c.env.DB.prepare(
+      "SELECT id FROM aliases WHERE local_part = ? COLLATE NOCASE AND id != ?",
+    )
+      .bind(localPart, id)
+      .first<{ id: string }>();
+    if (existing) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+    sets.push("local_part = ?");
+    values.push(localPart);
+  }
   for (const [field, column] of [
     ["label", "label"],
     ["siteUrl", "site_url"],
@@ -262,7 +275,12 @@ aliasRoutes.patch("/aliases/:id", async (c) => {
       ),
     );
   }
-  if (statements.length) await c.env.DB.batch(statements);
+  try {
+    if (statements.length) await c.env.DB.batch(statements);
+  } catch (error) {
+    if (isUnique(error)) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+    throw error;
+  }
   return ok(c, await getAlias(c.env.DB, id, c.env.MASKLY_EMAIL_DOMAIN));
 });
 

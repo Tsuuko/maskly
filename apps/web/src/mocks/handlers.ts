@@ -374,11 +374,30 @@ export const handlers = [
     if (!alias) return fail(404, "ALIAS_NOT_FOUND", "Alias not found.");
     const body = await bodyOf(request);
     if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
-    const invalidField = invalidOptionalString(body, ["label", "siteUrl", "siteKey", "note"]);
+    const invalidField = invalidOptionalString(body, [
+      "localPart",
+      "label",
+      "siteUrl",
+      "siteKey",
+      "note",
+    ]);
     if (invalidField)
       return fail(400, "INVALID_INPUT", `${invalidField} must be a string or null.`);
     let nextStatus = alias.status;
     let nextDeletedAt = alias.deletedAt;
+    let nextLocalPart = alias.localPart;
+    if (body.localPart !== undefined) {
+      nextLocalPart = normalizeLocalPart(typeof body.localPart === "string" ? body.localPart : "");
+      const validationError = validateLocalPart(nextLocalPart);
+      if (validationError) return fail(400, "INVALID_LOCAL_PART", validationError);
+      if (
+        mockState.aliases.some(
+          (item) => item.id !== alias.id && item.localPart.toLowerCase() === nextLocalPart,
+        )
+      ) {
+        return fail(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+      }
+    }
     if (body.status !== undefined) {
       if (typeof body.status !== "string" || !ALIAS_STATUSES.includes(body.status as AliasStatus)) {
         return fail(400, "INVALID_STATUS", "Invalid alias status.");
@@ -395,6 +414,8 @@ export const handlers = [
       destinationIds = verifiedIds;
     }
     alias.status = nextStatus;
+    alias.localPart = nextLocalPart;
+    alias.fullAddress = `${nextLocalPart}@${mockState.settings.emailDomain}`;
     alias.deletedAt = nextDeletedAt;
     for (const field of ["label", "siteUrl", "siteKey", "note"] as const) {
       if (body[field] !== undefined) alias[field] = optionalString(body[field]) ?? null;
