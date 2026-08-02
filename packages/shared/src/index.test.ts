@@ -27,6 +27,15 @@ describe("shared alias rules", () => {
     expect(generateLocalPart("site_random", { siteName: "Amazon", randomLength: 6 })).toMatch(
       /^amazon-[a-z0-9]{6}$/,
     );
+    expect(
+      generateLocalPart("site_random", { siteName: "Example", randomLength: 6, sequence: 1 }),
+    ).toMatch(/^example-1[a-z0-9]{5}$/);
+    expect(
+      generateLocalPart("site_random", { siteName: "Example", randomLength: 6, sequence: 10 }),
+    ).toMatch(/^example-10[a-z0-9]{4}$/);
+    expect(() =>
+      generateLocalPart("site_random", { siteName: "Example", randomLength: 4, sequence: 10_000 }),
+    ).toThrow("exceeds");
   });
 
   it("derives site keys", () => {

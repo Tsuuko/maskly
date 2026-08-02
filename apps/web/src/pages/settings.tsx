@@ -237,6 +237,26 @@ export function SettingsPage() {
                 }
               />
             </Field>
+            <Field
+              label="Number site aliases"
+              hint="Use a site-specific number at the start of the random part."
+            >
+              <div className="check-list">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={settings.defaultIncrementalPrefix}
+                    onChange={(event) =>
+                      setSettings({
+                        ...settings,
+                        defaultIncrementalPrefix: event.target.checked,
+                      })
+                    }
+                  />
+                  Increment the number for each site alias
+                </label>
+              </div>
+            </Field>
           </div>
         </section>
         <section className="settings-section">

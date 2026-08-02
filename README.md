@@ -166,7 +166,7 @@ The extension stores these credentials in Chrome extension storage and sends the
 
 1. Open the Access-protected web app and go to **Settings**.
 2. Click **Sync from Cloudflare** and confirm the verified destination addresses appear.
-3. Select a default destination and any catch-all destinations, then save.
+3. Select a default destination and any catch-all destinations, then save. In **Alias generation defaults**, enable **Number site aliases** if new site aliases should start with a site-specific incrementing number.
 4. Optionally add blocked sender email addresses or domains, one per line. A domain rule also matches its subdomains.
 5. Create an alias and send a test message to it from another mailbox.
 6. Confirm the message is forwarded and appears in the receive log.

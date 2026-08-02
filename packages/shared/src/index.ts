@@ -118,6 +118,7 @@ export type Settings = {
   defaultGenerationMode: GenerationMode;
   defaultSiteRandomLength: number;
   defaultRandomLength: number;
+  defaultIncrementalPrefix: boolean;
   blockedSenderAddresses: string[];
   blockedSenderDomains: string[];
   lastDestinationSyncAt: string | null;
@@ -150,6 +151,15 @@ export function validateRandomLength(value: number): string | null {
     return "Random length must be an integer between 4 and 32.";
   }
   return null;
+}
+
+export function normalizeSiteName(value: string): string {
+  return normalizeLocalPart(value).replace(/[^a-z0-9]+/g, "-");
+}
+
+export function siteGenerationKey(siteKey?: string, siteName?: string): string {
+  const normalizedSiteKey = normalizeLocalPart(siteKey ?? "");
+  return normalizedSiteKey || normalizeSiteName(siteName ?? "");
 }
 
 export function normalizeBlockedSenderAddress(value: string): string {
@@ -188,14 +198,25 @@ export function validateBlockedSenderDomain(value: string): string | null {
 
 export function generateLocalPart(
   mode: Exclude<GenerationMode, "manual">,
-  options: { siteName?: string; randomLength: number },
+  options: { siteName?: string; randomLength: number; sequence?: number },
 ): string {
   const lengthError = validateRandomLength(options.randomLength);
   if (lengthError) throw new Error(lengthError);
   if (mode === "random") return randomString(options.randomLength);
 
-  const siteName = normalizeLocalPart(options.siteName ?? "").replace(/[^a-z0-9]+/g, "-");
+  const siteName = normalizeSiteName(options.siteName ?? "");
   if (!siteName) throw new Error("Site name is required for site_random aliases.");
+  if (options.sequence !== undefined) {
+    if (!Number.isSafeInteger(options.sequence) || options.sequence < 1) {
+      throw new Error("Incremental alias number must be a positive integer.");
+    }
+    const sequence = String(options.sequence);
+    const tailLength = options.randomLength - sequence.length;
+    if (tailLength < 0) {
+      throw new Error("Incremental alias number exceeds the configured random length.");
+    }
+    return `${siteName}-${sequence}${randomString(tailLength)}`;
+  }
   return `${siteName}-${randomString(options.randomLength)}`;
 }
 

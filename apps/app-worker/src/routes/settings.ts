@@ -20,6 +20,7 @@ type SettingsRow = {
   default_generation_mode: "site_random" | "random" | "manual";
   default_site_random_length: number;
   default_random_length: number;
+  default_incremental_prefix: number;
   blocked_sender_addresses: string;
   blocked_sender_domains: string;
   updated_at: string;
@@ -60,6 +61,7 @@ settingsRoutes.get("/settings", async (c) => {
     defaultGenerationMode: settings.default_generation_mode,
     defaultSiteRandomLength: settings.default_site_random_length,
     defaultRandomLength: settings.default_random_length,
+    defaultIncrementalPrefix: settings.default_incremental_prefix === 1,
     blockedSenderAddresses: parseJsonArray(settings.blocked_sender_addresses),
     blockedSenderDomains: parseJsonArray(settings.blocked_sender_domains),
     lastDestinationSyncAt: destinations.results[0]?.last_synced_at ?? null,
@@ -91,6 +93,10 @@ settingsRoutes.patch("/settings", async (c) => {
   if (validateRandomLength(siteLength) || validateRandomLength(randomLength)) {
     throw new ApiError(400, "INVALID_RANDOM_LENGTH", "Random lengths must be between 4 and 32.");
   }
+  const incrementalPrefix = booleanField(
+    body.defaultIncrementalPrefix,
+    current.default_incremental_prefix === 1,
+  );
   const blockedSenderAddresses = blockedSenderList(
     body.blockedSenderAddresses === undefined
       ? parseJsonArray(current.blocked_sender_addresses)
@@ -109,7 +115,7 @@ settingsRoutes.patch("/settings", async (c) => {
   await requireVerified(c.env.DB, selectedIds);
 
   await c.env.DB.prepare(
-    `UPDATE settings SET default_destination_id = ?, catch_all_destination_ids = ?, default_generation_mode = ?, default_site_random_length = ?, default_random_length = ?, blocked_sender_addresses = ?, blocked_sender_domains = ?, updated_at = ? WHERE id = 1`,
+    `UPDATE settings SET default_destination_id = ?, catch_all_destination_ids = ?, default_generation_mode = ?, default_site_random_length = ?, default_random_length = ?, default_incremental_prefix = ?, blocked_sender_addresses = ?, blocked_sender_domains = ?, updated_at = ? WHERE id = 1`,
   )
     .bind(
       defaultDestinationId,
@@ -117,6 +123,7 @@ settingsRoutes.patch("/settings", async (c) => {
       mode,
       siteLength,
       randomLength,
+      incrementalPrefix ? 1 : 0,
       JSON.stringify(blockedSenderAddresses),
       JSON.stringify(blockedSenderDomains),
       new Date().toISOString(),
@@ -206,6 +213,14 @@ export function destinationSyncQueries(
 
 function numberField(value: unknown, fallback: number): number {
   return value === undefined ? fallback : typeof value === "number" ? value : Number.NaN;
+}
+
+function booleanField(value: unknown, fallback: boolean): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw new ApiError(400, "INVALID_INPUT", "defaultIncrementalPrefix must be a boolean.");
+  }
+  return value;
 }
 
 function blockedSenderInput(value: unknown, type: "address" | "domain"): string[] {

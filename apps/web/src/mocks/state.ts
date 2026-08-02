@@ -218,6 +218,7 @@ const initialFailedItems: FailedInboxItem[] = [
 
 export type MockState = {
   aliases: Alias[];
+  aliasCounters: Record<string, number>;
   failedItems: FailedInboxItem[];
   logs: ReceiveLog[];
   settings: Settings;
@@ -232,6 +233,7 @@ export function resetMockState() {
 function createInitialState(): MockState {
   return {
     aliases: structuredClone(initialAliases),
+    aliasCounters: {},
     failedItems: structuredClone(initialFailedItems),
     logs: structuredClone(initialLogs),
     settings: {
@@ -243,6 +245,7 @@ function createInitialState(): MockState {
       defaultGenerationMode: "site_random",
       defaultSiteRandomLength: 6,
       defaultRandomLength: 12,
+      defaultIncrementalPrefix: false,
       blockedSenderAddresses: ["spam@example.com"],
       blockedSenderDomains: ["tracking.example.org"],
       lastDestinationSyncAt: "2026-07-27T12:00:00.000Z",

@@ -10,6 +10,7 @@ import {
   normalizeBlockedSenderDomain,
   normalizeLocalPart,
   randomId,
+  siteGenerationKey,
   siteKeyFromUrl,
   validateBlockedSenderAddress,
   validateBlockedSenderDomain,
@@ -145,6 +146,11 @@ export const handlers = [
     ) {
       return fail(400, "INVALID_RANDOM_LENGTH", "Random lengths must be between 4 and 32.");
     }
+    const incrementalPrefix =
+      body.defaultIncrementalPrefix ?? mockState.settings.defaultIncrementalPrefix;
+    if (typeof incrementalPrefix !== "boolean") {
+      return fail(400, "INVALID_INPUT", "defaultIncrementalPrefix must be a boolean.");
+    }
     const blockedSenderAddresses =
       body.blockedSenderAddresses === undefined
         ? mockState.settings.blockedSenderAddresses
@@ -191,6 +197,7 @@ export const handlers = [
       defaultGenerationMode: mode as GenerationMode,
       defaultSiteRandomLength: siteLength,
       defaultRandomLength: randomLength,
+      defaultIncrementalPrefix: incrementalPrefix,
       blockedSenderAddresses,
       blockedSenderDomains,
     };
@@ -296,14 +303,30 @@ export const handlers = [
     ) {
       return fail(400, "INVALID_RANDOM_LENGTH", "Random length must be between 4 and 32.");
     }
+    const siteUrl = optionalString(body.siteUrl) ?? null;
+    const siteKey = optionalString(body.siteKey) ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null);
+    const siteName = typeof body.siteName === "string" ? body.siteName : undefined;
+    if (mode === "site_random" && !siteName?.trim()) {
+      return fail(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
+    }
+    const sequenceKey =
+      mode === "site_random" && mockState.settings.defaultIncrementalPrefix
+        ? siteGenerationKey(siteKey ?? undefined, siteName)
+        : null;
+    let sequence: number | undefined;
+    if (sequenceKey) {
+      sequence = (mockState.aliasCounters[sequenceKey] ?? 0) + 1;
+      mockState.aliasCounters[sequenceKey] = sequence;
+    }
     let localPart: string;
     try {
       localPart =
         mode === "manual"
           ? normalizeLocalPart(typeof body.localPart === "string" ? body.localPart : "")
           : generateLocalPart(mode, {
-              ...(typeof body.siteName === "string" ? { siteName: body.siteName } : {}),
+              ...(siteName !== undefined ? { siteName } : {}),
               randomLength: randomLength ?? 12,
+              ...(sequence !== undefined ? { sequence } : {}),
             });
     } catch (error) {
       return fail(
@@ -318,14 +341,13 @@ export const handlers = [
       return fail(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     }
     const now = new Date().toISOString();
-    const siteUrl = optionalString(body.siteUrl) ?? null;
     const alias: Alias = {
       id: randomId("als"),
       localPart,
       fullAddress: `${localPart}@${mockState.settings.emailDomain}`,
       label: optionalString(body.label) ?? null,
       siteUrl,
-      siteKey: optionalString(body.siteKey) ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null),
+      siteKey,
       note: optionalString(body.note) ?? null,
       status: "active",
       generationMode: mode,

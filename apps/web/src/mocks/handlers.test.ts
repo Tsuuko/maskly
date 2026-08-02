@@ -27,12 +27,14 @@ describe("Web API mocks", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         defaultRandomLength: 16,
+        defaultIncrementalPrefix: true,
         blockedSenderAddresses: [" News@Example.COM "],
         blockedSenderDomains: [" @Spam.Example. "],
       }),
     });
     expect(update.ok).toBe(true);
     expect(mockState.settings.defaultRandomLength).toBe(16);
+    expect(mockState.settings.defaultIncrementalPrefix).toBe(true);
     expect(mockState.settings.catchAllDestinationIds).toEqual(["dst_main"]);
     expect(mockState.settings.blockedSenderAddresses).toEqual(["news@example.com"]);
     expect(mockState.settings.blockedSenderDomains).toEqual(["spam.example"]);
@@ -63,6 +65,35 @@ describe("Web API mocks", () => {
     });
     expect(created.status).toBe(201);
     expect((await created.json()).data.fullAddress).toBe("project-updates@alias.maskly.test");
+  });
+
+  it("numbers site aliases independently when the setting is enabled", async () => {
+    await request("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ defaultIncrementalPrefix: true }),
+    });
+
+    const create = (siteName: string, siteUrl: string) =>
+      request("/api/aliases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          generationMode: "site_random",
+          siteName,
+          siteUrl,
+          randomLength: 6,
+          destinationIds: ["dst_main"],
+        }),
+      });
+
+    const first = (await (await create("Example", "https://example.com")).json()).data;
+    const second = (await (await create("Example", "https://example.com")).json()).data;
+    const other = (await (await create("Other", "https://other.example")).json()).data;
+
+    expect(first.localPart).toMatch(/^example-1[a-z0-9]{5}$/);
+    expect(second.localPart).toMatch(/^example-2[a-z0-9]{5}$/);
+    expect(other.localPart).toMatch(/^other-1[a-z0-9]{5}$/);
   });
 
   it("requires soft deletion before permanent alias deletion", async () => {

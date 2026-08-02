@@ -27,4 +27,14 @@ describe("database primitives", () => {
     expect(migration).toContain("blocked_sender_domains");
     expect(migration.match(/json_valid/g)).toHaveLength(2);
   });
+
+  it("adds the incremental prefix setting and site counters", () => {
+    const migrationPath = fileURLToPath(
+      new URL("../migrations/0003_incremental_alias_prefix.sql", import.meta.url),
+    );
+    const migration = readFileSync(migrationPath, "utf8");
+    expect(migration).toContain("default_incremental_prefix");
+    expect(migration).toContain("alias_generation_counters");
+    expect(migration).toContain("site_key TEXT PRIMARY KEY");
+  });
 });

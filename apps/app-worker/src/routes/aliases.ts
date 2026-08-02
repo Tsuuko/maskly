@@ -6,6 +6,7 @@ import {
   generateLocalPart,
   normalizeLocalPart,
   randomId,
+  siteGenerationKey,
   siteKeyFromUrl,
   validateLocalPart,
   validateRandomLength,
@@ -136,22 +137,52 @@ aliasRoutes.post("/aliases", async (c) => {
     mode === "manual" ? null : numberOr(body.randomLength, mode === "site_random" ? 6 : 12);
   if (randomLength !== null && validateRandomLength(randomLength))
     throw new ApiError(400, "INVALID_RANDOM_LENGTH", "Random length must be between 4 and 32.");
+  const siteUrl = optionalString(body.siteUrl, "siteUrl");
+  const siteKey =
+    optionalString(body.siteKey, "siteKey") ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null);
+  const siteName = typeof body.siteName === "string" ? body.siteName : undefined;
+  if (mode === "site_random" && !siteName?.trim()) {
+    throw new ApiError(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
+  }
+  let incrementalPrefix = false;
+  if (mode === "site_random") {
+    const settings = await c.env.DB.prepare(
+      "SELECT default_incremental_prefix FROM settings WHERE id = 1",
+    ).first<{ default_incremental_prefix: number }>();
+    if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
+    incrementalPrefix = settings.default_incremental_prefix === 1;
+  }
+  const sequenceKey = incrementalPrefix ? siteGenerationKey(siteKey ?? undefined, siteName) : null;
+  if (incrementalPrefix && !sequenceKey) {
+    throw new ApiError(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
+  }
   for (let attempt = 0; attempt < (mode === "manual" ? 1 : 10); attempt++) {
-    const localPart =
-      mode === "manual"
-        ? normalizeLocalPart(requiredString(body.localPart, "localPart"))
-        : generateLocalPart(mode, {
-            ...(typeof body.siteName === "string" ? { siteName: body.siteName } : {}),
-            randomLength: randomLength ?? 12,
-          });
+    const sequence = sequenceKey
+      ? await reserveAliasSequence(c.env.DB, sequenceKey, new Date().toISOString())
+      : undefined;
+    let localPart: string;
+    try {
+      localPart =
+        mode === "manual"
+          ? normalizeLocalPart(requiredString(body.localPart, "localPart"))
+          : generateLocalPart(mode, {
+              ...(siteName !== undefined ? { siteName } : {}),
+              randomLength: randomLength ?? 12,
+              ...(sequence !== undefined ? { sequence } : {}),
+            });
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      const message = error instanceof Error ? error.message : "Invalid alias.";
+      if (message.includes("exceeds the configured random length")) {
+        throw new ApiError(409, "ALIAS_GENERATION_FAILED", message);
+      }
+      throw new ApiError(400, "INVALID_LOCAL_PART", message);
+    }
     const validationError = validateLocalPart(localPart);
     if (validationError) throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
     try {
       const id = randomId("als");
       const now = new Date().toISOString();
-      const siteUrl = optionalString(body.siteUrl, "siteUrl");
-      const siteKey =
-        optionalString(body.siteKey, "siteKey") ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null);
       await c.env.DB.batch([
         c.env.DB.prepare(
           `INSERT INTO aliases (id, local_part, label, site_url, site_key, note, generation_mode, random_length, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -262,6 +293,24 @@ export async function getAlias(db: D1Database, id: string, domain: string) {
   if (!row) throw new ApiError(404, "ALIAS_NOT_FOUND", "Alias not found.");
   return mapAlias(row, domain);
 }
+
+export async function reserveAliasSequence(
+  db: D1Database,
+  siteKey: string,
+  updatedAt: string,
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `INSERT INTO alias_generation_counters (site_key, next_number, updated_at) VALUES (?, 2, ?) ON CONFLICT(site_key) DO UPDATE SET next_number = alias_generation_counters.next_number + 1, updated_at = excluded.updated_at RETURNING next_number - 1 AS number`,
+    )
+    .bind(siteKey, updatedAt)
+    .first<{ number: number }>();
+  if (!row || !Number.isSafeInteger(row.number) || row.number < 1) {
+    throw new ApiError(500, "ALIAS_GENERATION_FAILED", "Could not reserve an alias number.");
+  }
+  return row.number;
+}
+
 function parseStatuses(value: string): AliasStatus[] {
   const values = [...new Set(value.split(","))].filter((v): v is AliasStatus =>
     ALIAS_STATUSES.includes(v as AliasStatus),
