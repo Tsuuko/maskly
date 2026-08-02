@@ -13,6 +13,7 @@ import { api } from "./api.js";
 import { AliasesPage } from "./pages/aliases.js";
 import { FailedInboxPage } from "./pages/failed-inbox.js";
 import { LogsPage } from "./pages/logs.js";
+import { NumberingPage } from "./pages/numbering.js";
 import { SettingsPage } from "./pages/settings.js";
 
 const nav = [
@@ -73,6 +74,7 @@ export function App() {
       <Route element={<Layout />}>
         <Route index element={<Navigate to="/aliases" replace />} />
         <Route path="/aliases" element={<AliasesPage />} />
+        <Route path="/aliases/numbering" element={<NumberingPage />} />
         <Route path="/failed-inbox" element={<FailedInboxPage />} />
         <Route path="/failed-inbox/:id" element={<FailedInboxPage />} />
         <Route path="/logs" element={<LogsPage />} />

@@ -96,6 +96,46 @@ describe("Web API mocks", () => {
     expect(other.localPart).toMatch(/^other-1[a-z0-9]{5}$/);
   });
 
+  it("edits the latest site number without changing the alias list", async () => {
+    const initial = await request("/api/aliases/numbering");
+    const amazon = (await initial.json()).data.find(
+      (site: { siteKey: string }) => site.siteKey === "amazon.co.jp",
+    );
+    expect(amazon).toMatchObject({ latestNumber: 12, aliasCount: 1 });
+
+    const update = await request("/api/aliases/numbering/amazon.co.jp", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ latestNumber: 10 }),
+    });
+    expect(update.ok).toBe(true);
+    expect((await update.json()).data.latestNumber).toBe(10);
+    expect(mockState.aliases).toHaveLength(5);
+  });
+
+  it("advances a site's mock number while the prefix setting is off", async () => {
+    const create = () =>
+      request("/api/aliases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          generationMode: "site_random",
+          siteName: "Example",
+          siteUrl: "https://example.com",
+          randomLength: 6,
+          destinationIds: ["dst_main"],
+        }),
+      });
+
+    const first = (await (await create()).json()).data;
+    expect(first.localPart).toMatch(/^example-[a-z0-9]{6}$/);
+    const numbering = await request("/api/aliases/numbering");
+    const example = (await numbering.json()).data.find(
+      (site: { siteKey: string }) => site.siteKey === "example.com",
+    );
+    expect(example.latestNumber).toBe(1);
+  });
+
   it("requires soft deletion before permanent alias deletion", async () => {
     const rejected = await request("/api/aliases/als_github/permanent", { method: "DELETE" });
     expect(rejected.status).toBe(409);

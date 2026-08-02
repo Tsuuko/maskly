@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { paged, pageParams } from "./http.js";
+import { mergeNumberingSites } from "./routes/aliases.js";
 import { sanitizeEmailHtml } from "./routes/failed-inbox.js";
 import { destinationSyncQueries, fetchCloudflareAddresses } from "./routes/settings.js";
 
@@ -13,6 +14,66 @@ describe("API paging", () => {
   });
   it("reports total pages", () => {
     expect(paged([1, 2], 2, 2, 5)).toMatchObject({ page: 2, totalPages: 3 });
+  });
+});
+
+describe("numbering site merge", () => {
+  it("merges counters and alias counts, computing latestNumber from next_number", () => {
+    const counters = [
+      { site_key: "amazon.co.jp", next_number: 13, updated_at: "2026-07-27T14:20:00.000Z" },
+      { site_key: "github.com", next_number: 5, updated_at: "2026-07-26T09:15:00.000Z" },
+    ];
+    const aliasCounts = [
+      {
+        site_key: "github.com",
+        alias_count: 2,
+        latest_alias_updated: "2026-07-25T08:00:00.000Z",
+      },
+      {
+        site_key: "example-bank.jp",
+        alias_count: 1,
+        latest_alias_updated: "2026-07-24T17:40:00.000Z",
+      },
+    ];
+    const result = mergeNumberingSites(counters, aliasCounts);
+    expect(result).toEqual([
+      {
+        siteKey: "amazon.co.jp",
+        aliasCount: 0,
+        latestNumber: 12,
+        updatedAt: "2026-07-27T14:20:00.000Z",
+      },
+      {
+        siteKey: "example-bank.jp",
+        aliasCount: 1,
+        latestNumber: 0,
+        updatedAt: "2026-07-24T17:40:00.000Z",
+      },
+      {
+        siteKey: "github.com",
+        aliasCount: 2,
+        latestNumber: 4,
+        updatedAt: "2026-07-26T09:15:00.000Z",
+      },
+    ]);
+  });
+
+  it("handles empty input", () => {
+    expect(mergeNumberingSites([], [])).toEqual([]);
+  });
+
+  it("prefers counter updated_at over alias latest_alias_updated", () => {
+    const result = mergeNumberingSites(
+      [{ site_key: "x.com", next_number: 1, updated_at: "2026-08-01T00:00:00.000Z" }],
+      [
+        {
+          site_key: "x.com",
+          alias_count: 3,
+          latest_alias_updated: "2026-07-01T00:00:00.000Z",
+        },
+      ],
+    );
+    expect(result[0]?.updatedAt).toBe("2026-08-01T00:00:00.000Z");
   });
 });
 

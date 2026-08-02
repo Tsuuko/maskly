@@ -10,6 +10,7 @@ type Site = {
   siteLabel: string;
   aliases: Alias[];
   defaults: { default_site_random_length: number; default_random_length: number };
+  nextNumber: number;
 };
 type AliasDraft = { localPart: string; label: string; note: string };
 
@@ -152,6 +153,12 @@ function App() {
             <span>Current site</span>
             <strong>{site?.siteLabel ?? "Loading…"}</strong>
             <small>{site?.siteKey}</small>
+            {site ? (
+              <div className="next-number">
+                <span>Next</span>
+                <strong>#{site.nextNumber}</strong>
+              </div>
+            ) : null}
           </section>
           {error ? <p className="error">{error}</p> : null}
           <div className="actions">

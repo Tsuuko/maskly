@@ -118,6 +118,27 @@ function aliasById(id: string) {
   return mockState.aliases.find((alias) => alias.id === id);
 }
 
+function siteNumberingRows() {
+  const siteKeys = new Set([
+    ...Object.keys(mockState.siteNumbering),
+    ...mockState.aliases
+      .map((alias) => alias.siteKey)
+      .filter((siteKey): siteKey is string => !!siteKey),
+  ]);
+  return [...siteKeys]
+    .sort((left, right) => left.localeCompare(right))
+    .map((siteKey) => {
+      const aliases = mockState.aliases.filter((alias) => alias.siteKey === siteKey);
+      const state = mockState.siteNumbering[siteKey];
+      return {
+        siteKey,
+        aliasCount: aliases.length,
+        latestNumber: state?.latestNumber ?? 0,
+        updatedAt: state?.updatedAt ?? aliases[0]?.updatedAt ?? new Date().toISOString(),
+      };
+    });
+}
+
 function failedById(id: string) {
   return mockState.failedItems.find((item) => item.id === id);
 }
@@ -278,6 +299,30 @@ export const handlers = [
     return ok(paged(aliases, url));
   }),
 
+  http.get(`${API}/aliases/numbering`, () => ok(siteNumberingRows())),
+
+  http.patch(`${API}/aliases/numbering/:siteKey`, async ({ params, request }) => {
+    const siteKey = String(params.siteKey);
+    const body = await bodyOf(request);
+    if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
+    const latestNumber = body.latestNumber;
+    if (
+      typeof latestNumber !== "number" ||
+      !Number.isSafeInteger(latestNumber) ||
+      latestNumber < 0
+    ) {
+      return fail(400, "INVALID_NUMBER", "Latest number must be a non-negative integer.");
+    }
+    const knownSite =
+      Object.hasOwn(mockState.siteNumbering, siteKey) ||
+      mockState.aliases.some((alias) => alias.siteKey === siteKey);
+    if (!knownSite) return fail(404, "SITE_NOT_FOUND", "Site not found.");
+    const updatedAt = new Date().toISOString();
+    mockState.siteNumbering[siteKey] = { latestNumber, updatedAt };
+    const row = siteNumberingRows().find((item) => item.siteKey === siteKey);
+    return row ? ok(row) : fail(404, "SITE_NOT_FOUND", "Site not found.");
+  }),
+
   http.post(`${API}/aliases`, async ({ request }) => {
     const body = await bodyOf(request);
     if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
@@ -310,13 +355,18 @@ export const handlers = [
       return fail(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
     }
     const sequenceKey =
-      mode === "site_random" && mockState.settings.defaultIncrementalPrefix
-        ? siteGenerationKey(siteKey ?? undefined, siteName)
-        : null;
+      mode === "site_random" ? siteGenerationKey(siteKey ?? undefined, siteName) : null;
     let sequence: number | undefined;
     if (sequenceKey) {
-      sequence = (mockState.aliasCounters[sequenceKey] ?? 0) + 1;
+      sequence =
+        (mockState.siteNumbering[sequenceKey]?.latestNumber ??
+          mockState.aliasCounters[sequenceKey] ??
+          0) + 1;
       mockState.aliasCounters[sequenceKey] = sequence;
+      mockState.siteNumbering[sequenceKey] = {
+        latestNumber: sequence,
+        updatedAt: new Date().toISOString(),
+      };
     }
     let localPart: string;
     try {
@@ -326,7 +376,9 @@ export const handlers = [
           : generateLocalPart(mode, {
               ...(siteName !== undefined ? { siteName } : {}),
               randomLength: randomLength ?? 12,
-              ...(sequence !== undefined ? { sequence } : {}),
+              ...(sequence !== undefined && mockState.settings.defaultIncrementalPrefix
+                ? { sequence }
+                : {}),
             });
     } catch (error) {
       return fail(
@@ -431,7 +483,11 @@ export const handlers = [
     if (index < 0 || mockState.aliases[index]?.status !== "deleted") {
       return fail(409, "ALIAS_NOT_DELETED", "Only deleted aliases can be permanently removed.");
     }
-    mockState.aliases.splice(index, 1);
+    const [removed] = mockState.aliases.splice(index, 1);
+    if (removed?.siteKey && !mockState.aliases.some((alias) => alias.siteKey === removed.siteKey)) {
+      delete mockState.siteNumbering[removed.siteKey];
+      delete mockState.aliasCounters[removed.siteKey];
+    }
     return empty();
   }),
 

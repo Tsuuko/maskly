@@ -52,7 +52,9 @@ header button,
 }
 .site {
   display: grid;
-  gap: 3px;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 3px 12px;
   margin: 18px 0 12px;
   padding: 12px;
   border: 1px solid #d9e0dc;
@@ -67,6 +69,23 @@ header button,
 }
 .site strong {
   font-size: 16px;
+}
+.next-number {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  display: grid;
+  gap: 1px;
+  text-align: right;
+  align-self: center;
+}
+.next-number span {
+  color: #69766f;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+.next-number strong {
+  color: #087653;
+  font-size: 15px;
 }
 .actions {
   display: grid;

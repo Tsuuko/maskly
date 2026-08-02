@@ -152,8 +152,9 @@ aliasRoutes.post("/aliases", async (c) => {
     if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
     incrementalPrefix = settings.default_incremental_prefix === 1;
   }
-  const sequenceKey = incrementalPrefix ? siteGenerationKey(siteKey ?? undefined, siteName) : null;
-  if (incrementalPrefix && !sequenceKey) {
+  const sequenceKey =
+    mode === "site_random" ? siteGenerationKey(siteKey ?? undefined, siteName) : null;
+  if (mode === "site_random" && !sequenceKey) {
     throw new ApiError(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
   }
   for (let attempt = 0; attempt < (mode === "manual" ? 1 : 10); attempt++) {
@@ -168,7 +169,7 @@ aliasRoutes.post("/aliases", async (c) => {
           : generateLocalPart(mode, {
               ...(siteName !== undefined ? { siteName } : {}),
               randomLength: randomLength ?? 12,
-              ...(sequence !== undefined ? { sequence } : {}),
+              ...(sequence !== undefined && incrementalPrefix ? { sequence } : {}),
             });
     } catch (error) {
       if (error instanceof ApiError) throw error;
@@ -211,6 +212,54 @@ aliasRoutes.post("/aliases", async (c) => {
     }
   }
   throw new ApiError(409, "ALIAS_GENERATION_FAILED", "Could not generate a unique alias.");
+});
+
+aliasRoutes.get("/aliases/numbering", async (c) => {
+  const [counters, aliasCounts] = await Promise.all([
+    c.env.DB.prepare(
+      "SELECT site_key, next_number, updated_at FROM alias_generation_counters",
+    ).all<{ site_key: string; next_number: number; updated_at: string }>(),
+    c.env.DB.prepare(
+      "SELECT site_key, COUNT(*) AS alias_count, MAX(updated_at) AS latest_alias_updated FROM aliases WHERE site_key IS NOT NULL GROUP BY site_key",
+    ).all<{
+      site_key: string;
+      alias_count: number;
+      latest_alias_updated: string | null;
+    }>(),
+  ]);
+  return ok(c, mergeNumberingSites(counters.results, aliasCounts.results));
+});
+
+aliasRoutes.patch("/aliases/numbering/:siteKey", async (c) => {
+  const siteKey = c.req.param("siteKey");
+  const body = asRecord(await c.req.json<unknown>());
+  const latestNumber = body.latestNumber;
+  if (typeof latestNumber !== "number" || !Number.isSafeInteger(latestNumber) || latestNumber < 0) {
+    throw new ApiError(400, "INVALID_NUMBER", "Latest number must be a non-negative integer.");
+  }
+  const known = await c.env.DB.prepare(
+    "SELECT 1 FROM alias_generation_counters WHERE site_key = ? UNION SELECT 1 FROM aliases WHERE site_key = ? LIMIT 1",
+  )
+    .bind(siteKey, siteKey)
+    .first();
+  if (!known) throw new ApiError(404, "SITE_NOT_FOUND", "Site not found.");
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    "INSERT INTO alias_generation_counters (site_key, next_number, updated_at) VALUES (?, ?, ?) ON CONFLICT(site_key) DO UPDATE SET next_number = excluded.next_number, updated_at = excluded.updated_at",
+  )
+    .bind(siteKey, latestNumber + 1, now)
+    .run();
+  const aliasRow = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS alias_count FROM aliases WHERE site_key = ?",
+  )
+    .bind(siteKey)
+    .first<{ alias_count: number }>();
+  return ok(c, {
+    siteKey,
+    aliasCount: aliasRow?.alias_count ?? 0,
+    latestNumber,
+    updatedAt: now,
+  });
 });
 
 aliasRoutes.get("/aliases/:id", async (c) =>
@@ -285,15 +334,31 @@ aliasRoutes.patch("/aliases/:id", async (c) => {
 });
 
 aliasRoutes.delete("/aliases/:id/permanent", async (c) => {
-  const result = await c.env.DB.prepare("DELETE FROM aliases WHERE id = ? AND status = 'deleted'")
-    .bind(c.req.param("id"))
-    .run();
-  if (!result.meta.changes)
+  const id = c.req.param("id");
+  const alias = await c.env.DB.prepare(
+    "SELECT site_key FROM aliases WHERE id = ? AND status = 'deleted'",
+  )
+    .bind(id)
+    .first<{ site_key: string | null }>();
+  if (!alias)
     throw new ApiError(
       409,
       "ALIAS_NOT_DELETED",
       "Only deleted aliases can be permanently removed.",
     );
+  await c.env.DB.prepare("DELETE FROM aliases WHERE id = ? AND status = 'deleted'").bind(id).run();
+  if (alias.site_key) {
+    const remaining = await c.env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM aliases WHERE site_key = ?",
+    )
+      .bind(alias.site_key)
+      .first<{ count: number }>();
+    if (!remaining?.count) {
+      await c.env.DB.prepare("DELETE FROM alias_generation_counters WHERE site_key = ?")
+        .bind(alias.site_key)
+        .run();
+    }
+  }
   return empty(c);
 });
 aliasRoutes.delete("/aliases/:id", async (c) => {
@@ -327,6 +392,37 @@ export async function reserveAliasSequence(
     throw new ApiError(500, "ALIAS_GENERATION_FAILED", "Could not reserve an alias number.");
   }
   return row.number;
+}
+
+export type NumberingSite = {
+  siteKey: string;
+  aliasCount: number;
+  latestNumber: number;
+  updatedAt: string;
+};
+
+export function mergeNumberingSites(
+  counters: Array<{ site_key: string; next_number: number; updated_at: string }>,
+  aliasCounts: Array<{
+    site_key: string;
+    alias_count: number;
+    latest_alias_updated: string | null;
+  }>,
+): NumberingSite[] {
+  const counterMap = new Map(counters.map((counter) => [counter.site_key, counter]));
+  const countMap = new Map(aliasCounts.map((count) => [count.site_key, count]));
+  return [...new Set([...counterMap.keys(), ...countMap.keys()])]
+    .sort((left, right) => left.localeCompare(right))
+    .map((siteKey) => {
+      const counter = counterMap.get(siteKey);
+      const counts = countMap.get(siteKey);
+      return {
+        siteKey,
+        aliasCount: counts?.alias_count ?? 0,
+        latestNumber: counter ? counter.next_number - 1 : 0,
+        updatedAt: counter?.updated_at ?? counts?.latest_alias_updated ?? new Date().toISOString(),
+      };
+    });
 }
 
 function parseStatuses(value: string): AliasStatus[] {

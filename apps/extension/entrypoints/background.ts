@@ -19,6 +19,7 @@ async function handle(message: { type: string; [key: string]: unknown }) {
       siteLabel: string;
       aliases: Alias[];
       defaults: { default_site_random_length: number; default_random_length: number };
+      nextNumber: number;
     }>(`/extension/site?url=${encodeURIComponent(String(message.url))}`);
   if (message.type === "create")
     return request<Alias>("/extension/aliases", {

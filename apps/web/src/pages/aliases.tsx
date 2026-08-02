@@ -1,6 +1,7 @@
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
-import { ArchiveRestore, Download, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { ArchiveRestore, Download, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, download, query } from "../api.js";
 import {
   Badge,
@@ -90,6 +91,10 @@ export function AliasesPage() {
           <h1>Aliases</h1>
         </div>
         <div className="header-actions">
+          <Link className="button secondary" to="/aliases/numbering">
+            <Hash size={17} />
+            Numbering
+          </Link>
           <button
             type="button"
             className="button secondary"

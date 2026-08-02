@@ -13,7 +13,7 @@ extensionRoutes.get("/extension/site", async (c) => {
   if (!url) throw new ApiError(400, "URL_REQUIRED", "Current page URL is required.");
   const siteKey = siteKeyFromUrl(url);
   if (!siteKey) throw new ApiError(400, "INVALID_URL", "Current page URL is invalid.");
-  const [rows, settings] = await Promise.all([
+  const [rows, settings, counter] = await Promise.all([
     c.env.DB.prepare(
       `${ALIAS_SELECT} WHERE a.site_key = ? AND a.status = 'active' ORDER BY a.created_at DESC`,
     )
@@ -26,12 +26,16 @@ extensionRoutes.get("/extension/site", async (c) => {
       default_site_random_length: number;
       default_random_length: number;
     }>(),
+    c.env.DB.prepare("SELECT next_number FROM alias_generation_counters WHERE site_key = ?")
+      .bind(siteKey)
+      .first<{ next_number: number }>(),
   ]);
   return ok(c, {
     siteKey,
     siteLabel: siteLabelFromKey(siteKey),
     aliases: rows.results.map((row) => mapAlias(row, c.env.MASKLY_EMAIL_DOMAIN)),
     defaults: settings,
+    nextNumber: counter?.next_number ?? 1,
   });
 });
 
