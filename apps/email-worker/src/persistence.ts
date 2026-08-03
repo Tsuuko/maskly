@@ -1,5 +1,6 @@
 import { randomId } from "@maskly/shared/runtime";
 import { cleanHeader, decodedHeader, senderFromHeader } from "./headers.js";
+import { logError } from "./log.js";
 import type { DeliverySummary, MessageMetadata, RoutingDecision } from "./types.js";
 
 type MetadataSource = Pick<ForwardableEmailMessage, "from" | "headers" | "rawSize" | "to">;
@@ -40,7 +41,7 @@ export async function saveResult(
         inboxSaveFailed = true;
         failedId = null;
         r2Key = null;
-        console.error("Failed to persist raw MIME", error);
+        logError("Failed to persist raw MIME", error);
       }
     }
   }
@@ -99,7 +100,7 @@ export async function saveResult(
   try {
     await env.DB.batch(statements);
   } catch (error) {
-    console.error("D1_WRITE_FAILED after delivery", error);
+    logError("D1_WRITE_FAILED after delivery", error);
   }
 }
 
@@ -123,7 +124,7 @@ export async function saveRejection(
       )
       .run();
   } catch (error) {
-    console.error("D1_WRITE_FAILED while logging rejection", error);
+    logError("D1_WRITE_FAILED while logging rejection", error);
   }
 }
 
@@ -153,7 +154,7 @@ export async function saveSenderRejection(
       )
       .run();
   } catch (error) {
-    console.error("D1_WRITE_FAILED while logging sender rejection", error);
+    logError("D1_WRITE_FAILED while logging sender rejection", error);
   }
 }
 

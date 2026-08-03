@@ -1,4 +1,5 @@
 import { deliver } from "./delivery.js";
+import { logError } from "./log.js";
 import {
   metadata,
   saveDomainMismatch,
@@ -29,7 +30,7 @@ export default {
         messageMetadata.headerFrom,
       ]);
     } catch (error) {
-      console.error("D1_LOOKUP_FAILED", error);
+      logError("D1_LOOKUP_FAILED", error);
       throw error;
     }
     if (route.routeType === "reject") {
@@ -67,7 +68,7 @@ export async function rawForFailedDelivery(
   try {
     return await new Response(message.raw).arrayBuffer();
   } catch (error) {
-    console.error("Failed to read raw MIME after delivery failure", error);
+    logError("Failed to read raw MIME after delivery failure", error);
     return null;
   }
 }

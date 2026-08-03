@@ -141,8 +141,10 @@ describe("email routing", () => {
       }),
     ).resolves.toBeNull();
     expect(consoleError).toHaveBeenCalledWith(
-      "Failed to read raw MIME after delivery failure",
-      error,
+      JSON.stringify({
+        message: "Failed to read raw MIME after delivery failure",
+        error: error.message,
+      }),
     );
     consoleError.mockRestore();
   });
