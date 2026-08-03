@@ -295,15 +295,15 @@ export function AliasesPage() {
               </tbody>
             </table>
           </div>
-          <Pagination page={data.page} totalPages={data.totalPages} onPage={setPage} />
-          <Pagination
-            page={data.page}
-            totalPages={data.totalPages}
-            onPage={(p) => {
-              setPage(p);
-              setSelected(new Set());
-            }}
-          />
+         <Pagination page={data.page} totalPages={data.totalPages} onPage={setPage} />
+         <Pagination
+           page={data.page}
+           totalPages={data.totalPages}
+           onPage={(p) => {
+             setPage(p);
+             setSelected(new Set());
+           }}
+         />
         </>
       )}
       {editing ? (
