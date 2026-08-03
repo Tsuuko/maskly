@@ -1,4 +1,5 @@
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
+import { siteKeyFromUrl, siteLabelFromKey } from "@maskly/shared";
 import { ArchiveRestore, Download, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -340,6 +341,8 @@ function AliasDialog({
   const [siteUrl, setSiteUrl] = useState(alias?.siteUrl ?? "");
   const [note, setNote] = useState(alias?.note ?? "");
   const [destinationIds, setDestinationIds] = useState<string[]>(alias?.destinationIds ?? []);
+  const [siteNameTouched, setSiteNameTouched] = useState(false);
+  const [labelTouched, setLabelTouched] = useState(!!alias?.label);
   useEffect(() => {
     api<Settings>("/settings")
       .then((value) => {
@@ -356,6 +359,16 @@ function AliasDialog({
       })
       .catch(setError);
   }, [alias]);
+  function handleSiteUrlChange(nextUrl: string) {
+    setSiteUrl(nextUrl);
+    // When Site name / Label have not been manually edited, derive sensible
+    // defaults from the URL so the user doesn't have to re-type them.
+    const derived = siteLabelFromKey(siteKeyFromUrl(nextUrl));
+    if (derived) {
+      if (!siteNameTouched) setSiteName(derived);
+      if (!labelTouched) setLabel(derived);
+    }
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -413,7 +426,10 @@ function AliasDialog({
                 <input
                   required
                   value={siteName}
-                  onChange={(e) => setSiteName(e.target.value)}
+                  onChange={(e) => {
+                    setSiteNameTouched(true);
+                    setSiteName(e.target.value);
+                  }}
                   placeholder="amazon"
                 />
               </Field>
@@ -465,13 +481,19 @@ function AliasDialog({
           </div>
         </Field>
         <Field label="Label">
-          <input value={label} onChange={(e) => setLabel(e.target.value)} />
+          <input
+            value={label}
+            onChange={(e) => {
+              setLabelTouched(true);
+              setLabel(e.target.value);
+            }}
+          />
         </Field>
         <Field label="Site URL">
           <input
             type="url"
             value={siteUrl}
-            onChange={(e) => setSiteUrl(e.target.value)}
+            onChange={(e) => handleSiteUrlChange(e.target.value)}
             placeholder="https://example.com"
           />
         </Field>
