@@ -8,7 +8,7 @@ import {
   saveResult,
   saveSenderRejection,
 } from "./persistence.js";
-import { blockedSenderReason, decideRoute, parseRecipient } from "./routing.js";
+import { decideRoute, parseRecipient } from "./routing.js";
 import type { DeliverySummary, Env, RoutingDecision } from "./types.js";
 
 export default {
@@ -58,8 +58,6 @@ export default {
     await saveResult(env, raw, route, messageMetadata, summary);
   },
 } satisfies ExportedHandler<Env>;
-
-export { blockedSenderReason, deliver, decideRoute, parseRecipient };
 
 export async function rawForFailedDelivery(
   message: Pick<ForwardableEmailMessage, "raw">,
