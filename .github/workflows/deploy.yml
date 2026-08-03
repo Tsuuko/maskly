@@ -26,7 +26,7 @@ jobs:
       CHROME_EXTENSION_ORIGIN: ${{ vars.CHROME_EXTENSION_ORIGIN }}
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.5.1
       - uses: actions/setup-node@v5
