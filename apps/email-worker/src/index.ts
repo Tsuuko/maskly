@@ -10,7 +10,7 @@ import { blockedSenderReason, decideRoute, parseRecipient } from "./routing.js";
 import type { DeliverySummary, Env, RoutingDecision } from "./types.js";
 
 export default {
-  async email(message: ForwardableEmailMessage, env: Env): Promise<void> {
+  async email(message, env): Promise<void> {
     const recipient = parseRecipient(message.to);
     if (!recipient || recipient.domain !== env.MASKLY_EMAIL_DOMAIN.trim().toLowerCase()) {
       message.setReject("Address not available");
@@ -55,7 +55,7 @@ export default {
     const raw = await rawForFailedDelivery(message, summary);
     await saveResult(env, raw, route, messageMetadata, summary);
   },
-};
+} satisfies ExportedHandler<Env>;
 
 export { blockedSenderReason, deliver, decideRoute, parseRecipient };
 
