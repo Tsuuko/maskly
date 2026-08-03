@@ -1,4 +1,5 @@
 import { deliver } from "./delivery.js";
+import { senderFromHeader } from "./headers.js";
 import { logError } from "./log.js";
 import {
   metadata,
@@ -22,13 +23,12 @@ export default {
       return;
     }
 
-    const messageMetadata = metadata(message);
+    // Only the sender address is needed to route; defer the heavier header
+    // decoding (subject, message-id) until a path that actually logs it.
+    const headerFrom = senderFromHeader(message.headers.get("from"));
     let route: RoutingDecision;
     try {
-      route = await decideRoute(env.DB, recipient.localPart, [
-        message.from,
-        messageMetadata.headerFrom,
-      ]);
+      route = await decideRoute(env.DB, recipient.localPart, [message.from, headerFrom]);
     } catch (error) {
       logError("D1_LOOKUP_FAILED", error);
       throw error;
@@ -42,7 +42,7 @@ export default {
             : null;
       message.setReject(senderRejectReason ? "Sender not allowed" : "Address not available");
       if (senderRejectReason) {
-        await saveSenderRejection(env.DB, route, messageMetadata, senderRejectReason);
+        await saveSenderRejection(env.DB, route, metadata(message, headerFrom), senderRejectReason);
       } else {
         await saveRejection(env.DB, route, {
           rcptTo: message.to.toLowerCase(),
@@ -52,6 +52,7 @@ export default {
       return;
     }
 
+    const messageMetadata = metadata(message, headerFrom);
     const summary = await deliver(message, route.destinations, route.routeType);
     const raw = await rawForFailedDelivery(message, summary);
     await saveResult(env, raw, route, messageMetadata, summary);

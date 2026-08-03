@@ -5,12 +5,15 @@ import type { DeliverySummary, MessageMetadata, RoutingDecision } from "./types.
 
 type MetadataSource = Pick<ForwardableEmailMessage, "from" | "headers" | "rawSize" | "to">;
 
-export function metadata(message: MetadataSource): MessageMetadata {
+export function metadata(
+  message: MetadataSource,
+  headerFrom: string | null = senderFromHeader(message.headers.get("from")),
+): MessageMetadata {
   return {
     receivedAt: new Date().toISOString(),
     rcptTo: message.to.toLowerCase(),
     mailFrom: message.from || null,
-    headerFrom: senderFromHeader(message.headers.get("from")),
+    headerFrom,
     subject: decodedHeader(message.headers.get("subject")),
     messageId: cleanHeader(message.headers.get("message-id")),
     rawSize: message.rawSize,
