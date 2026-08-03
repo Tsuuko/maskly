@@ -145,11 +145,13 @@ export function Field({
     </div>
   );
 }
+const dateFormatter = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 export function formatDate(value: string | null) {
   if (!value) return "—";
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(value),
-  );
+  return dateFormatter.format(new Date(value));
 }
 export function formatBytes(value: number | null) {
   if (value === null) return "—";
