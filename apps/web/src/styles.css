@@ -465,7 +465,7 @@ td small {
   inset: 0;
   z-index: 50;
   width: 100%;
-  height: 100%;
+  height: 100vh;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -483,6 +483,14 @@ td small {
 }
 .dialog-wide {
   width: min(960px, 100%);
+}
+@supports (height: 100dvh) {
+  .dialog-backdrop {
+    height: 100dvh;
+  }
+  .dialog {
+    max-height: calc(100dvh - 48px);
+  }
 }
 .dialog > header {
   position: sticky;
@@ -1136,6 +1144,11 @@ summary {
   }
   .dialog {
     max-height: calc(100vh - 16px);
+  }
+  @supports (height: 100dvh) {
+    .dialog {
+      max-height: calc(100dvh - 16px);
+    }
   }
   .failed-list > div,
   .delivery-list > div {
