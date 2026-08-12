@@ -14,7 +14,6 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@maskly/db": "workspace:*",
     "@maskly/shared": "workspace:*",
     "hono": "4.12.32",
     "postal-mime": "2.7.5",

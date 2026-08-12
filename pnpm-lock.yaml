@@ -35,9 +35,6 @@ importers:
 
   apps/app-worker:
     dependencies:
-      '@maskly/db':
-        specifier: workspace:*
-        version: link:../../packages/db
       '@maskly/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -72,9 +69,6 @@ importers:
 
   apps/email-worker:
     dependencies:
-      '@maskly/db':
-        specifier: workspace:*
-        version: link:../../packages/db
       '@maskly/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -168,22 +162,6 @@ importers:
       vite:
         specifier: 8.1.5
         version: 8.1.5(@types/node@24.0.10)(esbuild@0.28.1)(jiti@2.7.0)
-      vitest:
-        specifier: 'catalog:'
-        version: 3.2.6(@types/node@24.0.10)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.0.10)(typescript@7.0.2))
-
-  packages/db:
-    dependencies:
-      '@maskly/shared':
-        specifier: workspace:*
-        version: link:../shared
-    devDependencies:
-      '@cloudflare/workers-types':
-        specifier: 'catalog:'
-        version: 5.20260727.1
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
       vitest:
         specifier: 'catalog:'
         version: 3.2.6(@types/node@24.0.10)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.0.10)(typescript@7.0.2))

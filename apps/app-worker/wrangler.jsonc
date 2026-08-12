@@ -16,7 +16,7 @@
       "binding": "DB",
       "database_name": "maskly",
       "database_id": "replace-with-d1-database-id",
-      "migrations_dir": "../../packages/db/migrations"
+      "migrations_dir": "../../migrations"
     }
   ],
   "r2_buckets": [
