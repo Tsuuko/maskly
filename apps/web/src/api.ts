@@ -1,14 +1,5 @@
 import type { ApiResponse } from "@maskly/shared";
 
-export class ClientError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
@@ -17,10 +8,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   const payload = (await response.json()) as ApiResponse<T>;
   if (!response.ok || payload.error || payload.data === null) {
-    throw new ClientError(
-      payload.error?.code ?? "REQUEST_FAILED",
-      payload.error?.message ?? "Request failed.",
-    );
+    throw new Error(payload.error?.message ?? "Request failed.");
   }
   return payload.data;
 }
@@ -29,10 +17,7 @@ export async function download(path: string): Promise<void> {
   const response = await fetch(path);
   if (!response.ok) {
     const payload = (await response.json()) as ApiResponse<never>;
-    throw new ClientError(
-      payload.error?.code ?? "DOWNLOAD_FAILED",
-      payload.error?.message ?? "Download failed.",
-    );
+    throw new Error(payload.error?.message ?? "Download failed.");
   }
   const disposition = response.headers.get("Content-Disposition");
   const filename = disposition?.match(/filename="([^"]+)"/)?.[1] ?? "download";

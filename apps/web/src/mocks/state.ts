@@ -218,7 +218,6 @@ const initialFailedItems: FailedInboxItem[] = [
 
 export type MockState = {
   aliases: Alias[];
-  aliasCounters: Record<string, number>;
   siteNumbering: Record<string, MockSiteNumbering>;
   failedItems: FailedInboxItem[];
   logs: ReceiveLog[];
@@ -239,7 +238,6 @@ export function resetMockState() {
 function createInitialState(): MockState {
   return {
     aliases: structuredClone(initialAliases),
-    aliasCounters: {},
     siteNumbering: {
       "amazon.co.jp": {
         nextNumber: 13,

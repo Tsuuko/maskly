@@ -220,10 +220,6 @@ export function generateLocalPart(
   return `${siteName}-${randomString(options.randomLength)}`;
 }
 
-export function toFullAddress(localPart: string, domain: string): string {
-  return `${localPart}@${domain}`;
-}
-
 export function siteKeyFromUrl(url: string): string {
   try {
     const hostname = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
@@ -235,8 +231,4 @@ export function siteKeyFromUrl(url: string): string {
 
 export function siteLabelFromKey(siteKey: string): string {
   return siteKey.split(".")[0] ?? siteKey;
-}
-
-export function toIso(value: string | Date): string {
-  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }

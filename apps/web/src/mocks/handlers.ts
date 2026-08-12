@@ -322,7 +322,6 @@ export const handlers = [
   http.delete(`${API}/aliases/numbering/:siteKey`, ({ params }) => {
     const siteKey = String(params.siteKey);
     delete mockState.siteNumbering[siteKey];
-    delete mockState.aliasCounters[siteKey];
     return empty();
   }),
 
@@ -362,7 +361,6 @@ export const handlers = [
     let sequence: number | undefined;
     if (sequenceKey) {
       sequence = mockState.siteNumbering[sequenceKey]?.nextNumber ?? 1;
-      mockState.aliasCounters[sequenceKey] = sequence;
       mockState.siteNumbering[sequenceKey] = {
         nextNumber: sequence + 1,
         updatedAt: new Date().toISOString(),
@@ -486,7 +484,6 @@ export const handlers = [
     const [removed] = mockState.aliases.splice(index, 1);
     if (removed?.siteKey && !mockState.aliases.some((alias) => alias.siteKey === removed.siteKey)) {
       delete mockState.siteNumbering[removed.siteKey];
-      delete mockState.aliasCounters[removed.siteKey];
     }
     return empty();
   }),

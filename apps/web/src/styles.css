@@ -844,27 +844,6 @@ textarea {
 .numbering-form .button {
   min-height: 40px;
 }
-.numbering-preview {
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 12px;
-  border: 1px solid #d7e4dd;
-  border-radius: 5px;
-  color: var(--muted);
-  background: #f4faf7;
-  font-size: 12px;
-}
-.numbering-preview strong {
-  color: var(--accent-dark);
-  font-size: 16px;
-}
-.numbering-form > .button {
-  grid-column: 1 / -1;
-  justify-self: end;
-}
 .numbering-actions {
   grid-column: 1 / -1;
   display: flex;
@@ -1134,10 +1113,6 @@ summary {
   }
   .numbering-form {
     grid-template-columns: 1fr;
-  }
-  .numbering-form > .button {
-    grid-column: auto;
-    justify-self: stretch;
   }
   .dialog-backdrop {
     padding: 8px;

@@ -2,7 +2,7 @@
   "extends": "./.wxt/tsconfig.json",
   "compilerOptions": {
     "jsx": "react-jsx",
-    "types": ["chrome", "vitest/globals"]
+    "types": ["chrome"]
   },
   "include": ["**/*.ts", "**/*.tsx", "wxt.config.ts", ".wxt/wxt.d.ts"]
 }

@@ -1,11 +1,4 @@
-import {
-  ALIAS_STATUSES_FOR_LOG,
-  type AliasLogStatus,
-  LOG_RESULTS,
-  type LogResult,
-  ROUTE_TYPES,
-  type RouteType,
-} from "@maskly/shared";
+import { ALIAS_STATUSES_FOR_LOG, LOG_RESULTS, ROUTE_TYPES } from "@maskly/shared";
 import { Hono } from "hono";
 import { ok, paged, pageParams, placeholders } from "../http.js";
 import { type LogRow, mapLog } from "../mappers.js";
@@ -72,5 +65,3 @@ function addDateFilter(
   clauses.push(clause);
   bindings.push(date.toISOString());
 }
-
-type _Used = AliasLogStatus | LogResult | RouteType;

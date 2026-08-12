@@ -236,14 +236,12 @@ function decodeContentId(value: string): string | null {
 
 function attachmentBody(content: Attachment["content"]): BodyInit {
   if (content instanceof ArrayBuffer || typeof content === "string") return content;
-  const bytes = new Uint8Array(content.byteLength);
-  bytes.set(content);
-  return bytes.buffer;
+  return new Uint8Array(content).buffer as ArrayBuffer;
 }
 
 function contentLength(content: Attachment["content"]): number {
   if (typeof content === "string") return new TextEncoder().encode(content).byteLength;
-  return content instanceof ArrayBuffer ? content.byteLength : content.byteLength;
+  return content.byteLength;
 }
 
 function contentDisposition(filename: string, inline: boolean): string {
