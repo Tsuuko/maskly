@@ -16,8 +16,7 @@
       "dependsOn": ["^lint"]
     },
     "test": {
-      "dependsOn": ["^build"],
-      "outputs": ["coverage/**"]
+      "dependsOn": []
     },
     "typecheck": {
       "dependsOn": ["^typecheck"]
