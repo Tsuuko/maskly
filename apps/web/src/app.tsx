@@ -6,11 +6,13 @@ import {
   Inbox,
   ListChecks,
   Settings as SettingsIcon,
+  Shield,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, Route, Routes } from "react-router-dom";
 import { api } from "./api.js";
 import { AliasesPage } from "./pages/aliases.js";
+import { BlockingPage } from "./pages/blocking.js";
 import { FailedInboxPage } from "./pages/failed-inbox.js";
 import { LogsPage } from "./pages/logs.js";
 import { NumberingPage } from "./pages/numbering.js";
@@ -20,6 +22,7 @@ const nav = [
   { to: "/aliases", label: "Aliases", icon: AtSign },
   { to: "/failed-inbox", label: "Failed Inbox", icon: Inbox },
   { to: "/logs", label: "Receive Logs", icon: ListChecks },
+  { to: "/blocking", label: "Blocking", icon: Shield },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
 ];
 
@@ -78,6 +81,7 @@ export function App() {
         <Route path="/failed-inbox" element={<FailedInboxPage />} />
         <Route path="/failed-inbox/:id" element={<FailedInboxPage />} />
         <Route path="/logs" element={<LogsPage />} />
+        <Route path="/blocking" element={<BlockingPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
     </Routes>

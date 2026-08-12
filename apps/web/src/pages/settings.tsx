@@ -1,12 +1,4 @@
-import {
-  type GenerationMode,
-  MAX_BLOCKED_SENDERS_PER_TYPE,
-  normalizeBlockedSenderAddress,
-  normalizeBlockedSenderDomain,
-  type Settings,
-  validateBlockedSenderAddress,
-  validateBlockedSenderDomain,
-} from "@maskly/shared";
+import type { GenerationMode, Settings } from "@maskly/shared";
 import { Check, RefreshCw, Save } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
@@ -14,7 +6,6 @@ import { Badge, ErrorNotice, Field, formatDate, Loading } from "../components.js
 export function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<unknown>();
-  const [blockedSenderError, setBlockedSenderError] = useState<"address" | "domain" | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -30,7 +21,6 @@ export function SettingsPage() {
   async function sync() {
     setBusy(true);
     setError(undefined);
-    setBlockedSenderError(null);
     setSaved(false);
     try {
       await api("/destinations/sync", { method: "POST" });
@@ -44,35 +34,8 @@ export function SettingsPage() {
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!settings) return;
-    const invalidAddress = settings.blockedSenderAddresses
-      .map((value, index) => ({
-        error: value.trim() ? validateBlockedSenderAddress(value) : null,
-        index,
-      }))
-      .find((item) => item.error);
-    if (invalidAddress?.error) {
-      setSaved(false);
-      setBlockedSenderError("address");
-      setError(
-        new Error(`Email address on line ${invalidAddress.index + 1}: ${invalidAddress.error}`),
-      );
-      return;
-    }
-    const invalidDomain = settings.blockedSenderDomains
-      .map((value, index) => ({
-        error: value.trim() ? validateBlockedSenderDomain(value) : null,
-        index,
-      }))
-      .find((item) => item.error);
-    if (invalidDomain?.error) {
-      setSaved(false);
-      setBlockedSenderError("domain");
-      setError(new Error(`Domain on line ${invalidDomain.index + 1}: ${invalidDomain.error}`));
-      return;
-    }
     setBusy(true);
     setError(undefined);
-    setBlockedSenderError(null);
     setSaved(false);
     try {
       await api("/settings", { method: "PATCH", body: JSON.stringify(settings) });
@@ -262,61 +225,6 @@ export function SettingsPage() {
         <section className="settings-section">
           <div className="section-heading">
             <div>
-              <h2>Blocked senders</h2>
-              <p>
-                Reject matching SMTP envelope or From addresses before forwarding. Domain rules
-                include subdomains.
-              </p>
-            </div>
-          </div>
-          <div className="form-grid">
-            <Field
-              label="Email addresses"
-              hint={`One complete email address per line. ${blockedSenderCount(settings.blockedSenderAddresses, normalizeBlockedSenderAddress)} / ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
-            >
-              <textarea
-                className={blockedSenderError === "address" ? "input-error" : undefined}
-                rows={6}
-                placeholder={"sender@example.com\nnewsletter@example.org"}
-                value={settings.blockedSenderAddresses.join("\n")}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    blockedSenderAddresses: event.target.value.split(/\r?\n/),
-                  })
-                }
-                onInput={() => {
-                  setBlockedSenderError(null);
-                  setError(undefined);
-                }}
-              />
-            </Field>
-            <Field
-              label="Domains"
-              hint={`One domain per line. Subdomains are also blocked. ${blockedSenderCount(settings.blockedSenderDomains, normalizeBlockedSenderDomain)} / ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
-            >
-              <textarea
-                className={blockedSenderError === "domain" ? "input-error" : undefined}
-                rows={6}
-                placeholder={"example.com\nmail.example.org"}
-                value={settings.blockedSenderDomains.join("\n")}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    blockedSenderDomains: event.target.value.split(/\r?\n/),
-                  })
-                }
-                onInput={() => {
-                  setBlockedSenderError(null);
-                  setError(undefined);
-                }}
-              />
-            </Field>
-          </div>
-        </section>
-        <section className="settings-section">
-          <div className="section-heading">
-            <div>
               <h2>Chrome extension</h2>
               <p>Use this endpoint with your Cloudflare Access service token.</p>
             </div>
@@ -338,8 +246,4 @@ export function SettingsPage() {
       </form>
     </section>
   );
-}
-
-function blockedSenderCount(values: string[], normalize: (value: string) => string): number {
-  return new Set(values.map(normalize).filter(Boolean)).size;
 }

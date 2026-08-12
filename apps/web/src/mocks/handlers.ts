@@ -9,6 +9,7 @@ import {
   normalizeBlockedSenderAddress,
   normalizeBlockedSenderDomain,
   normalizeLocalPart,
+  normalizeSubjectPattern,
   randomId,
   siteGenerationKey,
   siteKeyFromUrl,
@@ -16,6 +17,7 @@ import {
   validateBlockedSenderDomain,
   validateLocalPart,
   validateRandomLength,
+  validateSubjectPattern,
 } from "@maskly/shared";
 import { HttpResponse, http } from "msw";
 import { mockState } from "./state.js";
@@ -101,6 +103,18 @@ function blockedSenderArray(value: unknown, type: "address" | "domain"): string[
   if (
     normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE ||
     normalized.some((item) => validate(item))
+  ) {
+    return null;
+  }
+  return normalized.sort();
+}
+
+function subjectPatternArray(value: unknown): string[] | null {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
+  const normalized = [...new Set(value.map(normalizeSubjectPattern).filter(Boolean))];
+  if (
+    normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE ||
+    normalized.some((item) => validateSubjectPattern(item))
   ) {
     return null;
   }
@@ -221,6 +235,39 @@ export const handlers = [
       defaultIncrementalPrefix: incrementalPrefix,
       blockedSenderAddresses,
       blockedSenderDomains,
+    };
+    return ok({ updated: true });
+  }),
+
+  http.get(`${API}/blocking`, () => {
+    const { blockedSenderAddresses, blockedSenderDomains, blockedSubjectPatterns } =
+      mockState.settings;
+    return ok({ blockedSenderAddresses, blockedSenderDomains, blockedSubjectPatterns });
+  }),
+
+  http.patch(`${API}/blocking`, async ({ request }) => {
+    const body = await bodyOf(request);
+    if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
+    const blockedSenderAddresses =
+      body.blockedSenderAddresses === undefined
+        ? mockState.settings.blockedSenderAddresses
+        : blockedSenderArray(body.blockedSenderAddresses, "address");
+    const blockedSenderDomains =
+      body.blockedSenderDomains === undefined
+        ? mockState.settings.blockedSenderDomains
+        : blockedSenderArray(body.blockedSenderDomains, "domain");
+    const blockedSubjectPatterns =
+      body.blockedSubjectPatterns === undefined
+        ? mockState.settings.blockedSubjectPatterns
+        : subjectPatternArray(body.blockedSubjectPatterns);
+    if (!blockedSenderAddresses || !blockedSenderDomains || !blockedSubjectPatterns) {
+      return fail(400, "INVALID_BLOCKED_SENDER", "Invalid blocking list.");
+    }
+    mockState.settings = {
+      ...mockState.settings,
+      blockedSenderAddresses,
+      blockedSenderDomains,
+      blockedSubjectPatterns,
     };
     return ok({ updated: true });
   }),

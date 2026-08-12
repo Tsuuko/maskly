@@ -48,6 +48,22 @@ describe("Web API mocks", () => {
     expect(mockState.settings.defaultDestinationId).toBeNull();
   });
 
+  it("manages blocking lists via the dedicated endpoint", async () => {
+    const initial = await request("/api/blocking");
+    const data = (await initial.json()).data;
+    expect(data.blockedSubjectPatterns).toEqual(["newsletter", "unsubscribe"]);
+
+    const update = await request("/api/blocking", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        blockedSubjectPatterns: [" SPAM ", "Newsletter", "spam"],
+      }),
+    });
+    expect(update.ok).toBe(true);
+    expect(mockState.settings.blockedSubjectPatterns).toEqual(["newsletter", "spam"]);
+  });
+
   it("filters aliases and creates a manual alias", async () => {
     const filtered = await request("/api/aliases?status=active&q=github");
     const page = (await filtered.json()).data;
