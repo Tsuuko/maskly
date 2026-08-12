@@ -135,7 +135,7 @@ export async function saveSenderRejection(
   db: D1Database,
   route: RoutingDecision,
   message: MessageMetadata,
-  rejectReason: "SENDER_ADDRESS_BLOCKED" | "SENDER_DOMAIN_BLOCKED",
+  rejectReason: "SENDER_ADDRESS_BLOCKED" | "SENDER_DOMAIN_BLOCKED" | "SUBJECT_BLOCKED",
 ): Promise<void> {
   try {
     await db

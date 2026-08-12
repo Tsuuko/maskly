@@ -19,3 +19,10 @@ export function parseJsonArray(value: string | null | undefined): string[] {
     return [];
   }
 }
+
+export function normalizeSubjectPattern(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\u3000]+/g, " ");
+}

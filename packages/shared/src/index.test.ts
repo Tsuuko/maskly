@@ -5,10 +5,12 @@ import {
   normalizeBlockedSenderAddress,
   normalizeBlockedSenderDomain,
   normalizeLocalPart,
+  normalizeSubjectPattern,
   siteKeyFromUrl,
   validateBlockedSenderAddress,
   validateBlockedSenderDomain,
   validateLocalPart,
+  validateSubjectPattern,
 } from "./index.js";
 
 describe("shared alias rules", () => {
@@ -56,5 +58,13 @@ describe("shared alias rules", () => {
     expect(validateBlockedSenderAddress("store name@example.com")).toContain("whitespace");
     expect(validateBlockedSenderDomain("mail.example.com")).toBeNull();
     expect(validateBlockedSenderDomain("com")).toContain("registrable domain");
+  });
+
+  it("normalizes and validates subject patterns", () => {
+    expect(normalizeSubjectPattern("  Newsletter  ")).toBe("newsletter");
+    expect(normalizeSubjectPattern("IMPORTANT\u3000Notice\t!!")).toBe("important notice !!");
+    expect(validateSubjectPattern("newsletter")).toBeNull();
+    expect(validateSubjectPattern("\t\u3000 ")).toContain("required");
+    expect(validateSubjectPattern("a".repeat(257))).toContain("256 characters");
   });
 });

@@ -1,7 +1,7 @@
 import { getDomain } from "tldts";
-import { randomString } from "./runtime.js";
+import { normalizeSubjectPattern, randomString } from "./runtime.js";
 
-export { parseJsonArray, randomId, randomString } from "./runtime.js";
+export { normalizeSubjectPattern, parseJsonArray, randomId, randomString } from "./runtime.js";
 
 export const GENERATION_MODES = ["site_random", "random", "manual"] as const;
 export type GenerationMode = (typeof GENERATION_MODES)[number];
@@ -121,6 +121,7 @@ export type Settings = {
   defaultIncrementalPrefix: boolean;
   blockedSenderAddresses: string[];
   blockedSenderDomains: string[];
+  blockedSubjectPatterns: string[];
   lastDestinationSyncAt: string | null;
   destinations: Pick<Destination, "id" | "email" | "status">[];
 };
@@ -193,6 +194,13 @@ export function validateBlockedSenderDomain(value: string): string | null {
   if (/\s|@/.test(normalized) || !getDomain(normalized)) {
     return "Blocked sender domain must be a registrable domain or one of its subdomains.";
   }
+  return null;
+}
+
+export function validateSubjectPattern(value: string): string | null {
+  const normalized = normalizeSubjectPattern(value);
+  if (!normalized) return "Subject pattern is required.";
+  if (normalized.length > 256) return "Subject pattern must be 256 characters or fewer.";
   return null;
 }
 

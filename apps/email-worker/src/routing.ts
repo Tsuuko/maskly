@@ -1,4 +1,4 @@
-import { parseJsonArray } from "@maskly/shared/runtime";
+import { normalizeSubjectPattern, parseJsonArray } from "@maskly/shared/runtime";
 import type { AliasRow, DestinationRow, RoutingDecision } from "./types.js";
 
 export type SenderBlockSettings = {
@@ -13,6 +13,7 @@ type RoutingContextRow = {
   catch_all_destination_ids: string;
   blocked_sender_addresses: string;
   blocked_sender_domains: string;
+  blocked_subject_patterns: string;
 };
 
 export function parseRecipient(address: string): { localPart: string; domain: string } | null {
@@ -47,10 +48,11 @@ export async function decideRoute(
   db: D1Database,
   localPart: string,
   senders: Array<string | null | undefined> = [],
+  readSubject: () => string | null = () => null,
 ): Promise<RoutingDecision> {
   const context = await db
     .prepare(
-      `SELECT a.id, a.local_part, a.status, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE WHERE s.id = 1`,
+      `SELECT a.id, a.local_part, a.status, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains, s.blocked_subject_patterns FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE WHERE s.id = 1`,
     )
     .bind(localPart)
     .first<RoutingContextRow>();
@@ -86,7 +88,16 @@ export async function decideRoute(
       rejectReason: null,
     };
   }
+  if (subjectBlocked(readSubject(), parseJsonArray(context.blocked_subject_patterns))) {
+    return rejected(null, "unregistered", "SUBJECT_BLOCKED");
+  }
   return catchAllRoute(db, null, "unregistered", catchAllIds);
+}
+
+function subjectBlocked(subject: string | null, patterns: string[]): boolean {
+  if (!subject || !patterns.length) return false;
+  const normalizedSubject = normalizeSubjectPattern(subject);
+  return patterns.some((pattern) => normalizedSubject.includes(normalizeSubjectPattern(pattern)));
 }
 
 async function catchAllRoute(

@@ -4,11 +4,13 @@ import {
   MAX_BLOCKED_SENDERS_PER_TYPE,
   normalizeBlockedSenderAddress,
   normalizeBlockedSenderDomain,
+  normalizeSubjectPattern,
   parseJsonArray,
   randomId,
   validateBlockedSenderAddress,
   validateBlockedSenderDomain,
   validateRandomLength,
+  validateSubjectPattern,
 } from "@maskly/shared";
 import { Hono } from "hono";
 import { ApiError, asRecord, ok, optionalString, placeholders, stringArray } from "../http.js";
@@ -23,6 +25,7 @@ type SettingsRow = {
   default_incremental_prefix: number;
   blocked_sender_addresses: string;
   blocked_sender_domains: string;
+  blocked_subject_patterns: string;
   updated_at: string;
 };
 type DestinationRow = {
@@ -64,6 +67,7 @@ settingsRoutes.get("/settings", async (c) => {
     defaultIncrementalPrefix: settings.default_incremental_prefix === 1,
     blockedSenderAddresses: parseJsonArray(settings.blocked_sender_addresses),
     blockedSenderDomains: parseJsonArray(settings.blocked_sender_domains),
+    blockedSubjectPatterns: parseJsonArray(settings.blocked_subject_patterns),
     lastDestinationSyncAt: destinations.results[0]?.last_synced_at ?? null,
     destinations: destinations.results.map(({ id, email, status }) => ({ id, email, status })),
   });
@@ -126,6 +130,64 @@ settingsRoutes.patch("/settings", async (c) => {
       incrementalPrefix ? 1 : 0,
       JSON.stringify(blockedSenderAddresses),
       JSON.stringify(blockedSenderDomains),
+      new Date().toISOString(),
+    )
+    .run();
+  return ok(c, { updated: true });
+});
+
+settingsRoutes.get("/blocking", async (c) => {
+  const settings = await c.env.DB.prepare(
+    "SELECT blocked_sender_addresses, blocked_sender_domains, blocked_subject_patterns FROM settings WHERE id = 1",
+  ).first<{
+    blocked_sender_addresses: string;
+    blocked_sender_domains: string;
+    blocked_subject_patterns: string;
+  }>();
+  if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
+  return ok(c, {
+    blockedSenderAddresses: parseJsonArray(settings.blocked_sender_addresses),
+    blockedSenderDomains: parseJsonArray(settings.blocked_sender_domains),
+    blockedSubjectPatterns: parseJsonArray(settings.blocked_subject_patterns),
+  });
+});
+
+settingsRoutes.patch("/blocking", async (c) => {
+  const body = asRecord(await c.req.json<unknown>());
+  const current = await c.env.DB.prepare(
+    "SELECT blocked_sender_addresses, blocked_sender_domains, blocked_subject_patterns FROM settings WHERE id = 1",
+  ).first<{
+    blocked_sender_addresses: string;
+    blocked_sender_domains: string;
+    blocked_subject_patterns: string;
+  }>();
+  if (!current) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
+
+  const blockedSenderAddresses = blockedSenderList(
+    body.blockedSenderAddresses === undefined
+      ? parseJsonArray(current.blocked_sender_addresses)
+      : blockedSenderInput(body.blockedSenderAddresses, "address"),
+    "address",
+  );
+  const blockedSenderDomains = blockedSenderList(
+    body.blockedSenderDomains === undefined
+      ? parseJsonArray(current.blocked_sender_domains)
+      : blockedSenderInput(body.blockedSenderDomains, "domain"),
+    "domain",
+  );
+  const blockedSubjectPatterns = subjectPatternList(
+    body.blockedSubjectPatterns === undefined
+      ? parseJsonArray(current.blocked_subject_patterns)
+      : subjectPatternInput(body.blockedSubjectPatterns),
+  );
+
+  await c.env.DB.prepare(
+    `UPDATE settings SET blocked_sender_addresses = ?, blocked_sender_domains = ?, blocked_subject_patterns = ?, updated_at = ? WHERE id = 1`,
+  )
+    .bind(
+      JSON.stringify(blockedSenderAddresses),
+      JSON.stringify(blockedSenderDomains),
+      JSON.stringify(blockedSubjectPatterns),
       new Date().toISOString(),
     )
     .run();
@@ -256,6 +318,36 @@ function blockedSenderList(values: string[], type: "address" | "domain"): string
   for (const value of normalized) {
     const error = validate(value);
     if (error) throw new ApiError(400, "INVALID_BLOCKED_SENDER", `${value}: ${error}`);
+  }
+  return normalized.sort();
+}
+
+function subjectPatternInput(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
+    throw new ApiError(400, "INVALID_INPUT", "blockedSubjectPatterns must be an array of strings.");
+  }
+  if (value.length > MAX_BLOCKED_SENDERS_PER_TYPE) {
+    throw new ApiError(
+      400,
+      "TOO_MANY_BLOCKED_SENDERS",
+      `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} subject patterns are allowed.`,
+    );
+  }
+  return [...new Set(value)];
+}
+
+function subjectPatternList(values: string[]): string[] {
+  const normalized = [...new Set(values.map(normalizeSubjectPattern).filter(Boolean))];
+  if (normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE) {
+    throw new ApiError(
+      400,
+      "TOO_MANY_BLOCKED_SENDERS",
+      `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} subject patterns are allowed.`,
+    );
+  }
+  for (const value of normalized) {
+    const error = validateSubjectPattern(value);
+    if (error) throw new ApiError(400, "INVALID_BLOCKED_SUBJECT", `${value}: ${error}`);
   }
   return normalized.sort();
 }

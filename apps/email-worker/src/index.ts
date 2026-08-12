@@ -1,5 +1,5 @@
 import { deliver } from "./delivery.js";
-import { senderFromHeader } from "./headers.js";
+import { decodedHeader, senderFromHeader } from "./headers.js";
 import { logError } from "./log.js";
 import {
   metadata,
@@ -24,25 +24,24 @@ export default {
     }
 
     // Only the sender address is needed to route; defer the heavier header
-    // decoding (subject, message-id) until a path that actually logs it.
+    // decoding (subject, message-id) until a path that actually needs it.
     const headerFrom = senderFromHeader(message.headers.get("from"));
     let route: RoutingDecision;
     try {
-      route = await decideRoute(env.DB, recipient.localPart, [message.from, headerFrom]);
+      route = await decideRoute(env.DB, recipient.localPart, [message.from, headerFrom], () =>
+        decodedHeader(message.headers.get("subject")),
+      );
     } catch (error) {
       logError("D1_LOOKUP_FAILED", error);
       throw error;
     }
     if (route.routeType === "reject") {
-      const senderRejectReason =
-        route.rejectReason === "SENDER_ADDRESS_BLOCKED"
-          ? "SENDER_ADDRESS_BLOCKED"
-          : route.rejectReason === "SENDER_DOMAIN_BLOCKED"
-            ? "SENDER_DOMAIN_BLOCKED"
-            : null;
-      message.setReject(senderRejectReason ? "Sender not allowed" : "Address not available");
-      if (senderRejectReason) {
-        await saveSenderRejection(env.DB, route, metadata(message, headerFrom), senderRejectReason);
+      const rejectReason = route.rejectReason;
+      const senderBlocked =
+        rejectReason === "SENDER_ADDRESS_BLOCKED" || rejectReason === "SENDER_DOMAIN_BLOCKED";
+      message.setReject(senderBlocked ? "Sender not allowed" : "Address not available");
+      if (rejectReason && (senderBlocked || rejectReason === "SUBJECT_BLOCKED")) {
+        await saveSenderRejection(env.DB, route, metadata(message, headerFrom), rejectReason);
       } else {
         await saveRejection(env.DB, route, {
           rcptTo: message.to.toLowerCase(),

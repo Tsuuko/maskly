@@ -72,6 +72,54 @@ describe("email routing", () => {
       rejectReason: "SENDER_ADDRESS_BLOCKED",
     });
   });
+  it("blocks catch-all mail by subject patterns without decoding for aliases", async () => {
+    let decoded = 0;
+    const readSubject = () => {
+      decoded++;
+      return "IMPORTANT\u3000Notice";
+    };
+    const withAlias = mockRoutingDb({
+      alias: { id: "als_active", local_part: "orders", status: "active" },
+      catchAllIds: ["dst_main"],
+      blockedSubjects: ["important notice"],
+    });
+    const catchAllOnly = mockRoutingDb({
+      alias: { id: null, local_part: null, status: null },
+      catchAllIds: ["dst_main"],
+      blockedSubjects: ["important notice"],
+    });
+
+    await expect(decideRoute(withAlias, "orders", [], readSubject)).resolves.toMatchObject({
+      aliasId: "als_active",
+      aliasStatus: "registered",
+      routeType: "alias",
+    });
+    expect(decoded).toBe(0);
+
+    await expect(decideRoute(catchAllOnly, "unknown", [], readSubject)).resolves.toMatchObject({
+      aliasId: null,
+      aliasStatus: "unregistered",
+      routeType: "reject",
+      rejectReason: "SUBJECT_BLOCKED",
+    });
+    expect(decoded).toBe(1);
+  });
+  it("passes through catch-all mail whose subject matches no pattern", async () => {
+    const db = mockRoutingDb({
+      alias: { id: null, local_part: null, status: null },
+      catchAllIds: ["dst_main"],
+      blockedSubjects: ["newsletter"],
+    });
+
+    await expect(decideRoute(db, "unknown", [], () => "Order Confirmation")).resolves.toMatchObject(
+      {
+        aliasId: null,
+        aliasStatus: "unregistered",
+        routeType: "catch_all",
+        destinations,
+      },
+    );
+  });
   it("continues forwarding after one destination fails", async () => {
     const forward = vi.fn(async (email: string) => {
       if (email.startsWith("sub")) throw new Error("mailbox unavailable");
@@ -214,10 +262,15 @@ describe("email routing", () => {
 });
 
 function mockRoutingDb(options: {
-  alias: { id: string; local_part: string; status: "active" | "disabled" | "deleted" };
+  alias: {
+    id: string | null;
+    local_part: string | null;
+    status: "active" | "disabled" | "deleted" | null;
+  };
   catchAllIds: string[];
   blockedAddresses?: string[];
   blockedDomains?: string[];
+  blockedSubjects?: string[];
 }) {
   return {
     prepare(query: string) {
@@ -230,6 +283,7 @@ function mockRoutingDb(options: {
               catch_all_destination_ids: JSON.stringify(options.catchAllIds),
               blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
               blocked_sender_domains: JSON.stringify(options.blockedDomains ?? []),
+              blocked_subject_patterns: JSON.stringify(options.blockedSubjects ?? []),
             };
           }
           return options.alias;
