@@ -295,7 +295,6 @@ export function AliasesPage() {
               </tbody>
             </table>
           </div>
-          <Pagination page={data.page} totalPages={data.totalPages} onPage={setPage} />
           <Pagination
             page={data.page}
             totalPages={data.totalPages}
