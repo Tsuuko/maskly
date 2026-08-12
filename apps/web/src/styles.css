@@ -35,6 +35,46 @@ a {
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr);
 }
+.mobile-topbar {
+  display: none;
+}
+.mobile-menu-button {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.sidebar-close {
+  display: none;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #aeb9b4;
+  cursor: pointer;
+}
+.sidebar-close:hover {
+  color: white;
+  background: #222a27;
+}
+.sidebar-scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  border: 0;
+  background: #10151366;
+}
 aside {
   position: sticky;
   top: 0;
@@ -1028,42 +1068,58 @@ summary {
 @media (max-width: 900px) {
   .app-shell {
     grid-template-columns: 1fr;
-    padding-bottom: 64px;
+  }
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    padding: 10px 14px 0;
+  }
+  .sidebar-scrim {
+    display: block;
+  }
+  .sidebar-close {
+    display: grid;
   }
   aside {
     position: fixed;
-    top: auto;
+    top: 0;
     bottom: 0;
-    z-index: 40;
-    width: 100%;
-    height: 64px;
-    padding: 7px;
-    display: block;
+    left: 0;
+    z-index: 50;
+    width: 264px;
+    height: 100%;
+    padding: 24px 14px 18px;
+    transform: translateX(-100%);
+    transition: transform 0.18s ease;
+    display: flex;
+    flex-direction: column;
+  }
+  aside.open {
+    transform: translateX(0);
   }
   .brand,
   .sidebar-foot {
-    display: none;
+    display: flex;
   }
   .toast {
     right: 18px;
-    bottom: 78px;
+    bottom: 18px;
   }
   nav {
-    height: 100%;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: 1fr;
   }
   nav a {
-    flex-direction: column;
-    justify-content: center;
-    gap: 3px;
-    padding: 3px;
-    font-size: 10px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 11px;
+    padding: 10px 12px;
+    font-size: 14px;
   }
   .nav-external-icon {
-    margin-left: 0;
+    margin-left: auto;
   }
   nav a.active {
-    box-shadow: inset 0 3px #32b88a;
+    box-shadow: inset 3px 0 #32b88a;
   }
   .page {
     padding: 24px 18px 40px;

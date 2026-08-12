@@ -5,8 +5,10 @@ import {
   ExternalLink,
   Inbox,
   ListChecks,
+  Menu,
   Settings as SettingsIcon,
   Shield,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, Route, Routes } from "react-router-dom";
@@ -28,6 +30,7 @@ const nav = [
 
 function Layout() {
   const [metricsUrl, setMetricsUrl] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   useEffect(() => {
     let cancelled = false;
     void api<Settings>("/settings")
@@ -42,20 +45,41 @@ function Layout() {
 
   return (
     <div className="app-shell">
-      <aside>
+      {sidebarOpen ? (
+        <button
+          type="button"
+          className="sidebar-scrim"
+          aria-label="Close navigation"
+          onClick={() => setSidebarOpen(false)}
+        />
+      ) : null}
+      <aside className={sidebarOpen ? "open" : ""}>
         <div className="brand">
           <span>m</span>
           <strong>maskly</strong>
+          <button
+            type="button"
+            className="sidebar-close"
+            aria-label="Close navigation"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <X size={18} />
+          </button>
         </div>
         <nav>
           {nav.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to}>
+            <NavLink key={to} to={to} onClick={() => setSidebarOpen(false)}>
               <Icon size={18} />
               <span>{label}</span>
             </NavLink>
           ))}
           {metricsUrl ? (
-            <a href={metricsUrl} target="_blank" rel="noreferrer">
+            <a
+              href={metricsUrl}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setSidebarOpen(false)}
+            >
               <Activity size={18} />
               <span>Email Metrics</span>
               <ExternalLink className="nav-external-icon" size={13} />
@@ -65,6 +89,16 @@ function Layout() {
         <div className="sidebar-foot">Private email routing</div>
       </aside>
       <main>
+        <div className="mobile-topbar">
+          <button
+            type="button"
+            className="mobile-menu-button"
+            aria-label="Open navigation"
+            onClick={() => setSidebarOpen(true)}
+          >
+            <Menu size={20} />
+          </button>
+        </div>
         <Outlet />
       </main>
     </div>
