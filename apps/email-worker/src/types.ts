@@ -1,6 +1,6 @@
 import type { AliasLogStatus, DeliveryResult, RouteType } from "@maskly/shared";
 
-export type Env = { DB: D1Database; FAILED_MAILS: R2Bucket; MASKLY_EMAIL_DOMAIN: string };
+export type Env = { DB: D1Database; FAILED_MAILS: R2Bucket };
 export type AliasRow = {
   id: string;
   local_part: string;
