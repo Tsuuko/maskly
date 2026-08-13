@@ -27,7 +27,7 @@ import {
 } from "../http.js";
 import { type AliasRow, mapAlias } from "../mappers.js";
 import type { AppBindings } from "../types.js";
-import { requireVerified } from "./settings.js";
+import { requireVerified, subjectPatternInput, subjectPatternList } from "./settings.js";
 
 const ALIAS_SELECT = `SELECT a.*, COALESCE((SELECT json_group_array(json_object('id', d.id, 'email', d.email, 'status', d.status)) FROM alias_destinations ad JOIN destinations d ON d.id = ad.destination_id WHERE ad.alias_id = a.id), '[]') AS destinations_json FROM aliases a`;
 export const aliasRoutes = new Hono<AppBindings>();
@@ -142,6 +142,11 @@ aliasRoutes.post("/aliases", async (c) => {
   const siteUrl = optionalString(body.siteUrl, "siteUrl");
   const siteKey =
     optionalString(body.siteKey, "siteKey") ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null);
+  const blockedSubjectPatterns = subjectPatternList(
+    body.blockedSubjectPatterns === undefined
+      ? []
+      : subjectPatternInput(body.blockedSubjectPatterns),
+  );
   const siteName = typeof body.siteName === "string" ? body.siteName : undefined;
   if (mode === "site_random" && !siteName?.trim()) {
     throw new ApiError(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
@@ -189,7 +194,7 @@ aliasRoutes.post("/aliases", async (c) => {
       const now = new Date().toISOString();
       await c.env.DB.batch([
         c.env.DB.prepare(
-          `INSERT INTO aliases (id, local_part, domain, label, site_url, site_key, note, generation_mode, random_length, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO aliases (id, local_part, domain, label, site_url, site_key, note, generation_mode, random_length, blocked_subject_patterns, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           id,
           localPart,
@@ -200,6 +205,7 @@ aliasRoutes.post("/aliases", async (c) => {
           optionalString(body.note, "note") ?? null,
           mode,
           randomLength,
+          JSON.stringify(blockedSubjectPatterns),
           now,
           now,
         ),
@@ -305,6 +311,12 @@ aliasRoutes.patch("/aliases/:id", async (c) => {
       sets.push(`${column} = ?`);
       values.push(optionalString(body[field], field) ?? null);
     }
+  }
+  if (body.blockedSubjectPatterns !== undefined) {
+    sets.push("blocked_subject_patterns = ?");
+    values.push(
+      JSON.stringify(subjectPatternList(subjectPatternInput(body.blockedSubjectPatterns))),
+    );
   }
   if (body.status !== undefined) {
     if (typeof body.status !== "string" || !ALIAS_STATUSES.includes(body.status as AliasStatus))

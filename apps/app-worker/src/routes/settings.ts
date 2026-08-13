@@ -514,7 +514,7 @@ function blockedSenderList(values: string[], type: "address" | "domain"): string
   return normalized.sort();
 }
 
-function subjectPatternInput(value: unknown): string[] {
+export function subjectPatternInput(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
     throw new ApiError(400, "INVALID_INPUT", "blockedSubjectPatterns must be an array of strings.");
   }
@@ -528,7 +528,7 @@ function subjectPatternInput(value: unknown): string[] {
   return [...new Set(value)];
 }
 
-function subjectPatternList(values: string[]): string[] {
+export function subjectPatternList(values: string[]): string[] {
   const normalized = [...new Set(values.map(normalizeSubjectPattern).filter(Boolean))];
   if (normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE) {
     throw new ApiError(

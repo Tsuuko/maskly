@@ -16,6 +16,7 @@ export type AliasRow = {
   deleted_at: string | null;
   last_received_at: string | null;
   receive_count: number;
+  blocked_subject_patterns: string;
   destinations_json?: string;
 };
 
@@ -32,6 +33,7 @@ export function mapAlias(row: AliasRow): Alias {
     siteUrl: row.site_url,
     siteKey: row.site_key,
     note: row.note,
+    blockedSubjectPatterns: parseJson<string[]>(row.blocked_subject_patterns, []),
     status: row.status,
     generationMode: row.generation_mode,
     randomLength: row.random_length,

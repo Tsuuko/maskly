@@ -58,6 +58,7 @@ describe("email routing", () => {
                         blocked_sender_addresses: "[]",
                         blocked_sender_domains: "[]",
                         blocked_subject_patterns: "[]",
+                        alias_blocked_subject_patterns: "[]",
                       }
                     : {
                         id: null,
@@ -67,6 +68,7 @@ describe("email routing", () => {
                         blocked_sender_addresses: "[]",
                         blocked_sender_domains: "[]",
                         blocked_subject_patterns: "[]",
+                        alias_blocked_subject_patterns: "[]",
                       };
                 }
                 return null;
@@ -183,6 +185,43 @@ describe("email routing", () => {
       rejectReason: "SUBJECT_BLOCKED",
     });
     expect(decoded).toBe(1);
+  });
+  it("blocks a registered alias by its own subject patterns", async () => {
+    let decoded = 0;
+    const readSubject = () => {
+      decoded++;
+      return "Weekly Newsletter";
+    };
+    const db = mockRoutingDb({
+      alias: { id: "als_active", local_part: "orders", status: "active" },
+      catchAllIds: ["dst_main"],
+      aliasSubjects: ["newsletter"],
+    });
+
+    await expect(decideRoute(db, "orders", "example.com", [], readSubject)).resolves.toMatchObject({
+      aliasId: "als_active",
+      aliasStatus: "registered",
+      routeType: "reject",
+      rejectReason: "SUBJECT_BLOCKED",
+    });
+    expect(decoded).toBe(1);
+  });
+  it("does not decode the subject for a registered alias without patterns", async () => {
+    let decoded = 0;
+    const readSubject = () => {
+      decoded++;
+      return null;
+    };
+    const db = mockRoutingDb({
+      alias: { id: "als_active", local_part: "orders", status: "active" },
+      catchAllIds: ["dst_main"],
+      blockedSubjects: ["newsletter"],
+    });
+
+    await expect(decideRoute(db, "orders", "example.com", [], readSubject)).resolves.toMatchObject({
+      routeType: "alias",
+    });
+    expect(decoded).toBe(0);
   });
   it("passes through catch-all mail whose subject matches no pattern", async () => {
     const db = mockRoutingDb({
@@ -351,6 +390,7 @@ function mockRoutingDb(options: {
   blockedAddresses?: string[];
   blockedDomains?: string[];
   blockedSubjects?: string[];
+  aliasSubjects?: string[];
 }) {
   return {
     prepare(query: string) {
@@ -364,6 +404,7 @@ function mockRoutingDb(options: {
               blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
               blocked_sender_domains: JSON.stringify(options.blockedDomains ?? []),
               blocked_subject_patterns: JSON.stringify(options.blockedSubjects ?? []),
+              alias_blocked_subject_patterns: JSON.stringify(options.aliasSubjects ?? []),
             };
           }
           return options.alias;

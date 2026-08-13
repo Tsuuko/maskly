@@ -1,6 +1,6 @@
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
 import { siteKeyFromUrl, siteLabelFromKey } from "@maskly/shared";
-import { ArchiveRestore, Download, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { ArchiveRestore, Download, Filter, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, download, query } from "../api.js";
@@ -242,6 +242,11 @@ export function AliasesPage() {
                     <td>
                       <strong>{alias.label ?? "—"}</strong>
                       <small>{alias.siteKey ?? alias.siteUrl ?? "No site"}</small>
+                      {alias.blockedSubjectPatterns?.length ? (
+                        <Badge tone="neutral">
+                          <Filter size={12} /> Subject filter
+                        </Badge>
+                      ) : null}
                     </td>
                     <td>
                       <div className="badge-stack">
@@ -340,6 +345,9 @@ function AliasDialog({
   const [siteUrl, setSiteUrl] = useState(alias?.siteUrl ?? "");
   const [note, setNote] = useState(alias?.note ?? "");
   const [destinationIds, setDestinationIds] = useState<string[]>(alias?.destinationIds ?? []);
+  const [blockedSubjectPatterns, setBlockedSubjectPatterns] = useState<string[]>(
+    alias?.blockedSubjectPatterns ?? [],
+  );
   const [domain, setDomain] = useState(alias?.domain ?? "");
   const [siteNameTouched, setSiteNameTouched] = useState(false);
   const [labelTouched, setLabelTouched] = useState(!!alias?.label);
@@ -377,7 +385,7 @@ function AliasDialog({
     setError(undefined);
     try {
       const body = alias
-        ? { label, siteUrl, note, destinationIds }
+        ? { label, siteUrl, note, destinationIds, blockedSubjectPatterns }
         : {
             generationMode: mode,
             siteName,
@@ -388,6 +396,7 @@ function AliasDialog({
             label,
             siteUrl,
             note,
+            blockedSubjectPatterns,
           };
       await api(alias ? `/aliases/${alias.id}` : "/aliases", {
         method: alias ? "PATCH" : "POST",
@@ -514,6 +523,17 @@ function AliasDialog({
         </Field>
         <Field label="Note">
           <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <Field
+          label="Blocked subjects"
+          hint="Reject this alias when the decoded subject contains any pattern. One per line, case-insensitive partial match."
+        >
+          <textarea
+            rows={3}
+            placeholder={"newsletter\nunsubscribe"}
+            value={blockedSubjectPatterns.join("\n")}
+            onChange={(event) => setBlockedSubjectPatterns(event.target.value.split(/\r?\n/))}
+          />
         </Field>
         <footer className="dialog-actions">
           <button type="button" className="button secondary" onClick={onClose}>
