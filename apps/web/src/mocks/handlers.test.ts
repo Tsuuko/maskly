@@ -134,6 +134,23 @@ describe("Web API mocks", () => {
     );
   });
 
+  it("syncs domains from Cloudflare additively", async () => {
+    expect((await (await request("/api/settings")).json()).data.domains).toHaveLength(1);
+
+    const synced = (await (await request("/api/domains/sync", { method: "POST" })).json()).data;
+    expect(synced.added).toBe(1);
+
+    const domains = (await (await request("/api/settings")).json()).data.domains.map(
+      (d: { domain: string }) => d.domain,
+    );
+    expect(domains).toContain("synced.example.com");
+
+    // re-sync does not duplicate
+    expect((await (await request("/api/domains/sync", { method: "POST" })).json()).data.added).toBe(
+      0,
+    );
+  });
+
   it("filters aliases and creates a manual alias", async () => {
     const filtered = await request("/api/aliases?status=active&q=github");
     const page = (await filtered.json()).data;

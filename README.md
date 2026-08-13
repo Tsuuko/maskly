@@ -48,11 +48,13 @@ GitHub Actions and other non-interactive deployment environments cannot use `wra
 
 Set this token as `CLOUDFLARE_API_TOKEN` in the non-interactive deployment environment. It is used only while deploying and is not stored in either Worker. The deployment scripts do not create Email Routing rules or the App Worker custom domain, so the token does not need Email Routing rule or zone permissions for the documented setup.
 
-The App Worker still needs a separate runtime token to synchronize destination addresses. From the same API Tokens page, create another custom token, restrict it to the maskly account, and give it exactly this account permission:
+The App Worker still needs a separate runtime token to synchronize destination addresses and discover accepted domains. From the same API Tokens page, create another custom token, restrict it to the maskly account, and give it exactly these account permissions:
 
 | Permission | Access | Purpose |
 | --- | --- | --- |
 | Email Routing Addresses | Read | List destination addresses when **Sync from Cloudflare** is clicked |
+| Zone | Read | List account zones for domain sync |
+| Email Routing Rules | Read | Read each zone's catch-all rule for domain sync |
 
 Set the runtime token as `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` when running `pnpm deploy:secret`. The command stores it in `maskly-app` under the Worker secret name `EMAIL_ROUTING_API_TOKEN`. It also removes the old `CLOUDFLARE_API_TOKEN` Worker secret if one exists. Do not manually add either deployment environment variable as a Worker binding.
 
@@ -101,7 +103,7 @@ Fill the resource values and runtime token. Leave `CLOUDFLARE_API_TOKEN` empty o
 ```dotenv
 # Optional locally after wrangler login; required for GitHub Actions
 CLOUDFLARE_API_TOKEN=
-# Required when running pnpm deploy:secret: Email Routing Addresses Read only
+# Required when running pnpm deploy:secret: Email Routing Addresses, Zone, and Email Routing Rules (Read)
 CLOUDFLARE_EMAIL_ROUTING_API_TOKEN=...
 CLOUDFLARE_ACCOUNT_ID=...
 CLOUDFLARE_D1_DATABASE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx

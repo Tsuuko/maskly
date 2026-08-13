@@ -338,6 +338,25 @@ export const handlers = [
     return ok({ updated: true });
   }),
 
+  http.post(`${API}/domains/sync`, () => {
+    // Simulate Cloudflare reporting one extra domain whose catch-all points here.
+    const found = "synced.example.com";
+    const existed = mockState.settings.domains.some((entry) => entry.domain === found);
+    const added = [];
+    if (!existed) {
+      const now = new Date().toISOString();
+      mockState.settings.domains.push({
+        id: `dom_${Math.random().toString(36).slice(2, 10)}`,
+        domain: found,
+        isDefault: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      added.push(found);
+    }
+    return ok({ syncedAt: new Date().toISOString(), count: 1, added: added.length });
+  }),
+
   http.get(`${API}/aliases/export`, ({ request }) => {
     const url = new URL(request.url);
     const statuses = (url.searchParams.get("status") ?? "active,disabled,deleted")

@@ -56,9 +56,9 @@ type DestinationRow = {
   last_synced_at: string;
 };
 type CloudflareAddress = { id: string; email: string; verified?: string | null; created?: string };
-type CloudflareResponse = {
+type CloudflareResponse<T = CloudflareAddress[]> = {
   success: boolean;
-  result?: CloudflareAddress[];
+  result?: T;
   result_info?: { total_pages?: number };
   errors?: Array<{ message?: string }>;
 };
@@ -294,6 +294,30 @@ settingsRoutes.patch("/domains/:id", async (c) => {
   return ok(c, { updated: true });
 });
 
+settingsRoutes.post("/domains/sync", async (c) => {
+  const domains = await fetchRoutingDomains(
+    c.env.CLOUDFLARE_ACCOUNT_ID,
+    c.env.EMAIL_WORKER_NAME,
+    c.env.EMAIL_ROUTING_API_TOKEN,
+  );
+  const existing = await c.env.DB.prepare("SELECT domain FROM domains").all<{ domain: string }>();
+  const existingSet = new Set(existing.results.map((row) => row.domain.toLowerCase()));
+  const toAdd = domains.filter((domain) => !existingSet.has(domain));
+  const syncedAt = new Date().toISOString();
+  // Additive only: sync never removes a domain or changes the default, so a
+  // disabled catch-all or manual removal never orphans existing aliases.
+  if (toAdd.length) {
+    await c.env.DB.batch(
+      toAdd.map((domain) =>
+        c.env.DB.prepare(
+          "INSERT INTO domains (id, domain, is_default, created_at, updated_at) VALUES (?, ?, 0, ?, ?)",
+        ).bind(randomId("dom"), domain, syncedAt, syncedAt),
+      ),
+    );
+  }
+  return ok(c, { syncedAt, count: domains.length, added: toAdd.length });
+});
+
 export async function fetchCloudflareAddresses(
   accountId: string,
   apiToken: string,
@@ -327,6 +351,57 @@ export async function fetchCloudflareAddresses(
     page++;
   }
   return [...addresses.values()];
+}
+
+type CloudflareZone = { id: string; name: string };
+type CatchAllRule = { enabled?: boolean; actions?: Array<{ type: string; value?: string[] }> };
+
+// Domains whose enabled catch-all rule forwards to this worker, discovered by
+// listing the account's zones and inspecting each catch-all action.
+export async function fetchRoutingDomains(
+  accountId: string,
+  workerName: string,
+  apiToken: string,
+  fetcher: FetchFunction = fetch,
+): Promise<string[]> {
+  const zones: CloudflareZone[] = [];
+  let page = 1;
+  for (;;) {
+    const url = new URL("https://api.cloudflare.com/client/v4/zones");
+    url.searchParams.set("account.id", accountId);
+    url.searchParams.set("page", String(page));
+    url.searchParams.set("per_page", "50");
+    const response = await fetcher(url, { headers: { Authorization: `Bearer ${apiToken}` } });
+    const payload = await response.json<CloudflareResponse<CloudflareZone[]>>();
+    if (!response.ok || !payload.success || !payload.result) {
+      throw new ApiError(
+        500,
+        "DOMAIN_SYNC_FAILED",
+        payload.errors?.[0]?.message ?? "Cloudflare zone lookup failed.",
+      );
+    }
+    zones.push(...payload.result);
+    const totalPages = payload.result_info?.total_pages;
+    if (totalPages === undefined || totalPages <= page) break;
+    page++;
+  }
+
+  const domains: string[] = [];
+  for (const zone of zones) {
+    const url = `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zone.id)}/email/routing/rules/catch_all`;
+    const response = await fetcher(url, { headers: { Authorization: `Bearer ${apiToken}` } });
+    if (!response.ok) continue; // email routing not configured for this zone
+    const payload = await response.json<CloudflareResponse<CatchAllRule>>();
+    if (!payload.success || !payload.result) continue;
+    const rule = payload.result;
+    if (
+      rule.enabled &&
+      rule.actions?.some((action) => action.type === "worker" && action.value?.includes(workerName))
+    ) {
+      domains.push(zone.name.toLowerCase());
+    }
+  }
+  return domains;
 }
 
 export function destinationSyncQueries(

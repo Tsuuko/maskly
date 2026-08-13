@@ -8,6 +8,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "CLOUDFLARE_ACCOUNT_ID": "replace-with-account-id",
+    "EMAIL_WORKER_NAME": "maskly-email",
     "CHROME_EXTENSION_ORIGIN": "chrome-extension://replace-with-extension-id"
   },
   "d1_databases": [

@@ -58,6 +58,12 @@ export function SettingsPage() {
       await load();
     });
   }
+  function syncDomains() {
+    void withBusy(async () => {
+      await api("/domains/sync", { method: "POST" });
+      await load();
+    });
+  }
   function save(event: React.FormEvent) {
     event.preventDefault();
     if (!settings) return;
@@ -92,6 +98,15 @@ export function SettingsPage() {
                 worker.
               </p>
             </div>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={syncDomains}
+            >
+              <RefreshCw className={busy ? "spin" : ""} size={17} />
+              Sync from Cloudflare
+            </button>
           </div>
           <div className="destination-list">
             {settings.domains.map((domain) => (

@@ -47,11 +47,13 @@ GitHub Actionsなどの非対話デプロイ環境では`wrangler login`を使�
 
 このトークンを非対話デプロイ環境の`CLOUDFLARE_API_TOKEN`に設定します。トークンはデプロイ時にだけ使用され、どちらのWorkerにも保存されません。デプロイスクリプトはEmail RoutingルールやApp Workerのカスタムドメインを作成しないため、この手順ではEmail Routingルールやゾーンに関する権限は不要です。
 
-App Workerが転送先アドレスを同期するには、これとは別に実行時トークンが必要です。同じAPI Tokens画面からもう1つカスタムトークンを作成し、masklyのアカウントに限定して、次のアカウント権限だけを設定してください。
+App Workerが転送先アドレスを同期し、かつ受け入れドメインを検出するには、これとは別に実行時トークンが必要です。同じAPI Tokens画面からもう1つカスタムトークンを作成し、masklyのアカウントに限定して、次のアカウント権限だけを設定してください。
 
 | Permission | Access | 用途 |
 | --- | --- | --- |
 | Email Routing Addresses | Read | **Sync from Cloudflare**実行時の転送先アドレス一覧取得 |
+| Zone | Read | ドメイン同期時のアカウント内ゾーン一覧取得 |
+| Email Routing Rules | Read | ドメイン同期時の各ゾーンのcatch-allルール読み取り |
 
 `pnpm deploy:secret`を実行するときに、実行時トークンを`CLOUDFLARE_EMAIL_ROUTING_API_TOKEN`として設定します。このコマンドは、トークンを`maskly-app`にWorker secret `EMAIL_ROUTING_API_TOKEN`として保存します。古い`CLOUDFLARE_API_TOKEN`のWorker secretが存在する場合は削除されます。どちらのデプロイ環境変数も手動でWorkerのバインディングに追加しないでください。
 
@@ -100,7 +102,7 @@ Copy-Item .env.example .env
 ```dotenv
 # wrangler login済みのローカル環境では任意。GitHub Actionsでは必須
 CLOUDFLARE_API_TOKEN=
-# pnpm deploy:secret実行時に必須: Email Routing Addresses Readのみ
+# pnpm deploy:secret実行時に必須: Email Routing Addresses / Zone / Email Routing Rules の Read
 CLOUDFLARE_EMAIL_ROUTING_API_TOKEN=...
 CLOUDFLARE_ACCOUNT_ID=...
 CLOUDFLARE_D1_DATABASE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx

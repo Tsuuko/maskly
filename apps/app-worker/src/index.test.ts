@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { paged, pageParams } from "./http.js";
 import { mergeNumberingSites, resolveAliasDomain } from "./routes/aliases.js";
 import { sanitizeEmailHtml } from "./routes/failed-inbox.js";
-import { destinationSyncQueries, fetchCloudflareAddresses } from "./routes/settings.js";
+import {
+  destinationSyncQueries,
+  fetchCloudflareAddresses,
+  fetchRoutingDomains,
+} from "./routes/settings.js";
 
 describe("API paging", () => {
   it("clamps invalid values to defaults", () => {
@@ -158,6 +162,61 @@ describe("destination sync", () => {
 
     expect(queries).toHaveLength(14);
     expect(Math.max(...queries.map((query) => query.values.length))).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("domain sync", () => {
+  it("keeps only zones whose enabled catch-all forwards to this worker", async () => {
+    const calls: string[] = [];
+    const fetcher = async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("/zones?")) {
+        return Response.json({
+          success: true,
+          result: [
+            { id: "zone_match", name: "Match.Example" },
+            { id: "zone_forward", name: "forward.example" },
+            { id: "zone_disabled", name: "disabled.example" },
+          ],
+          result_info: { total_pages: 1 },
+        });
+      }
+      if (url.endsWith("/zones/zone_match/email/routing/rules/catch_all")) {
+        return Response.json({
+          success: true,
+          result: { enabled: true, actions: [{ type: "worker", value: ["maskly-email"] }] },
+        });
+      }
+      if (url.endsWith("/zones/zone_forward/email/routing/rules/catch_all")) {
+        return Response.json({
+          success: true,
+          result: { enabled: true, actions: [{ type: "forward" }] },
+        });
+      }
+      // disabled zone: catch-all present but not enabled
+      return Response.json({
+        success: true,
+        result: { enabled: false, actions: [{ type: "worker", value: ["maskly-email"] }] },
+      });
+    };
+
+    const domains = await fetchRoutingDomains(
+      "account-id",
+      "maskly-email",
+      "runtime-token",
+      fetcher,
+    );
+    expect(domains).toEqual(["match.example"]);
+    expect(calls.filter((url) => url.includes("/rules/catch_all"))).toHaveLength(3);
+  });
+
+  it("fails when the Cloudflare zone lookup errors", async () => {
+    const fetcher = async () =>
+      Response.json({ success: false, errors: [{ message: "no access" }] }, { status: 403 });
+    await expect(
+      fetchRoutingDomains("account-id", "maskly-email", "runtime-token", fetcher),
+    ).rejects.toMatchObject({ code: "DOMAIN_SYNC_FAILED" });
   });
 });
 
