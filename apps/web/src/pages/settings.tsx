@@ -113,8 +113,6 @@ export function SettingsPage() {
               <div key={domain.id}>
                 <span>
                   <strong>{domain.domain}</strong>
-                </span>
-                <span>
                   {!domain.verified ? (
                     <span
                       className="domain-warning"
@@ -125,6 +123,8 @@ export function SettingsPage() {
                       <AlertTriangle size={15} />
                     </span>
                   ) : null}
+                </span>
+                <span>
                   {domain.isDefault ? (
                     <Badge tone="success">default</Badge>
                   ) : (
