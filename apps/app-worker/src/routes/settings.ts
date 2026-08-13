@@ -263,13 +263,18 @@ settingsRoutes.delete("/domains/:id", async (c) => {
     .bind(id)
     .first<{ id: string; is_default: number }>();
   if (!row) throw new ApiError(404, "DOMAIN_NOT_FOUND", "Domain not found.");
+  const total = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM domains").first<{
+    count: number;
+  }>();
+  if ((total?.count ?? 0) <= 1)
+    throw new ApiError(400, "LAST_DOMAIN", "At least one domain must remain.");
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM domains WHERE id = ?").bind(id),
     // Promote another domain to default so alias creation always has one.
     ...(row.is_default === 1
       ? [
           c.env.DB.prepare(
-            "UPDATE domains SET is_default = 1, updated_at = ? WHERE id = (SELECT id FROM domains ORDER BY created_at LIMIT 1)",
+            "UPDATE domains SET is_default = 1, updated_at = ? WHERE id = (SELECT id FROM domains ORDER BY created_at, id LIMIT 1)",
           ).bind(new Date().toISOString()),
         ]
       : []),
@@ -282,15 +287,16 @@ settingsRoutes.patch("/domains/:id", async (c) => {
   if (body.isDefault !== true)
     throw new ApiError(400, "INVALID_INPUT", "Only { isDefault: true } is supported.");
   const id = c.req.param("id");
+  const exists = await c.env.DB.prepare("SELECT 1 FROM domains WHERE id = ?").bind(id).first();
+  if (!exists) throw new ApiError(404, "DOMAIN_NOT_FOUND", "Domain not found.");
   const now = new Date().toISOString();
-  const changes = await c.env.DB.batch([
+  await c.env.DB.batch([
     c.env.DB.prepare("UPDATE domains SET is_default = 0").bind(),
     c.env.DB.prepare("UPDATE domains SET is_default = 1, updated_at = ? WHERE id = ?").bind(
       now,
       id,
     ),
   ]);
-  if (!changes[1]?.meta.changes) throw new ApiError(404, "DOMAIN_NOT_FOUND", "Domain not found.");
   return ok(c, { updated: true });
 });
 
@@ -390,9 +396,16 @@ export async function fetchRoutingDomains(
   for (const zone of zones) {
     const url = `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zone.id)}/email/routing/rules/catch_all`;
     const response = await fetcher(url, { headers: { Authorization: `Bearer ${apiToken}` } });
-    if (!response.ok) continue; // email routing not configured for this zone
+    if (response.status === 404) continue; // email routing not configured for this zone
     const payload = await response.json<CloudflareResponse<CatchAllRule>>();
-    if (!payload.success || !payload.result) continue;
+    if (!response.ok || !payload.success || !payload.result) {
+      throw new ApiError(
+        500,
+        "DOMAIN_SYNC_FAILED",
+        payload.errors?.[0]?.message ??
+          `catch-all lookup for zone ${zone.id} failed (HTTP ${response.status}).`,
+      );
+    }
     const rule = payload.result;
     if (
       rule.enabled &&

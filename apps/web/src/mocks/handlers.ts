@@ -323,6 +323,8 @@ export const handlers = [
     const index = mockState.settings.domains.findIndex((entry) => entry.id === id);
     const entry = index !== -1 ? mockState.settings.domains[index] : undefined;
     if (!entry) return fail(404, "DOMAIN_NOT_FOUND", "Domain not found.");
+    if (mockState.settings.domains.length <= 1)
+      return fail(400, "LAST_DOMAIN", "At least one domain must remain.");
     const wasDefault = entry.isDefault;
     mockState.settings.domains.splice(index, 1);
     const next = mockState.settings.domains[0];

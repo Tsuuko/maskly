@@ -39,6 +39,58 @@ describe("email routing", () => {
     await expect(isAcceptedDomain(present, "tsuuko.dev")).resolves.toBe(true);
     await expect(isAcceptedDomain(absent, "other.dev")).resolves.toBe(false);
   });
+  it("does not route to an alias registered on a different domain", async () => {
+    const db = {
+      prepare(query: string) {
+        return {
+          bind(...args: unknown[]) {
+            return {
+              async first() {
+                // decideRoute binds (localPart, domain) for the routing JOIN.
+                if (query.includes("LEFT JOIN aliases")) {
+                  const domain = String(args[1]);
+                  return domain === "tsuuko.dev"
+                    ? {
+                        id: "als_active",
+                        local_part: "foo",
+                        status: "active",
+                        catch_all_destination_ids: "[]",
+                        blocked_sender_addresses: "[]",
+                        blocked_sender_domains: "[]",
+                        blocked_subject_patterns: "[]",
+                      }
+                    : {
+                        id: null,
+                        local_part: null,
+                        status: null,
+                        catch_all_destination_ids: "[]",
+                        blocked_sender_addresses: "[]",
+                        blocked_sender_domains: "[]",
+                        blocked_subject_patterns: "[]",
+                      };
+                }
+                return null;
+              },
+              async all() {
+                return { results: destinations };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    await expect(decideRoute(db, "foo", "tsuuko.dev")).resolves.toMatchObject({
+      aliasId: "als_active",
+      routeType: "alias",
+    });
+    // Same local part on an unregistered domain falls through to catch-all.
+    await expect(decideRoute(db, "foo", "other.dev")).resolves.toMatchObject({
+      aliasId: null,
+      routeType: "reject",
+      rejectReason: "CATCH_ALL_NOT_CONFIGURED",
+    });
+  });
   it("routes deleted aliases to catch-all destinations", async () => {
     const db = mockRoutingDb({
       alias: { id: "als_deleted", local_part: "old", status: "deleted" },
