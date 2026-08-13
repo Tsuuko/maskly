@@ -107,11 +107,10 @@ CLOUDFLARE_EMAIL_ROUTING_API_TOKEN=...
 CLOUDFLARE_ACCOUNT_ID=...
 CLOUDFLARE_D1_DATABASE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 CLOUDFLARE_R2_BUCKET_NAME=maskly-failed-mails
-MASKLY_EMAIL_DOMAIN=alias.example.com
 CHROME_EXTENSION_ORIGIN=chrome-extension://your-extension-id
 ```
 
-`MASKLY_EMAIL_DOMAIN`には、Email Routingで処理するドメインを`@`やURLスキームなしで指定します。アカウントIDはCloudflareのアカウント概要から確認できます。ローカルからデプロイする場合、ルートの`.env`にある値がターミナルから継承した環境変数より優先されます。GitHub Actionsでは`.env`が存在しないため、Actionsの環境変数が使用されます。
+アカウントIDはCloudflareのアカウント概要から確認できます。ローカルからデプロイする場合、ルートの`.env`にある値がターミナルから継承した環境変数より優先されます。GitHub Actionsでは`.env`が存在しないため、Actionsの環境変数が使用されます。
 
 コミット済みのWorker設定には、意図的にプレースホルダーのアカウント情報が入っています。ルートのデプロイコマンドは`.env`からGit管理外の`.wrangler.generated.json`を生成します。本番環境では、パッケージ単位の`deploy`や`db:migrate:remote`ではなく、必ずルートのデプロイコマンドを使用してください。
 
@@ -145,7 +144,7 @@ pnpm deploy:email
 
 `maskly-email`のデプロイ後、次の設定を行います。
 
-1. `MASKLY_EMAIL_DOMAIN`の**Email > Email Routing > Routing rules**を開きます。
+1. 対象ドメインの**Email > Email Routing > Routing rules**を開きます。
 2. catch-allアドレスを編集し、**Send to a Worker**から`maskly-email`を選択します。
 3. catch-allルールを有効にします。
 
@@ -205,7 +204,6 @@ pnpm --filter @maskly/extension build
 | Variable | `CLOUDFLARE_ACCOUNT_ID` |
 | Variable | `CLOUDFLARE_D1_DATABASE_ID` |
 | Variable | `CLOUDFLARE_R2_BUCKET_NAME` |
-| Variable | `MASKLY_EMAIL_DOMAIN` |
 | Variable | `CHROME_EXTENSION_ORIGIN` |
 
 このワークフローは、リポジトリの検証、未適用マイグレーションの適用、2つのWorkerのデプロイ、実行時secretの登録を行います。カスタムドメイン、Accessアプリケーションとポリシー、Email Routingルール、D1/R2の作成、転送先アドレスの認証は、Cloudflare上で手動設定する必要があります。

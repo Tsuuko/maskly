@@ -108,11 +108,10 @@ CLOUDFLARE_EMAIL_ROUTING_API_TOKEN=...
 CLOUDFLARE_ACCOUNT_ID=...
 CLOUDFLARE_D1_DATABASE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 CLOUDFLARE_R2_BUCKET_NAME=maskly-failed-mails
-MASKLY_EMAIL_DOMAIN=alias.example.com
 CHROME_EXTENSION_ORIGIN=chrome-extension://your-extension-id
 ```
 
-`MASKLY_EMAIL_DOMAIN` must be the domain handled by Email Routing, without `@` or a URL scheme. The account ID is available on the Cloudflare account overview. For local deployment, `.env` values take precedence over variables inherited from the terminal. GitHub Actions uses its environment because `.env` is absent there.
+The account ID is available on the Cloudflare account overview. For local deployment, `.env` values take precedence over variables inherited from the terminal. GitHub Actions uses its environment because `.env` is absent there.
 
 The checked-in Worker configs intentionally contain placeholder account values. The root deployment commands generate ignored `.wrangler.generated.json` files from `.env`; use those commands for production instead of the package-level `deploy` or `db:migrate:remote` scripts.
 
@@ -147,7 +146,7 @@ Do not add an unprotected route to the same Worker on another hostname.
 
 After `maskly-email` has been deployed:
 
-1. Open **Email > Email Routing > Routing rules** for `MASKLY_EMAIL_DOMAIN`.
+1. Open **Email > Email Routing > Routing rules** for your email domain.
 2. Edit the catch-all address, choose **Send to a Worker**, and select `maskly-email`.
 3. Enable the catch-all rule.
 
@@ -207,7 +206,6 @@ The `Deploy` workflow runs for tags matching `v*` and can also be started manual
 | Variable | `CLOUDFLARE_ACCOUNT_ID` |
 | Variable | `CLOUDFLARE_D1_DATABASE_ID` |
 | Variable | `CLOUDFLARE_R2_BUCKET_NAME` |
-| Variable | `MASKLY_EMAIL_DOMAIN` |
 | Variable | `CHROME_EXTENSION_ORIGIN` |
 
 The workflow validates the repository, applies pending migrations, deploys both Workers, and installs the runtime secret. Custom domains, Access applications and policies, Email Routing rules, D1/R2 creation, and destination-address verification remain manual Cloudflare configuration.

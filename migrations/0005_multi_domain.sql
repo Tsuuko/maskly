@@ -7,9 +7,10 @@
 -- `aliases` uniqueness changes from `local_part` alone to `(local_part, domain)`.
 -- SQLite cannot alter a UNIQUE constraint in place, so the table is rebuilt
 -- (create-copy-drop-rename). The rebuild is schema-only: existing rows are
--- copied with a placeholder domain ('') and backfilled to the real single domain
--- by scripts/seed-domains.mjs, which also seeds the `domains` table. The target
--- domain is environment-specific and cannot be baked into SQL.
+-- copied with a placeholder domain (''). The placeholder backfill and initial
+-- `domains` seeding were handled by a one-time bootstrap after this migration
+-- first shipped (production cutover complete); fresh installs start with empty
+-- aliases and add domains via the app.
 --
 -- FK references from alias_destinations / receive_logs / failed_inbox_items
 -- point at aliases(id) by name; the dropped table is immediately recreated with
