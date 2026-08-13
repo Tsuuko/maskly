@@ -115,6 +115,16 @@ export function SettingsPage() {
                   <strong>{domain.domain}</strong>
                 </span>
                 <span>
+                  {!domain.verified ? (
+                    <span
+                      className="domain-warning"
+                      role="img"
+                      title="Catch-all is not pointing at the email worker"
+                      aria-label="Catch-all is not pointing at the email worker"
+                    >
+                      <AlertTriangle size={15} />
+                    </span>
+                  ) : null}
                   {domain.isDefault ? (
                     <Badge tone="success">default</Badge>
                   ) : (
@@ -122,11 +132,6 @@ export function SettingsPage() {
                       <Star size={15} />
                     </IconButton>
                   )}
-                  {!domain.verified ? (
-                    <IconButton label="Catch-all is not pointing at the email worker" disabled>
-                      <AlertTriangle size={15} />
-                    </IconButton>
-                  ) : null}
                   {settings.domains.length > 1 ? (
                     <IconButton label="Remove domain" onClick={() => removeDomain(domain.id)}>
                       <Trash2 size={15} />
