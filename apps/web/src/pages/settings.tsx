@@ -19,73 +19,53 @@ export function SettingsPage() {
   useEffect(() => {
     void load();
   }, [load]);
-  async function sync() {
+  async function withBusy(fn: () => Promise<void>) {
     setBusy(true);
     setError(undefined);
-    setSaved(false);
     try {
-      await api("/destinations/sync", { method: "POST" });
-      await load();
+      await fn();
     } catch (value) {
       setError(value);
     } finally {
       setBusy(false);
     }
   }
-  async function addDomain() {
+  function sync() {
+    void withBusy(async () => {
+      setSaved(false);
+      await api("/destinations/sync", { method: "POST" });
+      await load();
+    });
+  }
+  function addDomain() {
     if (!newDomain.trim()) return;
-    setBusy(true);
-    setError(undefined);
-    try {
+    void withBusy(async () => {
       await api("/domains", { method: "POST", body: JSON.stringify({ domain: newDomain }) });
       setNewDomain("");
       await load();
-    } catch (value) {
-      setError(value);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
-  async function removeDomain(id: string) {
+  function removeDomain(id: string) {
     if (!confirm("Remove this domain? Existing aliases keep their addresses.")) return;
-    setBusy(true);
-    setError(undefined);
-    try {
+    void withBusy(async () => {
       await api(`/domains/${id}`, { method: "DELETE" });
       await load();
-    } catch (value) {
-      setError(value);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
-  async function setDefaultDomain(id: string) {
-    setBusy(true);
-    setError(undefined);
-    try {
+  function setDefaultDomain(id: string) {
+    void withBusy(async () => {
       await api(`/domains/${id}`, { method: "PATCH", body: JSON.stringify({ isDefault: true }) });
       await load();
-    } catch (value) {
-      setError(value);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
-  async function save(event: React.FormEvent) {
+  function save(event: React.FormEvent) {
     event.preventDefault();
     if (!settings) return;
-    setBusy(true);
-    setError(undefined);
-    setSaved(false);
-    try {
+    void withBusy(async () => {
       await api("/settings", { method: "PATCH", body: JSON.stringify(settings) });
       setSettings(await api<Settings>("/settings"));
       setSaved(true);
-    } catch (value) {
-      setError(value);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   if (!settings)
     return (
@@ -144,7 +124,7 @@ export function SettingsPage() {
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  void addDomain();
+                  addDomain();
                 }
               }}
               placeholder="additional.example.com"
@@ -154,7 +134,7 @@ export function SettingsPage() {
               type="button"
               className="button secondary"
               disabled={busy}
-              onClick={() => void addDomain()}
+              onClick={() => addDomain()}
             >
               Add domain
             </button>

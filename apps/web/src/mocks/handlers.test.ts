@@ -18,7 +18,9 @@ describe("Web API mocks", () => {
     const initial = await request("/api/settings");
     const initialSettings = (await initial.json()).data;
     expect(initialSettings.domains[0].domain).toBe("alias.maskly.test");
-    expect(initialSettings.defaultDomainId).toBe("dom_main");
+    expect(initialSettings.domains.find((d: { isDefault: boolean }) => d.isDefault)?.id).toBe(
+      "dom_main",
+    );
     expect(initialSettings.emailWorkerMetricsUrl).toBe(
       "https://dash.cloudflare.com/mock-account/workers/services/view/maskly-email/production/metrics",
     );
@@ -95,7 +97,7 @@ describe("Web API mocks", () => {
       body: JSON.stringify({ isDefault: true }),
     });
     expect(patched.ok).toBe(true);
-    expect(mockState.settings.defaultDomainId).toBe(extra?.id);
+    expect(mockState.settings.domains.find((d) => d.isDefault)?.id).toBe(extra?.id);
 
     // Creating an alias without a domain uses the current default.
     const implicit = await request("/api/aliases", {
@@ -127,7 +129,9 @@ describe("Web API mocks", () => {
     expect(deleted.ok).toBe(true);
     expect(mockState.settings.domains).toHaveLength(1);
     expect(mockState.settings.domains[0]?.isDefault).toBe(true);
-    expect(mockState.settings.defaultDomainId).toBe(mockState.settings.domains[0]?.id);
+    expect(mockState.settings.domains.find((d) => d.isDefault)?.id).toBe(
+      mockState.settings.domains[0]?.id,
+    );
   });
 
   it("filters aliases and creates a manual alias", async () => {

@@ -121,7 +121,6 @@ export type Domain = {
 
 export type Settings = {
   domains: Domain[];
-  defaultDomainId: string | null;
   emailWorkerMetricsUrl: string;
   defaultDestinationId: string | null;
   catchAllDestinationIds: string[];

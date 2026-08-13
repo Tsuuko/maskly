@@ -270,7 +270,6 @@ function createInitialState(): MockState {
           updatedAt: "2026-01-01T00:00:00.000Z",
         },
       ],
-      defaultDomainId: "dom_main",
       emailWorkerMetricsUrl:
         "https://dash.cloudflare.com/mock-account/workers/services/view/maskly-email/production/metrics",
       defaultDestinationId: "dst_main",

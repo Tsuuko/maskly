@@ -315,7 +315,6 @@ export const handlers = [
       updatedAt: now,
     };
     mockState.settings.domains.push(entry);
-    if (first) mockState.settings.defaultDomainId = entry.id;
     return ok({ id: entry.id, domain }, 201);
   }),
 
@@ -327,12 +326,7 @@ export const handlers = [
     const wasDefault = entry.isDefault;
     mockState.settings.domains.splice(index, 1);
     const next = mockState.settings.domains[0];
-    if (wasDefault && next) {
-      next.isDefault = true;
-      mockState.settings.defaultDomainId = next.id;
-    } else if (!mockState.settings.domains.length) {
-      mockState.settings.defaultDomainId = null;
-    }
+    if (wasDefault && next) next.isDefault = true;
     return ok({ deleted: true });
   }),
 
@@ -341,7 +335,6 @@ export const handlers = [
     const entry = mockState.settings.domains.find((item) => item.id === id);
     if (!entry) return fail(404, "DOMAIN_NOT_FOUND", "Domain not found.");
     for (const item of mockState.settings.domains) item.isDefault = item.id === id;
-    mockState.settings.defaultDomainId = id;
     return ok({ updated: true });
   }),
 
@@ -501,12 +494,12 @@ export const handlers = [
     }
     const validationError = validateLocalPart(localPart);
     if (validationError) return fail(400, "INVALID_LOCAL_PART", validationError);
+    const domain = resolveDomain(body);
     if (
       mockState.aliases.some((alias) => alias.localPart === localPart && alias.domain === domain)
     ) {
       return fail(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     }
-    const domain = resolveDomain(body);
     const now = new Date().toISOString();
     const alias: Alias = {
       id: randomId("als"),
