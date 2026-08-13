@@ -18,6 +18,6 @@
     "@cloudflare/workers-types": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "wrangler": "4.114.0"
+    "wrangler": "4.122.0"
   }
 }
