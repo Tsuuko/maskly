@@ -23,6 +23,16 @@ export function parseRecipient(address: string): { localPart: string; domain: st
   return { localPart: normalized.slice(0, separator), domain: normalized.slice(separator + 1) };
 }
 
+// Whether the recipient domain is registered for the app. Read from D1 so domains
+// can be added without redeploying the email worker.
+export async function isAcceptedDomain(db: D1Database, domain: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 FROM domains WHERE domain = ? COLLATE NOCASE")
+    .bind(domain)
+    .first();
+  return Boolean(row);
+}
+
 export function blockedSenderReason(
   senders: Array<string | null | undefined>,
   settings: SenderBlockSettings,
@@ -47,14 +57,15 @@ export function blockedSenderReason(
 export async function decideRoute(
   db: D1Database,
   localPart: string,
+  domain: string,
   senders: Array<string | null | undefined> = [],
   readSubject: () => string | null = () => null,
 ): Promise<RoutingDecision> {
   const context = await db
     .prepare(
-      `SELECT a.id, a.local_part, a.status, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains, s.blocked_subject_patterns FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE WHERE s.id = 1`,
+      `SELECT a.id, a.local_part, a.status, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains, s.blocked_subject_patterns FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE AND a.domain = ? COLLATE NOCASE WHERE s.id = 1`,
     )
-    .bind(localPart)
+    .bind(localPart, domain)
     .first<RoutingContextRow>();
   if (!context) throw new Error("Settings row is missing.");
   const alias =

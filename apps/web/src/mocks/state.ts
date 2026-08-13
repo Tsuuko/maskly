@@ -20,10 +20,12 @@ function alias(
   options: Partial<Alias> = {},
 ): Alias {
   const createdAt = options.createdAt ?? "2026-07-20T08:30:00.000Z";
+  const domain = options.domain ?? emailDomain;
   return {
     id,
     localPart,
-    fullAddress: `${localPart}@${emailDomain}`,
+    domain,
+    fullAddress: `${localPart}@${domain}`,
     label: options.label ?? null,
     siteUrl: options.siteUrl ?? null,
     siteKey: options.siteKey ?? null,
@@ -259,7 +261,16 @@ function createInitialState(): MockState {
     failedItems: structuredClone(initialFailedItems),
     logs: structuredClone(initialLogs),
     settings: {
-      emailDomain,
+      domains: [
+        {
+          id: "dom_main",
+          domain: emailDomain,
+          isDefault: true,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      defaultDomainId: "dom_main",
       emailWorkerMetricsUrl:
         "https://dash.cloudflare.com/mock-account/workers/services/view/maskly-email/production/metrics",
       defaultDestinationId: "dst_main",

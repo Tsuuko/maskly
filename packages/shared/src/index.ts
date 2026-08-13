@@ -47,6 +47,7 @@ export type Destination = {
 export type Alias = {
   id: string;
   localPart: string;
+  domain: string;
   fullAddress: string;
   label: string | null;
   siteUrl: string | null;
@@ -110,8 +111,17 @@ export type FailedInboxItem = {
   updatedAt: string;
 };
 
+export type Domain = {
+  id: string;
+  domain: string;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type Settings = {
-  emailDomain: string;
+  domains: Domain[];
+  defaultDomainId: string | null;
   emailWorkerMetricsUrl: string;
   defaultDestinationId: string | null;
   catchAllDestinationIds: string[];
@@ -161,6 +171,21 @@ export function normalizeSiteName(value: string): string {
 export function siteGenerationKey(siteKey?: string, siteName?: string): string {
   const normalizedSiteKey = normalizeLocalPart(siteKey ?? "");
   return normalizedSiteKey || normalizeSiteName(siteName ?? "");
+}
+
+const DOMAIN_PATTERN =
+  /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+export function normalizeDomain(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function validateDomain(value: string): string | null {
+  const normalized = normalizeDomain(value);
+  if (!normalized) return "Domain is required.";
+  if (normalized.includes("@")) return "Domain must not contain '@'.";
+  if (!DOMAIN_PATTERN.test(normalized)) return `Invalid domain: ${normalized}`;
+  return null;
 }
 
 export function normalizeBlockedSenderAddress(value: string): string {

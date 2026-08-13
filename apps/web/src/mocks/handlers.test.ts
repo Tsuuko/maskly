@@ -17,7 +17,8 @@ describe("Web API mocks", () => {
   it("returns settings and persists updates", async () => {
     const initial = await request("/api/settings");
     const initialSettings = (await initial.json()).data;
-    expect(initialSettings.emailDomain).toBe("alias.maskly.test");
+    expect(initialSettings.domains[0].domain).toBe("alias.maskly.test");
+    expect(initialSettings.defaultDomainId).toBe("dom_main");
     expect(initialSettings.emailWorkerMetricsUrl).toBe(
       "https://dash.cloudflare.com/mock-account/workers/services/view/maskly-email/production/metrics",
     );
@@ -62,6 +63,71 @@ describe("Web API mocks", () => {
     });
     expect(update.ok).toBe(true);
     expect(mockState.settings.blockedSubjectPatterns).toEqual(["newsletter", "spam"]);
+  });
+
+  it("manages email domains and resolves them when creating aliases", async () => {
+    // Initial mock state has a single default domain.
+    expect(mockState.settings.domains).toHaveLength(1);
+
+    // Adding a second domain keeps it non-default.
+    const added = await request("/api/domains", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ domain: "extra.example.com" }),
+    });
+    expect(added.status).toBe(201);
+    expect(mockState.settings.domains).toHaveLength(2);
+    const extra = mockState.settings.domains.find((d) => d.domain === "extra.example.com");
+    expect(extra?.isDefault).toBe(false);
+
+    // Duplicate add (case-insensitive) is rejected.
+    const dup = await request("/api/domains", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ domain: "EXTRA.example.com" }),
+    });
+    expect(dup.status).toBe(409);
+
+    // Promote the extra domain to default.
+    const patched = await request(`/api/domains/${extra?.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isDefault: true }),
+    });
+    expect(patched.ok).toBe(true);
+    expect(mockState.settings.defaultDomainId).toBe(extra?.id);
+
+    // Creating an alias without a domain uses the current default.
+    const implicit = await request("/api/aliases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        generationMode: "manual",
+        localPart: "implicit",
+        destinationIds: ["dst_main"],
+      }),
+    });
+    expect((await implicit.json()).data.fullAddress).toBe("implicit@extra.example.com");
+
+    // Creating with an explicit domain overrides the default.
+    const explicit = await request("/api/aliases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        generationMode: "manual",
+        localPart: "explicit",
+        domain: "alias.maskly.test",
+        destinationIds: ["dst_main"],
+      }),
+    });
+    expect((await explicit.json()).data.fullAddress).toBe("explicit@alias.maskly.test");
+
+    // Deleting the current default promotes the remaining domain.
+    const deleted = await request(`/api/domains/${extra?.id}`, { method: "DELETE" });
+    expect(deleted.ok).toBe(true);
+    expect(mockState.settings.domains).toHaveLength(1);
+    expect(mockState.settings.domains[0]?.isDefault).toBe(true);
+    expect(mockState.settings.defaultDomainId).toBe(mockState.settings.domains[0]?.id);
   });
 
   it("filters aliases and creates a manual alias", async () => {

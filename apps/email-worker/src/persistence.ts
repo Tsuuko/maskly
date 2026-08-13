@@ -115,10 +115,11 @@ export async function saveRejection(
   try {
     await db
       .prepare(
-        `INSERT INTO receive_logs (id, alias_id, rcpt_to, alias_status, route_type, result, mail_from, error_reason) VALUES (?, ?, ?, ?, 'reject', 'rejected', ?, ?)`,
+        `INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, error_reason) VALUES (?, ?, ?, ?, ?, 'reject', 'rejected', ?, ?)`,
       )
       .bind(
         randomId("log"),
+        new Date().toISOString(),
         route.aliasId,
         values.rcptTo,
         route.aliasStatus,

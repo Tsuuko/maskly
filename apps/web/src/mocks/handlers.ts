@@ -132,6 +132,25 @@ function aliasById(id: string) {
   return mockState.aliases.find((alias) => alias.id === id);
 }
 
+function defaultDomain() {
+  return (
+    mockState.settings.domains.find((domain) => domain.isDefault)?.domain ??
+    mockState.settings.domains[0]?.domain ??
+    ""
+  );
+}
+
+function resolveDomain(body: JsonRecord) {
+  const requested = typeof body.domain === "string" ? body.domain : null;
+  if (requested) {
+    const found = mockState.settings.domains.find(
+      (domain) => domain.domain.toLowerCase() === requested.toLowerCase(),
+    );
+    if (found) return found.domain;
+  }
+  return defaultDomain();
+}
+
 function siteNumberingRows() {
   const siteKeys = new Set([
     ...Object.keys(mockState.siteNumbering),
@@ -276,6 +295,54 @@ export const handlers = [
     const syncedAt = new Date().toISOString();
     mockState.settings.lastDestinationSyncAt = syncedAt;
     return ok({ syncedAt, count: mockState.settings.destinations.length });
+  }),
+
+  http.post(`${API}/domains`, async ({ request }) => {
+    const body = await bodyOf(request);
+    if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
+    if (typeof body.domain !== "string" || !body.domain.trim())
+      return fail(400, "INVALID_INPUT", "domain must be a non-empty string.");
+    const domain = body.domain.trim().toLowerCase();
+    if (mockState.settings.domains.some((entry) => entry.domain === domain))
+      return fail(409, "DOMAIN_ALREADY_EXISTS", "Domain already registered.");
+    const now = new Date().toISOString();
+    const first = mockState.settings.domains.length === 0;
+    const entry = {
+      id: `dom_${Math.random().toString(36).slice(2, 10)}`,
+      domain,
+      isDefault: first,
+      createdAt: now,
+      updatedAt: now,
+    };
+    mockState.settings.domains.push(entry);
+    if (first) mockState.settings.defaultDomainId = entry.id;
+    return ok({ id: entry.id, domain }, 201);
+  }),
+
+  http.delete(`${API}/domains/:id`, ({ params }) => {
+    const id = String(params.id);
+    const index = mockState.settings.domains.findIndex((entry) => entry.id === id);
+    const entry = index !== -1 ? mockState.settings.domains[index] : undefined;
+    if (!entry) return fail(404, "DOMAIN_NOT_FOUND", "Domain not found.");
+    const wasDefault = entry.isDefault;
+    mockState.settings.domains.splice(index, 1);
+    const next = mockState.settings.domains[0];
+    if (wasDefault && next) {
+      next.isDefault = true;
+      mockState.settings.defaultDomainId = next.id;
+    } else if (!mockState.settings.domains.length) {
+      mockState.settings.defaultDomainId = null;
+    }
+    return ok({ deleted: true });
+  }),
+
+  http.patch(`${API}/domains/:id`, ({ params }) => {
+    const id = String(params.id);
+    const entry = mockState.settings.domains.find((item) => item.id === id);
+    if (!entry) return fail(404, "DOMAIN_NOT_FOUND", "Domain not found.");
+    for (const item of mockState.settings.domains) item.isDefault = item.id === id;
+    mockState.settings.defaultDomainId = id;
+    return ok({ updated: true });
   }),
 
   http.get(`${API}/aliases/export`, ({ request }) => {
@@ -434,14 +501,18 @@ export const handlers = [
     }
     const validationError = validateLocalPart(localPart);
     if (validationError) return fail(400, "INVALID_LOCAL_PART", validationError);
-    if (mockState.aliases.some((alias) => alias.localPart === localPart)) {
+    if (
+      mockState.aliases.some((alias) => alias.localPart === localPart && alias.domain === domain)
+    ) {
       return fail(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     }
+    const domain = resolveDomain(body);
     const now = new Date().toISOString();
     const alias: Alias = {
       id: randomId("als"),
       localPart,
-      fullAddress: `${localPart}@${mockState.settings.emailDomain}`,
+      domain,
+      fullAddress: `${localPart}@${domain}`,
       label: optionalString(body.label) ?? null,
       siteUrl,
       siteKey,
@@ -489,7 +560,10 @@ export const handlers = [
       if (validationError) return fail(400, "INVALID_LOCAL_PART", validationError);
       if (
         mockState.aliases.some(
-          (item) => item.id !== alias.id && item.localPart.toLowerCase() === nextLocalPart,
+          (item) =>
+            item.id !== alias.id &&
+            item.domain === alias.domain &&
+            item.localPart.toLowerCase() === nextLocalPart,
         )
       ) {
         return fail(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
@@ -512,7 +586,7 @@ export const handlers = [
     }
     alias.status = nextStatus;
     alias.localPart = nextLocalPart;
-    alias.fullAddress = `${nextLocalPart}@${mockState.settings.emailDomain}`;
+    alias.fullAddress = `${nextLocalPart}@${alias.domain}`;
     alias.deletedAt = nextDeletedAt;
     for (const field of ["label", "siteUrl", "siteKey", "note"] as const) {
       if (body[field] !== undefined) alias[field] = optionalString(body[field]) ?? null;

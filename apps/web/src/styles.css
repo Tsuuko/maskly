@@ -680,10 +680,22 @@ textarea {
 }
 .destination-list > div {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   padding: 11px 12px;
   background: white;
   font-size: 13px;
+}
+.destination-list > div > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+/* Domain rows hold 32px icon buttons; trim their vertical padding so the row
+   height matches the destinations list (button 32 + 6px padding = badge 22 +
+   11px padding = 44px) without resizing the buttons. */
+.destination-list > div:has(.icon-button) {
+  padding-block: 6px;
 }
 .form-grid {
   display: grid;

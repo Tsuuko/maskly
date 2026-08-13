@@ -4,10 +4,12 @@ import {
   GENERATION_MODES,
   type GenerationMode,
   generateLocalPart,
+  normalizeDomain,
   normalizeLocalPart,
   randomId,
   siteGenerationKey,
   siteKeyFromUrl,
+  validateDomain,
   validateLocalPart,
   validateRandomLength,
 } from "@maskly/shared";
@@ -37,7 +39,7 @@ aliasRoutes.get("/aliases/export", async (c) => {
   )
     .bind(...statuses)
     .all<AliasRow>();
-  const aliases = rows.results.map((row) => mapAlias(row, c.env.MASKLY_EMAIL_DOMAIN));
+  const aliases = rows.results.map((row) => mapAlias(row));
   if ((c.req.query("format") ?? "json") === "csv") {
     const csv = [
       "alias,label,site_url,status,destinations,received_count,last_received_at,created_at",
@@ -111,7 +113,7 @@ aliasRoutes.get("/aliases", async (c) => {
   return ok(
     c,
     paged(
-      rows.results.map((row) => mapAlias(row, c.env.MASKLY_EMAIL_DOMAIN)),
+      rows.results.map((row) => mapAlias(row)),
       page,
       limit,
       count?.count ?? 0,
@@ -157,6 +159,7 @@ aliasRoutes.post("/aliases", async (c) => {
   if (mode === "site_random" && !sequenceKey) {
     throw new ApiError(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
   }
+  const domain = await resolveAliasDomain(c.env.DB, body.domain);
   for (let attempt = 0; attempt < (mode === "manual" ? 1 : 10); attempt++) {
     const sequence = sequenceKey
       ? await reserveAliasSequence(c.env.DB, sequenceKey, new Date().toISOString())
@@ -186,10 +189,11 @@ aliasRoutes.post("/aliases", async (c) => {
       const now = new Date().toISOString();
       await c.env.DB.batch([
         c.env.DB.prepare(
-          `INSERT INTO aliases (id, local_part, label, site_url, site_key, note, generation_mode, random_length, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO aliases (id, local_part, domain, label, site_url, site_key, note, generation_mode, random_length, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           id,
           localPart,
+          domain,
           optionalString(body.label, "label") ?? null,
           siteUrl ?? null,
           siteKey,
@@ -205,7 +209,7 @@ aliasRoutes.post("/aliases", async (c) => {
           ).bind(id, destinationId),
         ),
       ]);
-      return ok(c, await getAlias(c.env.DB, id, c.env.MASKLY_EMAIL_DOMAIN), 201);
+      return ok(c, await getAlias(c.env.DB, id), 201);
     } catch (error) {
       if (!isUnique(error) || mode === "manual" || attempt === 9)
         throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
@@ -270,13 +274,11 @@ aliasRoutes.delete("/aliases/numbering/:siteKey", async (c) => {
   return empty(c);
 });
 
-aliasRoutes.get("/aliases/:id", async (c) =>
-  ok(c, await getAlias(c.env.DB, c.req.param("id"), c.env.MASKLY_EMAIL_DOMAIN)),
-);
+aliasRoutes.get("/aliases/:id", async (c) => ok(c, await getAlias(c.env.DB, c.req.param("id"))));
 
 aliasRoutes.patch("/aliases/:id", async (c) => {
   const id = c.req.param("id");
-  await getAlias(c.env.DB, id, c.env.MASKLY_EMAIL_DOMAIN);
+  const alias = await getAlias(c.env.DB, id);
   const body = asRecord(await c.req.json<unknown>());
   const sets: string[] = [];
   const values: unknown[] = [];
@@ -285,9 +287,9 @@ aliasRoutes.patch("/aliases/:id", async (c) => {
     const validationError = validateLocalPart(localPart);
     if (validationError) throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
     const existing = await c.env.DB.prepare(
-      "SELECT id FROM aliases WHERE local_part = ? COLLATE NOCASE AND id != ?",
+      "SELECT id FROM aliases WHERE local_part = ? COLLATE NOCASE AND domain = ? AND id != ?",
     )
-      .bind(localPart, id)
+      .bind(localPart, alias.domain, id)
       .first<{ id: string }>();
     if (existing) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     sets.push("local_part = ?");
@@ -338,7 +340,7 @@ aliasRoutes.patch("/aliases/:id", async (c) => {
     if (isUnique(error)) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     throw error;
   }
-  return ok(c, await getAlias(c.env.DB, id, c.env.MASKLY_EMAIL_DOMAIN));
+  return ok(c, await getAlias(c.env.DB, id));
 });
 
 aliasRoutes.delete("/aliases/:id/permanent", async (c) => {
@@ -379,10 +381,32 @@ aliasRoutes.delete("/aliases/:id", async (c) => {
   return empty(c);
 });
 
-export async function getAlias(db: D1Database, id: string, domain: string) {
+export async function getAlias(db: D1Database, id: string) {
   const row = await db.prepare(`${ALIAS_SELECT} WHERE a.id = ?`).bind(id).first<AliasRow>();
   if (!row) throw new ApiError(404, "ALIAS_NOT_FOUND", "Alias not found.");
-  return mapAlias(row, domain);
+  return mapAlias(row);
+}
+
+// Resolves the alias domain for creation: an explicit, registered domain, or the
+// configured default when omitted. Domain is fixed at creation and immutable.
+export async function resolveAliasDomain(db: D1Database, requested: unknown): Promise<string> {
+  if (requested === undefined || requested === null) {
+    const def = await db
+      .prepare("SELECT domain FROM domains WHERE is_default = 1 LIMIT 1")
+      .first<{ domain: string }>();
+    if (!def) throw new ApiError(409, "NO_DOMAIN", "No email domain is configured.");
+    return def.domain;
+  }
+  const raw = requiredString(requested, "domain");
+  const error = validateDomain(raw);
+  if (error) throw new ApiError(400, "INVALID_DOMAIN", error);
+  const normalized = normalizeDomain(raw);
+  const row = await db
+    .prepare("SELECT domain FROM domains WHERE domain = ? COLLATE NOCASE")
+    .bind(normalized)
+    .first<{ domain: string }>();
+  if (!row) throw new ApiError(400, "UNKNOWN_DOMAIN", `Domain ${normalized} is not registered.`);
+  return row.domain;
 }
 
 export async function reserveAliasSequence(

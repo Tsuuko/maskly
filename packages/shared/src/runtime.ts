@@ -6,7 +6,7 @@ export function randomString(length: number): string {
   return Array.from(bytes, (byte) => RANDOM_ALPHABET[byte % RANDOM_ALPHABET.length]).join("");
 }
 
-export function randomId(prefix: "dst" | "als" | "log" | "fin"): string {
+export function randomId(prefix: "dst" | "als" | "log" | "fin" | "dom"): string {
   return `${prefix}_${randomString(12)}`;
 }
 

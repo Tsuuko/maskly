@@ -3,7 +3,7 @@ import { deliver } from "./delivery.js";
 import { decodedHeader, senderFromHeader } from "./headers.js";
 import { rawForFailedDelivery } from "./index.js";
 import { metadata } from "./persistence.js";
-import { blockedSenderReason, decideRoute, parseRecipient } from "./routing.js";
+import { blockedSenderReason, decideRoute, isAcceptedDomain, parseRecipient } from "./routing.js";
 
 const destinations = [
   { id: "dst_main", email: "main@example.com" },
@@ -17,13 +17,35 @@ describe("email routing", () => {
     });
     expect(parseRecipient("invalid")).toBeNull();
   });
+  it("treats a recipient domain as accepted only when registered", async () => {
+    const present = {
+      prepare: () => ({
+        bind: () => ({
+          async first() {
+            return { "1": 1 };
+          },
+        }),
+      }),
+    } as unknown as D1Database;
+    const absent = {
+      prepare: () => ({
+        bind: () => ({
+          async first() {
+            return null;
+          },
+        }),
+      }),
+    } as unknown as D1Database;
+    await expect(isAcceptedDomain(present, "tsuuko.dev")).resolves.toBe(true);
+    await expect(isAcceptedDomain(absent, "other.dev")).resolves.toBe(false);
+  });
   it("routes deleted aliases to catch-all destinations", async () => {
     const db = mockRoutingDb({
       alias: { id: "als_deleted", local_part: "old", status: "deleted" },
       catchAllIds: ["dst_main"],
     });
 
-    await expect(decideRoute(db, "old")).resolves.toMatchObject({
+    await expect(decideRoute(db, "old", "example.com")).resolves.toMatchObject({
       aliasId: "als_deleted",
       aliasStatus: "deleted",
       routeType: "catch_all",
@@ -37,7 +59,7 @@ describe("email routing", () => {
       catchAllIds: ["dst_main"],
     });
 
-    await expect(decideRoute(db, "paused")).resolves.toMatchObject({
+    await expect(decideRoute(db, "paused", "example.com")).resolves.toMatchObject({
       aliasId: "als_disabled",
       aliasStatus: "disabled",
       routeType: "reject",
@@ -65,7 +87,9 @@ describe("email routing", () => {
       blockedAddresses: ["blocked@example.com"],
     });
 
-    await expect(decideRoute(db, "orders", ["BLOCKED@EXAMPLE.COM"])).resolves.toMatchObject({
+    await expect(
+      decideRoute(db, "orders", "example.com", ["BLOCKED@EXAMPLE.COM"]),
+    ).resolves.toMatchObject({
       aliasId: "als_active",
       aliasStatus: "registered",
       routeType: "reject",
@@ -89,14 +113,18 @@ describe("email routing", () => {
       blockedSubjects: ["important notice"],
     });
 
-    await expect(decideRoute(withAlias, "orders", [], readSubject)).resolves.toMatchObject({
+    await expect(
+      decideRoute(withAlias, "orders", "example.com", [], readSubject),
+    ).resolves.toMatchObject({
       aliasId: "als_active",
       aliasStatus: "registered",
       routeType: "alias",
     });
     expect(decoded).toBe(0);
 
-    await expect(decideRoute(catchAllOnly, "unknown", [], readSubject)).resolves.toMatchObject({
+    await expect(
+      decideRoute(catchAllOnly, "unknown", "example.com", [], readSubject),
+    ).resolves.toMatchObject({
       aliasId: null,
       aliasStatus: "unregistered",
       routeType: "reject",
@@ -111,14 +139,14 @@ describe("email routing", () => {
       blockedSubjects: ["newsletter"],
     });
 
-    await expect(decideRoute(db, "unknown", [], () => "Order Confirmation")).resolves.toMatchObject(
-      {
-        aliasId: null,
-        aliasStatus: "unregistered",
-        routeType: "catch_all",
-        destinations,
-      },
-    );
+    await expect(
+      decideRoute(db, "unknown", "example.com", [], () => "Order Confirmation"),
+    ).resolves.toMatchObject({
+      aliasId: null,
+      aliasStatus: "unregistered",
+      routeType: "catch_all",
+      destinations,
+    });
   });
   it("continues forwarding after one destination fails", async () => {
     const forward = vi.fn(async (email: string) => {

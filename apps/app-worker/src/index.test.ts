@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { paged, pageParams } from "./http.js";
-import { mergeNumberingSites } from "./routes/aliases.js";
+import { mergeNumberingSites, resolveAliasDomain } from "./routes/aliases.js";
 import { sanitizeEmailHtml } from "./routes/failed-inbox.js";
 import { destinationSyncQueries, fetchCloudflareAddresses } from "./routes/settings.js";
 
@@ -158,5 +158,52 @@ describe("destination sync", () => {
 
     expect(queries).toHaveLength(14);
     expect(Math.max(...queries.map((query) => query.values.length))).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("alias domain resolution", () => {
+  function mockDomainDb(defaultRow: unknown, lookupRow: unknown) {
+    const resolve = (sql: string) => {
+      if (sql.includes("is_default = 1")) return defaultRow;
+      if (sql.includes("WHERE domain = ?")) return lookupRow;
+      return null;
+    };
+    const statement = (sql: string) => ({
+      first: async () => resolve(sql),
+      bind: () => statement(sql),
+    });
+    return {
+      prepare: (sql: string) => statement(sql),
+    } as unknown as Parameters<typeof resolveAliasDomain>[0];
+  }
+
+  it("falls back to the configured default domain when none is requested", async () => {
+    await expect(
+      resolveAliasDomain(mockDomainDb({ domain: "tsuuko.dev" }, null), undefined),
+    ).resolves.toBe("tsuuko.dev");
+  });
+
+  it("rejects creation when no domain is configured at all", async () => {
+    await expect(resolveAliasDomain(mockDomainDb(null, null), undefined)).rejects.toMatchObject({
+      code: "NO_DOMAIN",
+    });
+  });
+
+  it("accepts an explicit registered domain, case-insensitively", async () => {
+    await expect(
+      resolveAliasDomain(mockDomainDb(null, { domain: "other.dev" }), "OTHER.dev"),
+    ).resolves.toBe("other.dev");
+  });
+
+  it("rejects an unregistered domain", async () => {
+    await expect(resolveAliasDomain(mockDomainDb(null, null), "ghost.dev")).rejects.toMatchObject({
+      code: "UNKNOWN_DOMAIN",
+    });
+  });
+
+  it("rejects an invalid domain format before hitting the database", async () => {
+    await expect(resolveAliasDomain(mockDomainDb(null, null), "not valid")).rejects.toMatchObject({
+      code: "INVALID_DOMAIN",
+    });
   });
 });

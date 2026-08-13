@@ -3,6 +3,7 @@ import type { Alias, DeliveryResult, FailedInboxItem, ReceiveLog } from "@maskly
 export type AliasRow = {
   id: string;
   local_part: string;
+  domain: string;
   label: string | null;
   site_url: string | null;
   site_key: string | null;
@@ -18,14 +19,15 @@ export type AliasRow = {
   destinations_json?: string;
 };
 
-export function mapAlias(row: AliasRow, domain: string): Alias {
+export function mapAlias(row: AliasRow): Alias {
   const destinations = parseJson<
     Array<{ id: string; email: string; status: "verified" | "pending" | "unavailable" }>
   >(row.destinations_json, []);
   return {
     id: row.id,
     localPart: row.local_part,
-    fullAddress: `${row.local_part}@${domain}`,
+    domain: row.domain,
+    fullAddress: `${row.local_part}@${row.domain}`,
     label: row.label,
     siteUrl: row.site_url,
     siteKey: row.site_key,

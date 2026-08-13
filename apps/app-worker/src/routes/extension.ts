@@ -33,7 +33,7 @@ extensionRoutes.get("/extension/site", async (c) => {
   return ok(c, {
     siteKey,
     siteLabel: siteLabelFromKey(siteKey),
-    aliases: rows.results.map((row) => mapAlias(row, c.env.MASKLY_EMAIL_DOMAIN)),
+    aliases: rows.results.map((row) => mapAlias(row)),
     defaults: settings,
     nextNumber: counter?.next_number ?? 1,
   });

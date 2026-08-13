@@ -1,13 +1,14 @@
 import type { GenerationMode, Settings } from "@maskly/shared";
-import { Check, RefreshCw, Save } from "lucide-react";
+import { Check, RefreshCw, Save, Star, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
-import { Badge, ErrorNotice, Field, formatDate, Loading } from "../components.js";
+import { Badge, ErrorNotice, Field, formatDate, IconButton, Loading } from "../components.js";
 export function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<unknown>();
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [newDomain, setNewDomain] = useState("");
   const load = useCallback(async () => {
     try {
       setSettings(await api("/settings"));
@@ -24,6 +25,45 @@ export function SettingsPage() {
     setSaved(false);
     try {
       await api("/destinations/sync", { method: "POST" });
+      await load();
+    } catch (value) {
+      setError(value);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function addDomain() {
+    if (!newDomain.trim()) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api("/domains", { method: "POST", body: JSON.stringify({ domain: newDomain }) });
+      setNewDomain("");
+      await load();
+    } catch (value) {
+      setError(value);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function removeDomain(id: string) {
+    if (!confirm("Remove this domain? Existing aliases keep their addresses.")) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api(`/domains/${id}`, { method: "DELETE" });
+      await load();
+    } catch (value) {
+      setError(value);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function setDefaultDomain(id: string) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api(`/domains/${id}`, { method: "PATCH", body: JSON.stringify({ isDefault: true }) });
       await load();
     } catch (value) {
       setError(value);
@@ -66,11 +106,59 @@ export function SettingsPage() {
         <section className="settings-section">
           <div className="section-heading">
             <div>
-              <h2>Email domain</h2>
-              <p>The single domain accepted by the email worker.</p>
+              <h2>Email domains</h2>
+              <p>
+                Each domain needs its Cloudflare Email Routing catch-all pointed at the email
+                worker.
+              </p>
             </div>
           </div>
-          <div className="read-only-value">{settings.emailDomain}</div>
+          <div className="destination-list">
+            {settings.domains.map((domain) => (
+              <div key={domain.id}>
+                <span>
+                  <strong>{domain.domain}</strong>
+                </span>
+                <span>
+                  {domain.isDefault ? (
+                    <Badge tone="success">default</Badge>
+                  ) : (
+                    <IconButton label="Set as default" onClick={() => setDefaultDomain(domain.id)}>
+                      <Star size={15} />
+                    </IconButton>
+                  )}
+                  {settings.domains.length > 1 ? (
+                    <IconButton label="Remove domain" onClick={() => removeDomain(domain.id)}>
+                      <Trash2 size={15} />
+                    </IconButton>
+                  ) : null}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="inline-form">
+            <input
+              type="text"
+              value={newDomain}
+              onChange={(event) => setNewDomain(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void addDomain();
+                }
+              }}
+              placeholder="additional.example.com"
+              aria-label="New domain"
+            />
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => void addDomain()}
+            >
+              Add domain
+            </button>
+          </div>
         </section>
         <section className="settings-section">
           <div className="section-heading">

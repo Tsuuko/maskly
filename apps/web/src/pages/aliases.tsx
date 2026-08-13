@@ -340,6 +340,7 @@ function AliasDialog({
   const [siteUrl, setSiteUrl] = useState(alias?.siteUrl ?? "");
   const [note, setNote] = useState(alias?.note ?? "");
   const [destinationIds, setDestinationIds] = useState<string[]>(alias?.destinationIds ?? []);
+  const [domain, setDomain] = useState(alias?.domain ?? "");
   const [siteNameTouched, setSiteNameTouched] = useState(false);
   const [labelTouched, setLabelTouched] = useState(!!alias?.label);
   useEffect(() => {
@@ -354,6 +355,8 @@ function AliasDialog({
               : value.defaultSiteRandomLength,
           );
           if (value.defaultDestinationId) setDestinationIds([value.defaultDestinationId]);
+          const defaultDomain = value.domains.find((item) => item.isDefault) ?? value.domains[0];
+          if (defaultDomain && !alias) setDomain(defaultDomain.domain);
         }
       })
       .catch(setError);
@@ -379,6 +382,7 @@ function AliasDialog({
             generationMode: mode,
             siteName,
             localPart,
+            ...(settings && settings.domains.length > 1 && domain ? { domain } : {}),
             randomLength,
             destinationIds,
             label,
@@ -402,6 +406,18 @@ function AliasDialog({
         {error ? <ErrorNotice error={error} /> : null}
         {!alias ? (
           <>
+            {settings && settings.domains.length > 1 ? (
+              <Field label="Domain">
+                <select value={domain} onChange={(e) => setDomain(e.target.value)}>
+                  {settings.domains.map((item) => (
+                    <option key={item.id} value={item.domain}>
+                      {item.domain}
+                      {item.isDefault ? " (default)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : null}
             <Field label="Generation mode">
               <div className="segmented">
                 {(["site_random", "random", "manual"] as const).map((value) => (

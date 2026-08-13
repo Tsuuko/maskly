@@ -1,20 +1,41 @@
 import {
   type DestinationStatus,
+  type Domain,
   GENERATION_MODES,
   MAX_BLOCKED_SENDERS_PER_TYPE,
   normalizeBlockedSenderAddress,
   normalizeBlockedSenderDomain,
+  normalizeDomain,
   normalizeSubjectPattern,
   parseJsonArray,
   randomId,
   validateBlockedSenderAddress,
   validateBlockedSenderDomain,
+  validateDomain,
   validateRandomLength,
   validateSubjectPattern,
 } from "@maskly/shared";
 import { Hono } from "hono";
 import { ApiError, asRecord, ok, optionalString, placeholders, stringArray } from "../http.js";
 import type { AppBindings } from "../types.js";
+
+type DomainRow = {
+  id: string;
+  domain: string;
+  is_default: number;
+  created_at: string;
+  updated_at: string;
+};
+
+function mapDomain(row: DomainRow): Domain {
+  return {
+    id: row.id,
+    domain: row.domain,
+    isDefault: row.is_default === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
 
 type SettingsRow = {
   default_destination_id: string | null;
@@ -56,8 +77,13 @@ settingsRoutes.get("/settings", async (c) => {
     ).all<DestinationRow>(),
   ]);
   if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
+  const domainRows = await c.env.DB.prepare(
+    "SELECT id, domain, is_default, created_at, updated_at FROM domains ORDER BY is_default DESC, domain",
+  ).all<DomainRow>();
+  const domains = domainRows.results.map(mapDomain);
   return ok(c, {
-    emailDomain: c.env.MASKLY_EMAIL_DOMAIN,
+    domains,
+    defaultDomainId: domains.find((domain) => domain.isDefault)?.id ?? null,
     emailWorkerMetricsUrl: `https://dash.cloudflare.com/${encodeURIComponent(c.env.CLOUDFLARE_ACCOUNT_ID)}/workers/services/view/maskly-email/production/metrics`,
     defaultDestinationId: settings.default_destination_id,
     catchAllDestinationIds: parseJsonArray(settings.catch_all_destination_ids),
@@ -205,6 +231,68 @@ settingsRoutes.post("/destinations/sync", async (c) => {
   );
   await c.env.DB.batch(statements);
   return ok(c, { syncedAt, count: addresses.length });
+});
+
+// --- Domains -----------------------------------------------------------------
+// Manual domain registration. Adding a domain here only makes the app accept
+// mail for it once Cloudflare Email Routing's catch-all for that domain points
+// at the email worker (the manual Cloudflare step is unavoidable).
+
+settingsRoutes.post("/domains", async (c) => {
+  const body = asRecord(await c.req.json<unknown>());
+  if (typeof body.domain !== "string" || !body.domain.trim())
+    throw new ApiError(400, "INVALID_INPUT", "domain must be a non-empty string.");
+  const raw = body.domain;
+  const error = validateDomain(raw);
+  if (error) throw new ApiError(400, "INVALID_DOMAIN", error);
+  const domain = normalizeDomain(raw);
+  const id = randomId("dom");
+  const now = new Date().toISOString();
+  // First domain becomes the default; later additions stay non-default.
+  const row = await c.env.DB.prepare(
+    "INSERT INTO domains (id, domain, is_default, created_at, updated_at) SELECT ?, ?, CASE WHEN EXISTS (SELECT 1 FROM domains) THEN 0 ELSE 1 END, ?, ? WHERE NOT EXISTS (SELECT 1 FROM domains WHERE domain = ? COLLATE NOCASE) RETURNING id",
+  )
+    .bind(id, domain, now, now, domain)
+    .first<{ id: string }>();
+  if (!row) throw new ApiError(409, "DOMAIN_ALREADY_EXISTS", "Domain already registered.");
+  return ok(c, { id: row.id, domain }, 201);
+});
+
+settingsRoutes.delete("/domains/:id", async (c) => {
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare("SELECT id, is_default FROM domains WHERE id = ?")
+    .bind(id)
+    .first<{ id: string; is_default: number }>();
+  if (!row) throw new ApiError(404, "DOMAIN_NOT_FOUND", "Domain not found.");
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM domains WHERE id = ?").bind(id),
+    // Promote another domain to default so alias creation always has one.
+    ...(row.is_default === 1
+      ? [
+          c.env.DB.prepare(
+            "UPDATE domains SET is_default = 1, updated_at = ? WHERE id = (SELECT id FROM domains ORDER BY created_at LIMIT 1)",
+          ).bind(new Date().toISOString()),
+        ]
+      : []),
+  ]);
+  return ok(c, { deleted: true });
+});
+
+settingsRoutes.patch("/domains/:id", async (c) => {
+  const body = asRecord(await c.req.json<unknown>());
+  if (body.isDefault !== true)
+    throw new ApiError(400, "INVALID_INPUT", "Only { isDefault: true } is supported.");
+  const id = c.req.param("id");
+  const now = new Date().toISOString();
+  const changes = await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE domains SET is_default = 0").bind(),
+    c.env.DB.prepare("UPDATE domains SET is_default = 1, updated_at = ? WHERE id = ?").bind(
+      now,
+      id,
+    ),
+  ]);
+  if (!changes[1]?.meta.changes) throw new ApiError(404, "DOMAIN_NOT_FOUND", "Domain not found.");
+  return ok(c, { updated: true });
 });
 
 export async function fetchCloudflareAddresses(

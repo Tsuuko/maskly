@@ -8,13 +8,13 @@ import {
   saveResult,
   saveSenderRejection,
 } from "./persistence.js";
-import { decideRoute, parseRecipient } from "./routing.js";
+import { decideRoute, isAcceptedDomain, parseRecipient } from "./routing.js";
 import type { DeliverySummary, Env, RoutingDecision } from "./types.js";
 
 export default {
   async email(message, env): Promise<void> {
     const recipient = parseRecipient(message.to);
-    if (!recipient || recipient.domain !== env.MASKLY_EMAIL_DOMAIN.trim().toLowerCase()) {
+    if (!recipient || !(await isAcceptedDomain(env.DB, recipient.domain))) {
       message.setReject("Address not available");
       await saveDomainMismatch(env.DB, {
         rcptTo: message.to.toLowerCase(),
@@ -28,8 +28,12 @@ export default {
     const headerFrom = senderFromHeader(message.headers.get("from"));
     let route: RoutingDecision;
     try {
-      route = await decideRoute(env.DB, recipient.localPart, [message.from, headerFrom], () =>
-        decodedHeader(message.headers.get("subject")),
+      route = await decideRoute(
+        env.DB,
+        recipient.localPart,
+        recipient.domain,
+        [message.from, headerFrom],
+        () => decodedHeader(message.headers.get("subject")),
       );
     } catch (error) {
       logError("D1_LOOKUP_FAILED", error);
