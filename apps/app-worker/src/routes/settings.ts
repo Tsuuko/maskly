@@ -23,6 +23,7 @@ type DomainRow = {
   id: string;
   domain: string;
   is_default: number;
+  verified: number;
   created_at: string;
   updated_at: string;
 };
@@ -32,6 +33,7 @@ function mapDomain(row: DomainRow): Domain {
     id: row.id,
     domain: row.domain,
     isDefault: row.is_default === 1,
+    verified: row.verified === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -78,7 +80,7 @@ settingsRoutes.get("/settings", async (c) => {
   ]);
   if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
   const domainRows = await c.env.DB.prepare(
-    "SELECT id, domain, is_default, created_at, updated_at FROM domains ORDER BY is_default DESC, domain",
+    "SELECT id, domain, is_default, verified, created_at, updated_at FROM domains ORDER BY is_default DESC, domain",
   ).all<DomainRow>();
   const domains = domainRows.results.map(mapDomain);
   return ok(c, {
@@ -301,27 +303,46 @@ settingsRoutes.patch("/domains/:id", async (c) => {
 });
 
 settingsRoutes.post("/domains/sync", async (c) => {
-  const domains = await fetchRoutingDomains(
+  const verifiedDomains = await fetchRoutingDomains(
     c.env.CLOUDFLARE_ACCOUNT_ID,
     c.env.EMAIL_WORKER_NAME,
     c.env.EMAIL_ROUTING_API_TOKEN,
   );
-  const existing = await c.env.DB.prepare("SELECT domain FROM domains").all<{ domain: string }>();
+  const verifiedSet = new Set(verifiedDomains);
+  const existing = await c.env.DB.prepare("SELECT id, domain FROM domains").all<{
+    id: string;
+    domain: string;
+  }>();
   const existingSet = new Set(existing.results.map((row) => row.domain.toLowerCase()));
-  const toAdd = domains.filter((domain) => !existingSet.has(domain));
   const syncedAt = new Date().toISOString();
+  // Refresh each domain's verified flag from Cloudflare; insert any new ones.
   // Additive only: sync never removes a domain or changes the default, so a
   // disabled catch-all or manual removal never orphans existing aliases.
-  if (toAdd.length) {
-    await c.env.DB.batch(
-      toAdd.map((domain) =>
-        c.env.DB.prepare(
-          "INSERT INTO domains (id, domain, is_default, created_at, updated_at) VALUES (?, ?, 0, ?, ?)",
-        ).bind(randomId("dom"), domain, syncedAt, syncedAt),
-      ),
+  const statements: D1PreparedStatement[] = existing.results.map((row) =>
+    c.env.DB.prepare("UPDATE domains SET verified = ?, updated_at = ? WHERE id = ?").bind(
+      verifiedSet.has(row.domain.toLowerCase()) ? 1 : 0,
+      syncedAt,
+      row.id,
+    ),
+  );
+  const added = verifiedDomains.filter((domain) => !existingSet.has(domain));
+  for (const domain of added) {
+    statements.push(
+      c.env.DB.prepare(
+        "INSERT INTO domains (id, domain, is_default, verified, created_at, updated_at) VALUES (?, ?, 0, 1, ?, ?)",
+      ).bind(randomId("dom"), domain, syncedAt, syncedAt),
     );
   }
-  return ok(c, { syncedAt, count: domains.length, added: toAdd.length });
+  if (statements.length) await c.env.DB.batch(statements);
+  const unverified = existing.results.filter(
+    (row) => !verifiedSet.has(row.domain.toLowerCase()),
+  ).length;
+  return ok(c, {
+    syncedAt,
+    count: verifiedDomains.length,
+    added: added.length,
+    unverified,
+  });
 });
 
 export async function fetchCloudflareAddresses(

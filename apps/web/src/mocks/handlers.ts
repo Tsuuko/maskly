@@ -140,6 +140,10 @@ function defaultDomain() {
   );
 }
 
+// Domains the mock pretends Cloudflare confirms via catch-all. Domains outside
+// this set are flagged unverified after a sync.
+const MOCK_VERIFIED_DOMAINS = ["alias.maskly.test", "extra.example.com", "synced.example.com"];
+
 function resolveDomain(body: JsonRecord) {
   const requested = typeof body.domain === "string" ? body.domain : null;
   if (requested) {
@@ -311,6 +315,7 @@ export const handlers = [
       id: `dom_${Math.random().toString(36).slice(2, 10)}`,
       domain,
       isDefault: first,
+      verified: true,
       createdAt: now,
       updatedAt: now,
     };
@@ -341,22 +346,33 @@ export const handlers = [
   }),
 
   http.post(`${API}/domains/sync`, () => {
-    // Simulate Cloudflare reporting one extra domain whose catch-all points here.
-    const found = "synced.example.com";
-    const existed = mockState.settings.domains.some((entry) => entry.domain === found);
-    const added = [];
-    if (!existed) {
-      const now = new Date().toISOString();
-      mockState.settings.domains.push({
-        id: `dom_${Math.random().toString(36).slice(2, 10)}`,
-        domain: found,
-        isDefault: false,
-        createdAt: now,
-        updatedAt: now,
-      });
-      added.push(found);
+    const now = new Date().toISOString();
+    const confirmed = new Set(MOCK_VERIFIED_DOMAINS);
+    let added = 0;
+    let unverified = 0;
+    for (const entry of mockState.settings.domains) {
+      entry.verified = confirmed.has(entry.domain);
+      if (!entry.verified) unverified += 1;
     }
-    return ok({ syncedAt: new Date().toISOString(), count: 1, added: added.length });
+    for (const domain of MOCK_VERIFIED_DOMAINS) {
+      if (!mockState.settings.domains.some((entry) => entry.domain === domain)) {
+        mockState.settings.domains.push({
+          id: `dom_${Math.random().toString(36).slice(2, 10)}`,
+          domain,
+          isDefault: false,
+          verified: true,
+          createdAt: now,
+          updatedAt: now,
+        });
+        added += 1;
+      }
+    }
+    return ok({
+      syncedAt: now,
+      count: MOCK_VERIFIED_DOMAINS.length,
+      added,
+      unverified,
+    });
   }),
 
   http.get(`${API}/aliases/export`, ({ request }) => {

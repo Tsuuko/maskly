@@ -1,5 +1,5 @@
 import type { GenerationMode, Settings } from "@maskly/shared";
-import { Check, RefreshCw, Save, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, RefreshCw, Save, Star, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { Badge, ErrorNotice, Field, formatDate, IconButton, Loading } from "../components.js";
@@ -122,6 +122,11 @@ export function SettingsPage() {
                       <Star size={15} />
                     </IconButton>
                   )}
+                  {!domain.verified ? (
+                    <IconButton label="Catch-all is not pointing at the email worker" disabled>
+                      <AlertTriangle size={15} />
+                    </IconButton>
+                  ) : null}
                   {settings.domains.length > 1 ? (
                     <IconButton label="Remove domain" onClick={() => removeDomain(domain.id)}>
                       <Trash2 size={15} />

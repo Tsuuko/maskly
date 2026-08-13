@@ -115,6 +115,7 @@ export type Domain = {
   id: string;
   domain: string;
   isDefault: boolean;
+  verified: boolean;
   createdAt: string;
   updatedAt: string;
 };

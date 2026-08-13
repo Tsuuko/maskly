@@ -68,36 +68,36 @@ describe("Web API mocks", () => {
   });
 
   it("manages email domains and resolves them when creating aliases", async () => {
-    // Initial mock state has a single default domain.
-    expect(mockState.settings.domains).toHaveLength(1);
+    // Initial mock state has three domains; alias.maskly.test is the default.
+    expect(mockState.settings.domains).toHaveLength(3);
 
-    // Adding a second domain keeps it non-default.
+    // Adding a new domain keeps it non-default.
     const added = await request("/api/domains", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ domain: "extra.example.com" }),
+      body: JSON.stringify({ domain: "added.example.com" }),
     });
     expect(added.status).toBe(201);
-    expect(mockState.settings.domains).toHaveLength(2);
-    const extra = mockState.settings.domains.find((d) => d.domain === "extra.example.com");
-    expect(extra?.isDefault).toBe(false);
+    expect(mockState.settings.domains).toHaveLength(4);
+    const target = mockState.settings.domains.find((d) => d.domain === "added.example.com");
+    expect(target?.isDefault).toBe(false);
 
     // Duplicate add (case-insensitive) is rejected.
     const dup = await request("/api/domains", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ domain: "EXTRA.example.com" }),
+      body: JSON.stringify({ domain: "ADDED.example.com" }),
     });
     expect(dup.status).toBe(409);
 
-    // Promote the extra domain to default.
-    const patched = await request(`/api/domains/${extra?.id}`, {
+    // Promote the new domain to default.
+    const patched = await request(`/api/domains/${target?.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isDefault: true }),
     });
     expect(patched.ok).toBe(true);
-    expect(mockState.settings.domains.find((d) => d.isDefault)?.id).toBe(extra?.id);
+    expect(mockState.settings.domains.find((d) => d.isDefault)?.id).toBe(target?.id);
 
     // Creating an alias without a domain uses the current default.
     const implicit = await request("/api/aliases", {
@@ -109,7 +109,7 @@ describe("Web API mocks", () => {
         destinationIds: ["dst_main"],
       }),
     });
-    expect((await implicit.json()).data.fullAddress).toBe("implicit@extra.example.com");
+    expect((await implicit.json()).data.fullAddress).toBe("implicit@added.example.com");
 
     // Creating with an explicit domain overrides the default.
     const explicit = await request("/api/aliases", {
@@ -124,26 +124,25 @@ describe("Web API mocks", () => {
     });
     expect((await explicit.json()).data.fullAddress).toBe("explicit@alias.maskly.test");
 
-    // Deleting the current default promotes the remaining domain.
-    const deleted = await request(`/api/domains/${extra?.id}`, { method: "DELETE" });
+    // Deleting the current default promotes another domain.
+    const deleted = await request(`/api/domains/${target?.id}`, { method: "DELETE" });
     expect(deleted.ok).toBe(true);
-    expect(mockState.settings.domains).toHaveLength(1);
-    expect(mockState.settings.domains[0]?.isDefault).toBe(true);
+    expect(mockState.settings.domains).toHaveLength(3);
     expect(mockState.settings.domains.find((d) => d.isDefault)?.id).toBe(
       mockState.settings.domains[0]?.id,
     );
   });
 
   it("syncs domains from Cloudflare additively", async () => {
-    expect((await (await request("/api/settings")).json()).data.domains).toHaveLength(1);
+    expect((await (await request("/api/settings")).json()).data.domains).toHaveLength(3);
 
     const synced = (await (await request("/api/domains/sync", { method: "POST" })).json()).data;
     expect(synced.added).toBe(1);
+    expect(synced.unverified).toBe(1); // mohu2.dev is not confirmed by catch-all
 
-    const domains = (await (await request("/api/settings")).json()).data.domains.map(
-      (d: { domain: string }) => d.domain,
-    );
-    expect(domains).toContain("synced.example.com");
+    const after = (await (await request("/api/settings")).json()).data.domains;
+    expect(after.map((d: { domain: string }) => d.domain)).toContain("synced.example.com");
+    expect(after.find((d: { domain: string }) => d.domain === "mohu2.dev")?.verified).toBe(false);
 
     // re-sync does not duplicate
     expect((await (await request("/api/domains/sync", { method: "POST" })).json()).data.added).toBe(
