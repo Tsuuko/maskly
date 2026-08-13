@@ -349,10 +349,8 @@ export const handlers = [
     const now = new Date().toISOString();
     const confirmed = new Set(MOCK_VERIFIED_DOMAINS);
     let added = 0;
-    let unverified = 0;
     for (const entry of mockState.settings.domains) {
       entry.verified = confirmed.has(entry.domain);
-      if (!entry.verified) unverified += 1;
     }
     for (const domain of MOCK_VERIFIED_DOMAINS) {
       if (!mockState.settings.domains.some((entry) => entry.domain === domain)) {
@@ -371,7 +369,6 @@ export const handlers = [
       syncedAt: now,
       count: MOCK_VERIFIED_DOMAINS.length,
       added,
-      unverified,
     });
   }),
 

@@ -117,7 +117,6 @@ export function SettingsPage() {
                     <span
                       className="domain-warning"
                       role="img"
-                      title="Catch-all is not pointing at the email worker"
                       aria-label="Catch-all is not pointing at the email worker"
                     >
                       <AlertTriangle size={15} />

@@ -138,7 +138,6 @@ describe("Web API mocks", () => {
 
     const synced = (await (await request("/api/domains/sync", { method: "POST" })).json()).data;
     expect(synced.added).toBe(1);
-    expect(synced.unverified).toBe(1); // mohu2.dev is not confirmed by catch-all
 
     const after = (await (await request("/api/settings")).json()).data.domains;
     expect(after.map((d: { domain: string }) => d.domain)).toContain("synced.example.com");

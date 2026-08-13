@@ -334,14 +334,10 @@ settingsRoutes.post("/domains/sync", async (c) => {
     );
   }
   if (statements.length) await c.env.DB.batch(statements);
-  const unverified = existing.results.filter(
-    (row) => !verifiedSet.has(row.domain.toLowerCase()),
-  ).length;
   return ok(c, {
     syncedAt,
     count: verifiedDomains.length,
     added: added.length,
-    unverified,
   });
 });
 
