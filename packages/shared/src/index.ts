@@ -53,6 +53,7 @@ export type Alias = {
   siteUrl: string | null;
   siteKey: string | null;
   note: string | null;
+  blockedSubjectPatterns: string[];
   status: AliasStatus;
   generationMode: GenerationMode;
   randomLength: number | null;

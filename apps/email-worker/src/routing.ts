@@ -14,6 +14,7 @@ type RoutingContextRow = {
   blocked_sender_addresses: string;
   blocked_sender_domains: string;
   blocked_subject_patterns: string;
+  alias_blocked_subject_patterns: string | null;
 };
 
 export function parseRecipient(address: string): { localPart: string; domain: string } | null {
@@ -63,7 +64,7 @@ export async function decideRoute(
 ): Promise<RoutingDecision> {
   const context = await db
     .prepare(
-      `SELECT a.id, a.local_part, a.status, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains, s.blocked_subject_patterns FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE AND a.domain = ? COLLATE NOCASE WHERE s.id = 1`,
+      `SELECT a.id, a.local_part, a.status, a.blocked_subject_patterns AS alias_blocked_subject_patterns, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains, s.blocked_subject_patterns FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE AND a.domain = ? COLLATE NOCASE WHERE s.id = 1`,
     )
     .bind(localPart, domain)
     .first<RoutingContextRow>();
@@ -85,6 +86,10 @@ export async function decideRoute(
   const catchAllIds = parseJsonArray(context.catch_all_destination_ids);
   if (alias?.status === "deleted") return catchAllRoute(db, alias.id, "deleted", catchAllIds);
   if (alias) {
+    const aliasPatterns = parseJsonArray(context.alias_blocked_subject_patterns);
+    if (aliasPatterns.length && subjectBlocked(readSubject(), aliasPatterns)) {
+      return rejected(alias.id, "registered", "SUBJECT_BLOCKED");
+    }
     const destinations = await db
       .prepare(
         `SELECT d.id, d.email FROM alias_destinations ad JOIN destinations d ON d.id = ad.destination_id WHERE ad.alias_id = ? AND d.status = 'verified' ORDER BY d.email`,

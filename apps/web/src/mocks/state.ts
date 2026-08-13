@@ -30,6 +30,7 @@ function alias(
     siteUrl: options.siteUrl ?? null,
     siteKey: options.siteKey ?? null,
     note: options.note ?? null,
+    blockedSubjectPatterns: options.blockedSubjectPatterns ?? [],
     status,
     generationMode: options.generationMode ?? "site_random",
     randomLength: options.randomLength !== undefined ? options.randomLength : 6,
@@ -52,6 +53,7 @@ const initialAliases: Alias[] = [
     receiveCount: 48,
     destinationIds: ["dst_main", "dst_archive"],
     destinations: [mainDestination, archiveDestination],
+    blockedSubjectPatterns: ["newsletter", "unsubscribe"],
   }),
   alias("als_github", "github-p7m2qx", "active", {
     label: "GitHub",
@@ -64,6 +66,7 @@ const initialAliases: Alias[] = [
     siteKey: "example-bank.jp",
     note: "Statements and security alerts",
     receiveCount: 7,
+    blockedSubjectPatterns: ["campaign", "promotion"],
   }),
   alias("als_old", "old-shop-v3t6aa", "disabled", {
     label: "Old shop",

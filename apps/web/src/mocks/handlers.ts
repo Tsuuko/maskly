@@ -534,6 +534,12 @@ export const handlers = [
     ) {
       return fail(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     }
+    const blockedSubjectPatterns =
+      body.blockedSubjectPatterns === undefined
+        ? []
+        : subjectPatternArray(body.blockedSubjectPatterns);
+    if (!blockedSubjectPatterns)
+      return fail(400, "INVALID_SUBJECT_PATTERN", "Invalid subject pattern list.");
     const now = new Date().toISOString();
     const alias: Alias = {
       id: randomId("als"),
@@ -544,6 +550,7 @@ export const handlers = [
       siteUrl,
       siteKey,
       note: optionalString(body.note) ?? null,
+      blockedSubjectPatterns,
       status: "active",
       generationMode: mode,
       randomLength,
@@ -610,6 +617,11 @@ export const handlers = [
         return fail(400, "DESTINATION_REQUIRED", "At least one verified destination is required.");
       }
       destinationIds = verifiedIds;
+    }
+    if (body.blockedSubjectPatterns !== undefined) {
+      const patterns = subjectPatternArray(body.blockedSubjectPatterns);
+      if (!patterns) return fail(400, "INVALID_SUBJECT_PATTERN", "Invalid subject pattern list.");
+      alias.blockedSubjectPatterns = patterns;
     }
     alias.status = nextStatus;
     alias.localPart = nextLocalPart;
