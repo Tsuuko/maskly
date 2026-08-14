@@ -13,7 +13,7 @@ extensionRoutes.get("/extension/site", async (c) => {
   if (!url) throw new ApiError(400, "URL_REQUIRED", "Current page URL is required.");
   const siteKey = siteKeyFromUrl(url);
   if (!siteKey) throw new ApiError(400, "INVALID_URL", "Current page URL is invalid.");
-  const [rows, settings, counter] = await Promise.all([
+  const [rows, settings, counter, domains] = await Promise.all([
     c.env.DB.prepare(
       `${ALIAS_SELECT} WHERE a.site_key = ? AND a.status = 'active' ORDER BY a.created_at DESC`,
     )
@@ -29,6 +29,9 @@ extensionRoutes.get("/extension/site", async (c) => {
     c.env.DB.prepare("SELECT next_number FROM alias_generation_counters WHERE site_key = ?")
       .bind(siteKey)
       .first<{ next_number: number }>(),
+    c.env.DB.prepare(
+      "SELECT domain FROM domains ORDER BY is_default DESC, domain",
+    ).all<{ domain: string }>(),
   ]);
   return ok(c, {
     siteKey,
@@ -36,6 +39,7 @@ extensionRoutes.get("/extension/site", async (c) => {
     aliases: rows.results.map((row) => mapAlias(row)),
     defaults: settings,
     nextNumber: counter?.next_number ?? 1,
+    domains: domains.results.map((row) => row.domain),
   });
 });
 
@@ -72,6 +76,7 @@ extensionRoutes.post("/extension/aliases", async (c) => {
     siteUrl: body.siteUrl,
     siteKey,
     label: siteLabelFromKey(siteKey),
+    ...(typeof body.domain === "string" && body.domain ? { domain: body.domain } : {}),
   };
   return aliasRoutes.request(
     "/aliases",

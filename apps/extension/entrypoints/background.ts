@@ -28,6 +28,7 @@ async function handle(message: { type: string; [key: string]: unknown }) {
         siteUrl: message.url,
         generationMode: message.mode,
         randomLength: message.length,
+        domain: message.domain,
       }),
     });
   if (message.type === "edit")

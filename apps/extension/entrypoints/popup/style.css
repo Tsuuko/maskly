@@ -87,6 +87,32 @@ header button,
   color: #087653;
   font-size: 15px;
 }
+.domain {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.domain span {
+  color: #69766f;
+  font-size: 12px;
+  font-weight: 700;
+}
+.domain select {
+  min-height: 32px;
+  padding: 4px 7px;
+  border: 1px solid #cad4cf;
+  border-radius: 4px;
+  color: #19231e;
+  background: white;
+  outline: 0;
+  font-size: 13px;
+}
+.domain select:focus {
+  border-color: #49a786;
+  box-shadow: 0 0 0 3px #22a87918;
+}
 .actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -11,12 +11,14 @@ type Site = {
   aliases: Alias[];
   defaults: { default_site_random_length: number; default_random_length: number };
   nextNumber: number;
+  domains: string[];
 };
 type AliasDraft = { localPart: string; label: string; note: string };
 
 function App() {
   const [url, setUrl] = useState("");
   const [site, setSite] = useState<Site | null>(null);
+  const [domain, setDomain] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -32,7 +34,9 @@ function App() {
       }
       setUrl(currentUrl);
       try {
-        setSite(await browser.runtime.sendMessage({ type: "site", url: currentUrl }));
+        const loaded = await browser.runtime.sendMessage({ type: "site", url: currentUrl });
+        setSite(loaded);
+        setDomain(loaded.domains[0] ?? "");
       } catch (value) {
         setError(value instanceof Error ? value.message : "Could not load this site.");
       }
@@ -46,6 +50,7 @@ function App() {
         type: "create",
         url,
         mode,
+        domain: domain || undefined,
         length:
           mode === "random"
             ? site?.defaults.default_random_length
@@ -160,6 +165,18 @@ function App() {
               </div>
             ) : null}
           </section>
+          {site?.domains.length ? (
+            <label className="domain">
+              <span>Domain</span>
+              <select value={domain} onChange={(event) => setDomain(event.target.value)}>
+                {site.domains.map((item) => (
+                  <option key={item} value={item}>
+                    @{item}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {error ? <p className="error">{error}</p> : null}
           <div className="actions">
             <button type="button" disabled={busy || !site} onClick={() => create("site_random")}>
