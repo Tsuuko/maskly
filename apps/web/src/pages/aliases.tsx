@@ -62,11 +62,6 @@ export function AliasesPage() {
     }
   }
   async function mutate(alias: Alias, action: "toggle" | "delete" | "restore" | "permanent") {
-    if (
-      action === "permanent" &&
-      !confirm(`Permanently delete ${alias.fullAddress}? This cannot be undone.`)
-    )
-      return;
     const path = action === "permanent" ? `/aliases/${alias.id}/permanent` : `/aliases/${alias.id}`;
     const init =
       action === "delete" || action === "permanent"
@@ -101,9 +96,6 @@ export function AliasesPage() {
   async function bulkDelete() {
     const ids = [...selected];
     if (!ids.length) return;
-    if (status === "deleted") {
-      if (!confirm(`Permanently delete ${ids.length} aliases? This cannot be undone.`)) return;
-    } else if (!confirm(`Delete ${ids.length} aliases?`)) return;
     try {
       await Promise.all(
         ids.map((id) =>
