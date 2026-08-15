@@ -268,3 +268,132 @@ export function siteKeyFromUrl(url: string): string {
 export function siteLabelFromKey(siteKey: string): string {
   return siteKey.split(".")[0] ?? siteKey;
 }
+
+export type AliasCreationError = { status: 400 | 409; code: string; message: string };
+
+export type AliasCreationInput = {
+  mode: GenerationMode;
+  destinationIds: string[];
+  randomLength: number | null;
+  siteUrl: string | null;
+  siteKey: string | null;
+  siteName: string | undefined;
+  sequenceKey: string | null;
+  incrementalPrefix: boolean | undefined;
+  blockedSubjectPatterns: string[];
+  label: string | null;
+  note: string | null;
+  localPart: string | undefined;
+};
+
+/** Shared request validation for alias creation. Used by the app worker routes
+ * and the web MSW mocks so both reject the same input the same way. IO-bound
+ * checks (verified destinations, settings defaults, domain registry) stay with
+ * the caller. */
+export function validateAliasCreation(
+  body: Record<string, unknown>,
+): { error: AliasCreationError } | { input: AliasCreationInput } {
+  const err = (status: 400 | 409, code: string, message: string) => ({
+    error: { status, code, message },
+  });
+
+  if (
+    typeof body.generationMode !== "string" ||
+    !GENERATION_MODES.includes(body.generationMode as GenerationMode)
+  )
+    return err(400, "INVALID_GENERATION_MODE", "Invalid generation mode.");
+  const mode = body.generationMode as GenerationMode;
+
+  if (
+    !Array.isArray(body.destinationIds) ||
+    !body.destinationIds.every((item) => typeof item === "string")
+  )
+    return err(400, "INVALID_INPUT", "destinationIds must be an array of strings.");
+  const destinationIds = [...new Set(body.destinationIds)];
+  if (!destinationIds.length)
+    return err(400, "DESTINATION_REQUIRED", "At least one destination is required.");
+
+  const text: Partial<Record<"label" | "siteUrl" | "siteKey" | "note", string | null>> = {};
+  for (const name of ["label", "siteUrl", "siteKey", "note"] as const) {
+    const value = body[name];
+    if (value === undefined) continue;
+    if (value === null || value === "") text[name] = null;
+    else if (typeof value !== "string")
+      return err(400, "INVALID_INPUT", `${name} must be a string or null.`);
+    else text[name] = value.trim();
+  }
+
+  const randomLength =
+    mode === "manual" ? null : (body.randomLength ?? (mode === "site_random" ? 6 : 12));
+  if (
+    randomLength !== null &&
+    (typeof randomLength !== "number" || validateRandomLength(randomLength))
+  )
+    return err(400, "INVALID_RANDOM_LENGTH", "Random length must be between 4 and 32.");
+
+  const siteUrl = text.siteUrl ?? null;
+  const siteKey = text.siteKey ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null);
+  const siteName = typeof body.siteName === "string" ? body.siteName : undefined;
+  if (mode === "site_random" && !siteName?.trim())
+    return err(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
+  if (body.incrementalPrefix !== undefined && typeof body.incrementalPrefix !== "boolean")
+    return err(400, "INVALID_INPUT", "incrementalPrefix must be a boolean.");
+  const sequenceKey =
+    mode === "site_random" ? siteGenerationKey(siteKey ?? undefined, siteName) : null;
+  if (mode === "site_random" && !sequenceKey)
+    return err(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
+
+  const rawPatterns = body.blockedSubjectPatterns === undefined ? [] : body.blockedSubjectPatterns;
+  if (!Array.isArray(rawPatterns) || !rawPatterns.every((item) => typeof item === "string"))
+    return err(400, "INVALID_INPUT", "blockedSubjectPatterns must be an array of strings.");
+  if (rawPatterns.length > MAX_BLOCKED_SENDERS_PER_TYPE)
+    return err(
+      400,
+      "TOO_MANY_BLOCKED_SENDERS",
+      `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} subject patterns are allowed.`,
+    );
+  const blockedSubjectPatterns = [...new Set(rawPatterns)]
+    .map(normalizeSubjectPattern)
+    .filter(Boolean);
+  if (blockedSubjectPatterns.length > MAX_BLOCKED_SENDERS_PER_TYPE)
+    return err(
+      400,
+      "TOO_MANY_BLOCKED_SENDERS",
+      `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} subject patterns are allowed.`,
+    );
+  for (const value of blockedSubjectPatterns) {
+    const error = validateSubjectPattern(value);
+    if (error) return err(400, "INVALID_BLOCKED_SUBJECT", `${value}: ${error}`);
+  }
+  blockedSubjectPatterns.sort();
+
+  const localPart = typeof body.localPart === "string" ? body.localPart : undefined;
+  if (mode === "manual" && !localPart?.trim())
+    return err(400, "INVALID_INPUT", "localPart is required.");
+
+  return {
+    input: {
+      mode,
+      destinationIds,
+      randomLength,
+      siteUrl,
+      siteKey,
+      siteName,
+      sequenceKey,
+      incrementalPrefix: body.incrementalPrefix as boolean | undefined,
+      blockedSubjectPatterns,
+      label: text.label ?? null,
+      note: text.note ?? null,
+      localPart,
+    },
+  };
+}
+
+/** Maps a generateLocalPart/normalizeLocalPart failure to the API error shape
+ * both the worker and the mocks return. */
+export function aliasLocalPartError(error: unknown): AliasCreationError {
+  const message = error instanceof Error ? error.message : "Invalid alias.";
+  if (message.includes("exceeds the configured random length"))
+    return { status: 409, code: "ALIAS_GENERATION_FAILED", message };
+  return { status: 400, code: "INVALID_LOCAL_PART", message };
+}

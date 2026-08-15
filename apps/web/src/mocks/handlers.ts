@@ -2,6 +2,7 @@ import {
   ALIAS_STATUSES,
   type Alias,
   type AliasStatus,
+  aliasLocalPartError,
   GENERATION_MODES,
   type GenerationMode,
   generateLocalPart,
@@ -11,8 +12,7 @@ import {
   normalizeLocalPart,
   normalizeSubjectPattern,
   randomId,
-  siteGenerationKey,
-  siteKeyFromUrl,
+  validateAliasCreation,
   validateBlockedSenderAddress,
   validateBlockedSenderDomain,
   validateLocalPart,
@@ -468,47 +468,25 @@ export const handlers = [
   http.post(`${API}/aliases`, async ({ request }) => {
     const body = await bodyOf(request);
     if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
-    const invalidField = invalidOptionalString(body, ["label", "siteUrl", "siteKey", "note"]);
-    if (invalidField)
-      return fail(400, "INVALID_INPUT", `${invalidField} must be a string or null.`);
+    const validated = validateAliasCreation(body);
+    if ("error" in validated) {
+      const { status, code, message } = validated.error;
+      return fail(status, code, message);
+    }
+    const input = validated.input;
+    const destinations = selectedDestinations(input.destinationIds);
     if (
-      typeof body.generationMode !== "string" ||
-      !GENERATION_MODES.includes(body.generationMode as GenerationMode)
+      destinations.filter((destination) => destination.status === "verified").length !==
+      input.destinationIds.length
     ) {
-      return fail(400, "INVALID_GENERATION_MODE", "Invalid generation mode.");
-    }
-    const mode = body.generationMode as GenerationMode;
-    const destinationIds = verifiedDestinationIds(body.destinationIds);
-    if (!destinationIds?.length) {
-      return fail(400, "DESTINATION_REQUIRED", "At least one verified destination is required.");
-    }
-    const randomLength =
-      mode === "manual" ? null : (body.randomLength ?? (mode === "site_random" ? 6 : 12));
-    if (
-      randomLength !== null &&
-      (typeof randomLength !== "number" || validateRandomLength(randomLength))
-    ) {
-      return fail(400, "INVALID_RANDOM_LENGTH", "Random length must be between 4 and 32.");
-    }
-    const siteUrl = optionalString(body.siteUrl) ?? null;
-    const siteKey = optionalString(body.siteKey) ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null);
-    const siteName = typeof body.siteName === "string" ? body.siteName : undefined;
-    if (mode === "site_random" && !siteName?.trim()) {
-      return fail(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
-    }
-    const sequenceKey =
-      mode === "site_random" ? siteGenerationKey(siteKey ?? undefined, siteName) : null;
-    if (body.incrementalPrefix !== undefined && typeof body.incrementalPrefix !== "boolean") {
-      return fail(400, "INVALID_INPUT", "incrementalPrefix must be a boolean.");
+      return fail(400, "DESTINATION_NOT_VERIFIED", "Every selected destination must be verified.");
     }
     const incrementalPrefix =
-      typeof body.incrementalPrefix === "boolean"
-        ? body.incrementalPrefix
-        : mockState.settings.defaultIncrementalPrefix;
+      input.incrementalPrefix ?? mockState.settings.defaultIncrementalPrefix;
     let sequence: number | undefined;
-    if (sequenceKey && incrementalPrefix) {
-      sequence = mockState.siteNumbering[sequenceKey]?.nextNumber ?? 1;
-      mockState.siteNumbering[sequenceKey] = {
+    if (input.sequenceKey && incrementalPrefix) {
+      sequence = mockState.siteNumbering[input.sequenceKey]?.nextNumber ?? 1;
+      mockState.siteNumbering[input.sequenceKey] = {
         nextNumber: sequence + 1,
         updatedAt: new Date().toISOString(),
       };
@@ -516,19 +494,16 @@ export const handlers = [
     let localPart: string;
     try {
       localPart =
-        mode === "manual"
-          ? normalizeLocalPart(typeof body.localPart === "string" ? body.localPart : "")
-          : generateLocalPart(mode, {
-              ...(siteName !== undefined ? { siteName } : {}),
-              randomLength: randomLength ?? 12,
-              ...(sequence !== undefined && incrementalPrefix ? { sequence } : {}),
+        input.mode === "manual"
+          ? normalizeLocalPart(input.localPart ?? "")
+          : generateLocalPart(input.mode, {
+              ...(input.siteName !== undefined ? { siteName: input.siteName } : {}),
+              randomLength: input.randomLength ?? 12,
+              ...(sequence !== undefined ? { sequence } : {}),
             });
     } catch (error) {
-      return fail(
-        400,
-        "INVALID_LOCAL_PART",
-        error instanceof Error ? error.message : "Invalid alias.",
-      );
+      const failure = aliasLocalPartError(error);
+      return fail(failure.status, failure.code, failure.message);
     }
     const validationError = validateLocalPart(localPart);
     if (validationError) return fail(400, "INVALID_LOCAL_PART", validationError);
@@ -538,28 +513,22 @@ export const handlers = [
     ) {
       return fail(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     }
-    const blockedSubjectPatterns =
-      body.blockedSubjectPatterns === undefined
-        ? []
-        : subjectPatternArray(body.blockedSubjectPatterns);
-    if (!blockedSubjectPatterns)
-      return fail(400, "INVALID_SUBJECT_PATTERN", "Invalid subject pattern list.");
     const now = new Date().toISOString();
     const alias: Alias = {
       id: randomId("als"),
       localPart,
       domain,
       fullAddress: `${localPart}@${domain}`,
-      label: optionalString(body.label) ?? null,
-      siteUrl,
-      siteKey,
-      note: optionalString(body.note) ?? null,
-      blockedSubjectPatterns,
+      label: input.label,
+      siteUrl: input.siteUrl,
+      siteKey: input.siteKey,
+      note: input.note,
+      blockedSubjectPatterns: input.blockedSubjectPatterns,
       status: "active",
-      generationMode: mode,
-      randomLength,
-      destinationIds,
-      destinations: selectedDestinations(destinationIds),
+      generationMode: input.mode,
+      randomLength: input.randomLength,
+      destinationIds: input.destinationIds,
+      destinations,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,

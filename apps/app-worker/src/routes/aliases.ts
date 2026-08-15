@@ -1,17 +1,14 @@
 import {
   ALIAS_STATUSES,
   type AliasStatus,
-  GENERATION_MODES,
-  type GenerationMode,
+  aliasLocalPartError,
   generateLocalPart,
   normalizeDomain,
   normalizeLocalPart,
   randomId,
-  siteGenerationKey,
-  siteKeyFromUrl,
+  validateAliasCreation,
   validateDomain,
   validateLocalPart,
-  validateRandomLength,
 } from "@maskly/shared";
 import { Hono } from "hono";
 import {
@@ -123,41 +120,17 @@ aliasRoutes.get("/aliases", async (c) => {
 
 aliasRoutes.post("/aliases", async (c) => {
   const body = asRecord(await c.req.json<unknown>());
-  const requestedMode = body.generationMode;
-  if (
-    typeof requestedMode !== "string" ||
-    !GENERATION_MODES.includes(requestedMode as GenerationMode)
-  ) {
-    throw new ApiError(400, "INVALID_GENERATION_MODE", "Invalid generation mode.");
+  const validated = validateAliasCreation(body);
+  if ("error" in validated) {
+    const { status, code, message } = validated.error;
+    throw new ApiError(status, code, message);
   }
-  const mode = requestedMode as GenerationMode;
-  const destinationIds = stringArray(body.destinationIds, "destinationIds");
-  if (destinationIds.length === 0)
-    throw new ApiError(400, "DESTINATION_REQUIRED", "At least one destination is required.");
-  await requireVerified(c.env.DB, destinationIds);
-  const randomLength =
-    mode === "manual" ? null : numberOr(body.randomLength, mode === "site_random" ? 6 : 12);
-  if (randomLength !== null && validateRandomLength(randomLength))
-    throw new ApiError(400, "INVALID_RANDOM_LENGTH", "Random length must be between 4 and 32.");
-  const siteUrl = optionalString(body.siteUrl, "siteUrl");
-  const siteKey =
-    optionalString(body.siteKey, "siteKey") ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null);
-  const blockedSubjectPatterns = subjectPatternList(
-    body.blockedSubjectPatterns === undefined
-      ? []
-      : subjectPatternInput(body.blockedSubjectPatterns),
-  );
-  const siteName = typeof body.siteName === "string" ? body.siteName : undefined;
-  if (mode === "site_random" && !siteName?.trim()) {
-    throw new ApiError(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
-  }
-  if (body.incrementalPrefix !== undefined && typeof body.incrementalPrefix !== "boolean") {
-    throw new ApiError(400, "INVALID_INPUT", "incrementalPrefix must be a boolean.");
-  }
+  const input = validated.input;
+  await requireVerified(c.env.DB, input.destinationIds);
   let incrementalPrefix = false;
-  if (mode === "site_random") {
-    if (typeof body.incrementalPrefix === "boolean") {
-      incrementalPrefix = body.incrementalPrefix;
+  if (input.mode === "site_random") {
+    if (typeof input.incrementalPrefix === "boolean") {
+      incrementalPrefix = input.incrementalPrefix;
     } else {
       const settings = await c.env.DB.prepare(
         "SELECT default_incremental_prefix FROM settings WHERE id = 1",
@@ -166,34 +139,25 @@ aliasRoutes.post("/aliases", async (c) => {
       incrementalPrefix = settings.default_incremental_prefix === 1;
     }
   }
-  const sequenceKey =
-    mode === "site_random" ? siteGenerationKey(siteKey ?? undefined, siteName) : null;
-  if (mode === "site_random" && !sequenceKey) {
-    throw new ApiError(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
-  }
   const domain = await resolveAliasDomain(c.env.DB, body.domain);
-  for (let attempt = 0; attempt < (mode === "manual" ? 1 : 10); attempt++) {
+  for (let attempt = 0; attempt < (input.mode === "manual" ? 1 : 10); attempt++) {
     const sequence =
-      sequenceKey && incrementalPrefix
-        ? await reserveAliasSequence(c.env.DB, sequenceKey, new Date().toISOString())
+      input.sequenceKey && incrementalPrefix
+        ? await reserveAliasSequence(c.env.DB, input.sequenceKey, new Date().toISOString())
         : undefined;
     let localPart: string;
     try {
       localPart =
-        mode === "manual"
-          ? normalizeLocalPart(requiredString(body.localPart, "localPart"))
-          : generateLocalPart(mode, {
-              ...(siteName !== undefined ? { siteName } : {}),
-              randomLength: randomLength ?? 12,
-              ...(sequence !== undefined && incrementalPrefix ? { sequence } : {}),
+        input.mode === "manual"
+          ? normalizeLocalPart(input.localPart ?? "")
+          : generateLocalPart(input.mode, {
+              ...(input.siteName !== undefined ? { siteName: input.siteName } : {}),
+              randomLength: input.randomLength ?? 12,
+              ...(sequence !== undefined ? { sequence } : {}),
             });
     } catch (error) {
-      if (error instanceof ApiError) throw error;
-      const message = error instanceof Error ? error.message : "Invalid alias.";
-      if (message.includes("exceeds the configured random length")) {
-        throw new ApiError(409, "ALIAS_GENERATION_FAILED", message);
-      }
-      throw new ApiError(400, "INVALID_LOCAL_PART", message);
+      const failure = aliasLocalPartError(error);
+      throw new ApiError(failure.status, failure.code, failure.message);
     }
     const validationError = validateLocalPart(localPart);
     if (validationError) throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
@@ -207,17 +171,17 @@ aliasRoutes.post("/aliases", async (c) => {
           id,
           localPart,
           domain,
-          optionalString(body.label, "label") ?? null,
-          siteUrl ?? null,
-          siteKey,
-          optionalString(body.note, "note") ?? null,
-          mode,
-          randomLength,
-          JSON.stringify(blockedSubjectPatterns),
+          input.label,
+          input.siteUrl,
+          input.siteKey,
+          input.note,
+          input.mode,
+          input.randomLength,
+          JSON.stringify(input.blockedSubjectPatterns),
           now,
           now,
         ),
-        ...destinationIds.map((destinationId) =>
+        ...input.destinationIds.map((destinationId) =>
           c.env.DB.prepare(
             "INSERT INTO alias_destinations (alias_id, destination_id) VALUES (?, ?)",
           ).bind(id, destinationId),
@@ -225,7 +189,7 @@ aliasRoutes.post("/aliases", async (c) => {
       ]);
       return ok(c, await getAlias(c.env.DB, id), 201);
     } catch (error) {
-      if (!isUnique(error) || mode === "manual" || attempt === 9)
+      if (!isUnique(error) || input.mode === "manual" || attempt === 9)
         throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     }
   }
@@ -481,9 +445,6 @@ function requiredString(value: unknown, field: string) {
   if (typeof value !== "string" || !value.trim())
     throw new ApiError(400, "INVALID_INPUT", `${field} is required.`);
   return value;
-}
-function numberOr(value: unknown, fallback: number) {
-  return value === undefined ? fallback : typeof value === "number" ? value : Number.NaN;
 }
 function isUnique(error: unknown) {
   return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
