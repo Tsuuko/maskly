@@ -2,10 +2,6 @@
   "name": "maskly",
   "version": "0.0.0",
   "private": true,
-  "packageManager": "pnpm@11.5.1",
-  "engines": {
-    "node": ">=24.0.0"
-  },
   "scripts": {
     "build": "turbo run build",
     "check": "pnpm test:deploy-env && turbo run check && pnpm --filter @maskly/email-worker build",
@@ -18,16 +14,21 @@
     "deploy:email:env": "node scripts/prepare-cloudflare-config.mjs email && pnpm --filter @maskly/email-worker exec wrangler deploy --config .wrangler.generated.json",
     "deploy:secret": "node scripts/run-with-deploy-env.mjs deploy:secret:env",
     "deploy:secret:env": "node scripts/prepare-cloudflare-config.mjs app && node scripts/put-app-secret.mjs",
-    "format": "biome format --write .",
+    "format": "oxfmt .",
     "lint": "turbo run lint",
     "test": "turbo run test",
     "test:deploy-env": "node --test scripts/*.test.mjs",
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.2.7",
+    "oxfmt": "^0.63.0",
+    "oxlint": "^1.78.0",
     "turbo": "2.10.7",
     "typescript": "7.0.2",
     "vitest": "3.2.6"
-  }
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "pnpm@11.5.1"
 }

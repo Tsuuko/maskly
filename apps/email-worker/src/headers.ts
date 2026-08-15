@@ -89,7 +89,7 @@ function decodeQuotedPrintable(value: string): Uint8Array {
 }
 
 function decodeTokenRuns(value: string, tokens: EncodedToken[]): void {
-  for (let index = 0; index < tokens.length; ) {
+  for (let index = 0; index < tokens.length;) {
     const first = tokens[index];
     if (!first?.bytes) {
       index++;

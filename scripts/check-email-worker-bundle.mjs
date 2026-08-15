@@ -13,7 +13,9 @@ if (bundleBytes > MAX_BUNDLE_BYTES) {
 
 for (const signature of ["PostalMime", "MimeNode", "maxNestingDepth", "siteKeyFromUrl"]) {
   if (bundle.includes(signature)) {
-    throw new Error(`Email Worker bundle unexpectedly contains heavy dependency signature: ${signature}`);
+    throw new Error(
+      `Email Worker bundle unexpectedly contains heavy dependency signature: ${signature}`,
+    );
   }
 }
 

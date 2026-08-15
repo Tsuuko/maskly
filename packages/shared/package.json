@@ -14,7 +14,7 @@
     }
   },
   "scripts": {
-    "lint": "biome check src",
+    "lint": "oxlint src && oxfmt --check src",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },

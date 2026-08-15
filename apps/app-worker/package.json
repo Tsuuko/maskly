@@ -9,7 +9,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
-    "lint": "biome check src",
+    "lint": "oxlint src && oxfmt --check src",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },

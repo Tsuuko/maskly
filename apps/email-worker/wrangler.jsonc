@@ -11,14 +11,14 @@
       "binding": "DB",
       "database_name": "maskly",
       "database_id": "replace-with-d1-database-id",
-      "migrations_dir": "../../migrations"
-    }
+      "migrations_dir": "../../migrations",
+    },
   ],
   "r2_buckets": [
     {
       "binding": "FAILED_MAILS",
-      "bucket_name": "maskly-failed-mails"
-    }
+      "bucket_name": "maskly-failed-mails",
+    },
   ],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
 }
