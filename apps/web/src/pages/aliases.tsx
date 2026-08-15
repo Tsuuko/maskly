@@ -46,6 +46,8 @@ export function AliasesPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  const dragPending = useRef<{ x: number; y: number; checking: boolean } | null>(null);
+  const suppressClick = useRef(false);
   const baseSelected = useRef<Set<string>>(new Set());
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const load = useCallback(async () => {
@@ -65,20 +67,45 @@ export function AliasesPage() {
     },
     [],
   );
-  const dragging = drag !== null;
   useEffect(() => {
-    if (!dragging) return;
     const move = (event: MouseEvent) => {
+      const pending = dragPending.current;
+      if (!pending) return;
+      if (!dragRef.current) {
+        // A plain click must stay a native checkbox toggle, so the rubber band
+        // only engages once the pointer actually moves.
+        if (Math.abs(event.clientX - pending.x) + Math.abs(event.clientY - pending.y) < 4) return;
+        const wrap = tableWrapRef.current;
+        if (!wrap) return;
+        window.getSelection()?.removeAllRanges();
+        dragRef.current = {
+          x0: pending.x,
+          y0: pending.y,
+          x: pending.x,
+          y: pending.y,
+          checking: pending.checking,
+          originX: wrap.getBoundingClientRect().left,
+          originY: wrap.getBoundingClientRect().top,
+          scrollLeft: wrap.scrollLeft,
+        };
+        setDrag(dragRef.current);
+      }
       const current = dragRef.current;
-      if (!current) return;
       current.x = event.clientX;
       current.y = event.clientY;
       setDrag({ ...current });
       applyRange(current);
     };
     const up = () => {
+      dragPending.current = null;
       const current = dragRef.current;
-      if (current) applyRange(current);
+      if (current) {
+        applyRange(current);
+        // The click that follows mouseup would natively toggle the starting
+        // checkbox on top of the applied range; swallow it for this tick.
+        suppressClick.current = true;
+        window.setTimeout(() => (suppressClick.current = false), 0);
+      }
       dragRef.current = null;
       setDrag(null);
     };
@@ -88,7 +115,7 @@ export function AliasesPage() {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
     };
-  }, [dragging]);
+  }, []);
   async function copyAlias(address: string) {
     try {
       await navigator.clipboard.writeText(address);
@@ -148,22 +175,12 @@ export function AliasesPage() {
     });
   }
   function startDrag(event: React.MouseEvent, alias: Alias) {
-    event.preventDefault();
-    const wrap = tableWrapRef.current;
-    if (!wrap) return;
-    baseSelected.current = new Set(selected);
-    const next: DragState = {
-      x0: event.clientX,
-      y0: event.clientY,
+    dragPending.current = {
       x: event.clientX,
       y: event.clientY,
       checking: !selected.has(alias.id),
-      originX: wrap.getBoundingClientRect().left,
-      originY: wrap.getBoundingClientRect().top,
-      scrollLeft: wrap.scrollLeft,
     };
-    dragRef.current = next;
-    setDrag(next);
+    baseSelected.current = new Set(selected);
   }
   function toggleAll() {
     if (!data) return;
@@ -335,7 +352,10 @@ export function AliasesPage() {
                       <input
                         type="checkbox"
                         checked={selected.has(alias.id)}
-                        onChange={() => toggleRow(alias.id)}
+                        onChange={() => {
+                          if (suppressClick.current) return;
+                          toggleRow(alias.id);
+                        }}
                         onMouseDown={(event) => startDrag(event, alias)}
                         aria-label={`Select ${alias.fullAddress}`}
                       />
