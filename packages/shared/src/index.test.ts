@@ -27,7 +27,7 @@ describe("shared alias rules", () => {
   it("generates configured aliases", () => {
     expect(generateLocalPart("random", { randomLength: 12 })).toHaveLength(12);
     expect(generateLocalPart("site_random", { siteName: "Amazon", randomLength: 6 })).toMatch(
-      /^amazon-[a-z0-9]{6}$/,
+      /^amazon-[a-z][a-z0-9]{5}$/,
     );
     expect(
       generateLocalPart("site_random", { siteName: "Example", randomLength: 6, sequence: 1 }),

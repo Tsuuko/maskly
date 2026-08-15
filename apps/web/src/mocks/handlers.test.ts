@@ -199,7 +199,7 @@ describe("Web API mocks", () => {
 
     // A per-request flag overrides the account default.
     const unnumbered = (await (await create("Example", "https://example.com", false)).json()).data;
-    expect(unnumbered.localPart).toMatch(/^example-[a-z0-9]{6}$/);
+    expect(unnumbered.localPart).toMatch(/^example-[a-z][a-z0-9]{5}$/);
 
     const invalid = await create("Example", "https://example.com", "yes" as unknown as boolean);
     expect(invalid.status).toBe(400);
@@ -237,7 +237,7 @@ describe("Web API mocks", () => {
       });
 
     const first = (await (await create()).json()).data;
-    expect(first.localPart).toMatch(/^example-[a-z0-9]{6}$/);
+    expect(first.localPart).toMatch(/^example-[a-z][a-z0-9]{5}$/);
     const numbering = await request("/api/aliases/numbering");
     const example = (await numbering.json()).data.find(
       (site: { siteKey: string }) => site.siteKey === "example.com",

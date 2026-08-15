@@ -1,5 +1,5 @@
 import { getDomain } from "tldts";
-import { normalizeSubjectPattern, randomString } from "./runtime.js";
+import { normalizeSubjectPattern, RANDOM_LETTERS, randomString } from "./runtime.js";
 
 export { normalizeSubjectPattern, parseJsonArray, randomId, randomString } from "./runtime.js";
 
@@ -251,7 +251,9 @@ export function generateLocalPart(
     }
     return `${siteName}-${sequence}${randomString(tailLength)}`;
   }
-  return `${siteName}-${randomString(options.randomLength)}`;
+  // Keep the first character a letter so unnumbered aliases can't be mistaken
+  // for numbered ones.
+  return `${siteName}-${randomString(1, RANDOM_LETTERS)}${randomString(options.randomLength - 1)}`;
 }
 
 export function siteKeyFromUrl(url: string): string {
