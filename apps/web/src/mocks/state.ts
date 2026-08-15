@@ -45,6 +45,15 @@ function alias(
   };
 }
 
+const BULK_SITES = [
+  { prefix: "shop", label: "Shopping", domain: "shop.example.org" },
+  { prefix: "news", label: "Tech news", domain: "news.example.com" },
+  { prefix: "travel", label: "Travel", domain: "travel.example.net" },
+  { prefix: "gaming", label: "Gaming", domain: "gaming.example.io" },
+  { prefix: "finance", label: "Finance", domain: "finance.example.dev" },
+  { prefix: "social", label: "Social", domain: "social.example.app" },
+] as const;
+
 const initialAliases: Alias[] = [
   alias("als_amazon", "amazon-k8x4p9", "active", {
     label: "Amazon",
@@ -109,6 +118,25 @@ const initialAliases: Alias[] = [
     randomLength: null,
     lastReceivedAt: null,
     receiveCount: 0,
+  }),
+  // Bulk fixtures so paging and selection behaviour can be exercised in the
+  // dev mock. Sites cycle through a fixed pool so site filters stay useful.
+  ...Array.from({ length: 140 }, (_, index) => {
+    const site = BULK_SITES[index % BULK_SITES.length]!;
+    const day = String((index % 27) + 1).padStart(2, "0");
+    return alias(
+      `als_bulk_${String(index + 1).padStart(3, "0")}`,
+      `${site.prefix}-${String(index + 1).padStart(3, "0")}`,
+      index % 23 === 0 ? "disabled" : "active",
+      {
+        label: `${site.label} #${index + 1}`,
+        siteUrl: `https://${site.domain}`,
+        siteKey: site.domain,
+        receiveCount: index % 30,
+        createdAt: `2026-07-${day}T09:00:00.000Z`,
+        updatedAt: `2026-07-${day}T09:00:00.000Z`,
+      },
+    );
   }),
 ];
 
