@@ -7,12 +7,21 @@ export type AliasRow = {
   status: "active" | "disabled" | "deleted";
 };
 export type DestinationRow = { id: string; email: string };
+export type RejectReason =
+  | "INVALID_RECIPIENT"
+  | "DOMAIN_NOT_ACCEPTED"
+  | "SENDER_ADDRESS_BLOCKED"
+  | "SENDER_DOMAIN_BLOCKED"
+  | "SUBJECT_BLOCKED"
+  | "ALIAS_DISABLED"
+  | "CATCH_ALL_NOT_CONFIGURED";
+
 export type RoutingDecision = {
   aliasId: string | null;
   aliasStatus: AliasLogStatus;
   routeType: RouteType;
   destinations: DestinationRow[];
-  rejectReason: string | null;
+  rejectReason: RejectReason | null;
 };
 export type MessageMetadata = {
   receivedAt: string;

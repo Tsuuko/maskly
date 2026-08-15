@@ -21,6 +21,67 @@ export function metadata(
   };
 }
 
+// Single source of truth for receive_logs INSERTs. Every rejection path and
+// the delivery result share this builder, so adding a column touches one place.
+// Optional fields are omitted when undefined (both callers keep their columns).
+function receiveLogStatement(
+  db: D1Database,
+  row: {
+    id: string;
+    receivedAt: string;
+    aliasId: string | null;
+    rcptTo: string;
+    aliasStatus: RoutingDecision["aliasStatus"];
+    routeType: string;
+    result: string;
+    mailFrom: string | null;
+    headerFrom?: string | null;
+    subject?: string | null;
+    messageId?: string | null;
+    rawSize?: number | null;
+    deliveryResults?: string | null;
+    errorReason: string | null;
+  },
+): D1PreparedStatement {
+  const columns = [
+    "id",
+    "received_at",
+    "alias_id",
+    "rcpt_to",
+    "alias_status",
+    "route_type",
+    "result",
+    "mail_from",
+  ];
+  const values: unknown[] = [
+    row.id,
+    row.receivedAt,
+    row.aliasId,
+    row.rcptTo,
+    row.aliasStatus,
+    row.routeType,
+    row.result,
+    row.mailFrom,
+  ];
+  const optional: Array<[string, unknown]> = [
+    ["header_from", row.headerFrom],
+    ["subject", row.subject],
+    ["message_id", row.messageId],
+    ["raw_size", row.rawSize],
+    ["delivery_results", row.deliveryResults],
+    ["error_reason", row.errorReason],
+  ];
+  for (const [column, value] of optional) {
+    if (value === undefined) continue;
+    columns.push(column);
+    values.push(value);
+  }
+  return db
+    .prepare(
+      `INSERT INTO receive_logs (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    )
+    .bind(...values);
+}
 export async function saveResult(
   env: { DB: D1Database; FAILED_MAILS: R2Bucket },
   raw: ArrayBuffer | null,
@@ -53,24 +114,22 @@ export async function saveResult(
     ? [delivery.errorReason, "FAILED_INBOX_SAVE_FAILED"].filter(Boolean).join(",")
     : delivery.errorReason;
   const statements: D1PreparedStatement[] = [
-    env.DB.prepare(
-      `INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, header_from, subject, message_id, raw_size, delivery_results, error_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      logId,
-      message.receivedAt,
-      route.aliasId,
-      message.rcptTo,
-      route.aliasStatus,
-      route.routeType,
-      delivery.result,
-      message.mailFrom,
-      message.headerFrom,
-      message.subject,
-      message.messageId,
-      message.rawSize,
-      JSON.stringify(delivery.results),
-      reason,
-    ),
+    receiveLogStatement(env.DB, {
+      id: logId,
+      receivedAt: message.receivedAt,
+      aliasId: route.aliasId,
+      rcptTo: message.rcptTo,
+      aliasStatus: route.aliasStatus,
+      routeType: route.routeType,
+      result: delivery.result,
+      mailFrom: message.mailFrom,
+      headerFrom: message.headerFrom,
+      subject: message.subject,
+      messageId: message.messageId,
+      rawSize: message.rawSize,
+      deliveryResults: JSON.stringify(delivery.results),
+      errorReason: reason,
+    }),
   ];
   if (failedId && r2Key && route.routeType !== "reject") {
     statements.push(
@@ -114,20 +173,17 @@ export async function saveRejection(
   values: { rcptTo: string; mailFrom: string | null },
 ): Promise<void> {
   try {
-    await db
-      .prepare(
-        `INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, error_reason) VALUES (?, ?, ?, ?, ?, 'reject', 'rejected', ?, ?)`,
-      )
-      .bind(
-        randomId("log"),
-        new Date().toISOString(),
-        route.aliasId,
-        values.rcptTo,
-        route.aliasStatus,
-        values.mailFrom,
-        route.rejectReason,
-      )
-      .run();
+    await receiveLogStatement(db, {
+      id: randomId("log"),
+      receivedAt: new Date().toISOString(),
+      aliasId: route.aliasId,
+      rcptTo: values.rcptTo,
+      aliasStatus: route.aliasStatus,
+      routeType: "reject",
+      result: "rejected",
+      mailFrom: values.mailFrom,
+      errorReason: route.rejectReason,
+    }).run();
   } catch (error) {
     logError("D1_WRITE_FAILED while logging rejection", error);
   }
@@ -140,24 +196,21 @@ export async function saveSenderRejection(
   rejectReason: "SENDER_ADDRESS_BLOCKED" | "SENDER_DOMAIN_BLOCKED" | "SUBJECT_BLOCKED",
 ): Promise<void> {
   try {
-    await db
-      .prepare(
-        `INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, header_from, subject, message_id, raw_size, error_reason) VALUES (?, ?, ?, ?, ?, 'reject', 'rejected', ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        randomId("log"),
-        message.receivedAt,
-        route.aliasId,
-        message.rcptTo,
-        route.aliasStatus,
-        message.mailFrom,
-        message.headerFrom,
-        message.subject,
-        message.messageId,
-        message.rawSize,
-        rejectReason,
-      )
-      .run();
+    await receiveLogStatement(db, {
+      id: randomId("log"),
+      receivedAt: message.receivedAt,
+      aliasId: route.aliasId,
+      rcptTo: message.rcptTo,
+      aliasStatus: route.aliasStatus,
+      routeType: "reject",
+      result: "rejected",
+      mailFrom: message.mailFrom,
+      headerFrom: message.headerFrom,
+      subject: message.subject,
+      messageId: message.messageId,
+      rawSize: message.rawSize,
+      errorReason: rejectReason,
+    }).run();
   } catch (error) {
     logError("D1_WRITE_FAILED while logging sender rejection", error);
   }

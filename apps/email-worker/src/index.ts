@@ -47,6 +47,11 @@ export default {
     }
     if (route.routeType === "reject") {
       const rejectReason = route.rejectReason;
+      if (rejectReason === null) {
+        // Exhaustiveness guard: a new RejectReason must be wired to a reject
+        // message and a persistence path below, or this branch fails to compile.
+        throw new Error("Unhandled reject reason: null");
+      }
       if (rejectReason === "DOMAIN_NOT_ACCEPTED" || rejectReason === "INVALID_RECIPIENT") {
         message.setReject("Address not available");
         await saveRejection(env.DB, route, {
@@ -58,7 +63,7 @@ export default {
       const senderBlocked =
         rejectReason === "SENDER_ADDRESS_BLOCKED" || rejectReason === "SENDER_DOMAIN_BLOCKED";
       message.setReject(senderBlocked ? "Sender not allowed" : "Address not available");
-      if (rejectReason && (senderBlocked || rejectReason === "SUBJECT_BLOCKED")) {
+      if (senderBlocked || rejectReason === "SUBJECT_BLOCKED") {
         await saveSenderRejection(
           env.DB,
           route,
@@ -86,10 +91,17 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 export async function rawForFailedDelivery(
-  message: Pick<ForwardableEmailMessage, "raw">,
+  message: Pick<ForwardableEmailMessage, "raw" | "rawSize">,
   delivery: Pick<DeliverySummary, "failures">,
 ): Promise<ArrayBuffer | null> {
   if (!delivery.failures.length) return null;
+  // ponytail: cap instead of streaming; Worker rawSize is bounded by Cloudflare
+  // inbound limits (well under 20MB today), so a size check is enough. Switch to
+  // a streamed R2 put if oversized deliveries ever occur.
+  if (message.rawSize > 20 * 1024 * 1024) {
+    logError("Skipped oversized raw MIME for failed inbox", new Error("raw too large"));
+    return null;
+  }
   try {
     return await new Response(message.raw).arrayBuffer();
   } catch (error) {

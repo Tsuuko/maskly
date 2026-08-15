@@ -281,6 +281,7 @@ describe("email routing", () => {
   });
   it("does not read the raw stream after successful delivery", async () => {
     const message = {
+      rawSize: 0,
       get raw(): ReadableStream<Uint8Array> {
         throw new Error("raw should not be read");
       },
@@ -289,7 +290,7 @@ describe("email routing", () => {
   });
   it("reads the raw stream only when delivery failed", async () => {
     const raw = new TextEncoder().encode("raw MIME");
-    const message = { raw: new Blob([raw]).stream() };
+    const message = { rawSize: raw.byteLength, raw: new Blob([raw]).stream() };
     const value = await rawForFailedDelivery(message, {
       failures: [
         {
@@ -306,6 +307,7 @@ describe("email routing", () => {
     const error = new Error("already consumed");
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const message = {
+      rawSize: 1024,
       get raw(): ReadableStream<Uint8Array> {
         throw error;
       },
@@ -530,6 +532,8 @@ describe("email() pipeline", () => {
       null,
       "invalid",
       "unregistered",
+      "reject",
+      "rejected",
       "bounce@shop.example",
       "INVALID_RECIPIENT",
     ]);
@@ -540,7 +544,7 @@ describe("email() pipeline", () => {
     const message = fakeMessage();
     await worker.email(message, { DB: stubDb({ domainAccepted: false }), FAILED_MAILS: r2Stub() });
     expect(message.setReject).toHaveBeenCalledWith("Address not available");
-    expect(receiveLogInserts()[0]?.bindings[6]).toBe("DOMAIN_NOT_ACCEPTED");
+    expect(receiveLogInserts()[0]?.bindings[8]).toBe("DOMAIN_NOT_ACCEPTED");
     expect(message.forward).not.toHaveBeenCalled();
   });
 

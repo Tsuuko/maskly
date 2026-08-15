@@ -1,5 +1,5 @@
 import { normalizeSubjectPattern, parseJsonArray } from "@maskly/shared/runtime";
-import type { AliasRow, DestinationRow, RoutingDecision } from "./types.js";
+import type { AliasRow, DestinationRow, RejectReason, RoutingDecision } from "./types.js";
 
 export type SenderBlockSettings = {
   blockedSenderAddresses: string[];
@@ -144,7 +144,7 @@ async function catchAllRoute(
 function rejected(
   aliasId: string | null,
   aliasStatus: RoutingDecision["aliasStatus"],
-  rejectReason: string,
+  rejectReason: RejectReason,
 ): RoutingDecision {
   return { aliasId, aliasStatus, routeType: "reject", destinations: [], rejectReason };
 }
