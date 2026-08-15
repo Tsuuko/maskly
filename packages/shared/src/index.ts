@@ -181,14 +181,11 @@ export function normalizeDomain(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export async function validateDomain(value: string): Promise<string | null> {
-  const { getDomain } = await import("tldts");
+export function validateDomain(value: string): string | null {
   const normalized = normalizeDomain(value);
   if (!normalized) return "Domain is required.";
   if (normalized.includes("@")) return "Domain must not contain '@'.";
   if (!DOMAIN_PATTERN.test(normalized)) return `Invalid domain: ${normalized}`;
-  if (!getDomain(normalized))
-    return "Blocked sender domain must be a registrable domain or one of its subdomains.";
   return null;
 }
 

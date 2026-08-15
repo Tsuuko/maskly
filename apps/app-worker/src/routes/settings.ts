@@ -244,7 +244,7 @@ settingsRoutes.post("/domains", async (c) => {
   if (typeof body.domain !== "string" || !body.domain.trim())
     throw new ApiError(400, "INVALID_INPUT", "domain must be a non-empty string.");
   const raw = body.domain;
-  const error = await validateDomain(raw);
+  const error = validateDomain(raw);
   if (error) throw new ApiError(400, "INVALID_DOMAIN", error);
   const domain = normalizeDomain(raw);
   const id = randomId("dom");

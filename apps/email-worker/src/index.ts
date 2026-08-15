@@ -62,7 +62,7 @@ export default {
         await saveSenderRejection(
           env.DB,
           route,
-          metadata(message, headerFrom, subject),
+          metadata(message, headerFrom, subject ?? decodedHeader(message.headers.get("subject"))),
           rejectReason,
         );
       } else {
@@ -74,7 +74,11 @@ export default {
       return;
     }
 
-    const messageMetadata = metadata(message, headerFrom, subject);
+    const messageMetadata = metadata(
+      message,
+      headerFrom,
+      subject ?? decodedHeader(message.headers.get("subject")),
+    );
     const summary = await deliver(message, route.destinations, route.routeType);
     const raw = await rawForFailedDelivery(message, summary);
     await saveResult(env, raw, route, messageMetadata, summary);

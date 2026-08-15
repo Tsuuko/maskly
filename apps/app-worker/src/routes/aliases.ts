@@ -375,7 +375,7 @@ export async function resolveAliasDomain(db: D1Database, requested: unknown): Pr
     return def.domain;
   }
   const raw = requiredString(requested, "domain");
-  const error = await validateDomain(raw);
+  const error = validateDomain(raw);
   if (error) throw new ApiError(400, "INVALID_DOMAIN", error);
   const normalized = normalizeDomain(raw);
   const row = await db

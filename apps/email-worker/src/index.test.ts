@@ -96,6 +96,19 @@ describe("email routing", () => {
       rejectReason: "CATCH_ALL_NOT_CONFIGURED",
     });
   });
+  it("rejects mail for a domain the app has not registered", async () => {
+    const db = mockRoutingDb({
+      alias: { id: "als_active", local_part: "foo", status: "active" },
+      catchAllIds: ["dst_main"],
+      domainAccepted: false,
+    });
+
+    await expect(decideRoute(db, "foo", "unknown.dev")).resolves.toMatchObject({
+      aliasId: null,
+      routeType: "reject",
+      rejectReason: "DOMAIN_NOT_ACCEPTED",
+    });
+  });
   it("routes deleted aliases to catch-all destinations", async () => {
     const db = mockRoutingDb({
       alias: { id: "als_deleted", local_part: "old", status: "deleted" },
@@ -394,6 +407,7 @@ function mockRoutingDb(options: {
   blockedDomains?: string[];
   blockedSubjects?: string[];
   aliasSubjects?: string[];
+  domainAccepted?: boolean;
 }) {
   return {
     prepare(query: string) {
@@ -402,7 +416,7 @@ function mockRoutingDb(options: {
         async first() {
           if (query.includes("LEFT JOIN aliases")) {
             return {
-              domain_accepted: 1,
+              domain_accepted: options.domainAccepted === false ? 0 : 1,
               ...options.alias,
               catch_all_destination_ids: JSON.stringify(options.catchAllIds),
               blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
