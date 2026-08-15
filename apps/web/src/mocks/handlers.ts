@@ -1,4 +1,5 @@
 import {
+  type NumberingSite,
   ALIAS_STATUSES,
   type Alias,
   type AliasStatus,
@@ -156,7 +157,7 @@ function resolveDomain(body: JsonRecord) {
   return defaultDomain();
 }
 
-function siteNumberingRows() {
+function siteNumberingRows(): NumberingSite[] {
   const siteKeys = new Set([
     ...Object.keys(mockState.siteNumbering),
     ...mockState.aliases

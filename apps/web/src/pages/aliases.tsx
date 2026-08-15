@@ -4,6 +4,7 @@ import { ArchiveRestore, Download, Filter, Hash, Pencil, Plus, Power, Trash2 } f
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, download, query } from "../api.js";
+import { useApi } from "../use-api.js";
 import {
   Badge,
   Dialog,
@@ -78,24 +79,12 @@ export function AliasesPage() {
   const [status, setStatus] = useState<AliasStatus>("active");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<PageData | null>(null);
-  const [error, setError] = useState<unknown>();
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const [editing, setEditing] = useState<Alias | "new" | null>(null);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const { selected, setSelected, arm, click, band, armed } = useAliasSelection(tableWrapRef);
-  const load = useCallback(async () => {
-    try {
-      setError(undefined);
-      setData(await api(`/aliases${query({ status, q, page })}`));
-    } catch (value) {
-      setError(value);
-    }
-  }, [status, q, page]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const { data, error, setError, load } = useApi<PageData>(`/aliases${query({ status, q, page })}`);
   useEffect(
     () => () => {
       if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
@@ -434,8 +423,8 @@ function AliasDialog({
   onSaved: () => Promise<void>;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [error, setError] = useState<unknown>();
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>();
   const [mode, setMode] = useState<GenerationMode>(alias?.generationMode ?? "site_random");
   const [siteName, setSiteName] = useState(alias?.siteKey?.split(".")[0] ?? "");
   const [localPart, setLocalPart] = useState(alias?.localPart ?? "");

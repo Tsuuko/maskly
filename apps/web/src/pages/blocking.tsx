@@ -8,27 +8,22 @@ import {
   validateSubjectPattern,
 } from "@maskly/shared";
 import { Check, Save } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import type { BlockingSettings } from "@maskly/shared";
 import { api } from "../api.js";
+import { useApi } from "../use-api.js";
 import { ErrorNotice, Field, Loading } from "../components.js";
 
 export function BlockingPage() {
-  const [settings, setSettings] = useState<BlockingSettings | null>(null);
-  const [error, setError] = useState<unknown>();
+  const {
+    data: settings,
+    setData: setSettings,
+    error,
+    setError,
+  } = useApi<BlockingSettings>("/blocking");
   const [fieldError, setFieldError] = useState<"address" | "domain" | "subject" | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      setSettings(await api<BlockingSettings>("/blocking"));
-    } catch (value) {
-      setError(value);
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!settings) return;

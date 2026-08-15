@@ -1,7 +1,7 @@
 import type { ReceiveLog } from "@maskly/shared";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
-import { Fragment, useCallback, useEffect, useState } from "react";
-import { api, query } from "../api.js";
+import { Fragment, useState } from "react";
+import { query } from "../api.js";
 import {
   Badge,
   EmptyState,
@@ -12,24 +12,14 @@ import {
   Pagination,
   SearchBox,
 } from "../components.js";
+import { useApi } from "../use-api.js";
 
 type PageData = { items: ReceiveLog[]; page: number; totalPages: number };
 export function LogsPage() {
-  const [data, setData] = useState<PageData | null>(null);
-  const [error, setError] = useState<unknown>();
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const { data, error } = useApi<PageData>(`/logs${query({ q, page })}`);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    try {
-      setData(await api(`/logs${query({ q, page })}`));
-    } catch (value) {
-      setError(value);
-    }
-  }, [q, page]);
-  useEffect(() => {
-    void load();
-  }, [load]);
   return (
     <section className="page">
       <header className="page-header">

@@ -1,8 +1,9 @@
 import type { FailedInboxDetail as Detail, FailedInboxItem } from "@maskly/shared";
 import { Archive, Download, Image, Mail, MailOpen, Paperclip, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, download, query } from "../api.js";
+import { useApi } from "../use-api.js";
 import {
   Badge,
   Dialog,
@@ -20,28 +21,19 @@ type PageData = { items: FailedInboxItem[]; page: number; totalPages: number };
 export function FailedInboxPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [data, setData] = useState<PageData | null>(null);
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [error, setError] = useState<unknown>();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("unread");
   const [page, setPage] = useState(1);
   const [loadExternalImages, setLoadExternalImages] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      setData(await api(`/failed-inbox${query({ q, status, page })}`));
-    } catch (value) {
-      setError(value);
-    }
-  }, [q, status, page]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const { data, error, setError, load } = useApi<PageData>(
+    `/failed-inbox${query({ q, status, page })}`,
+  );
   useEffect(() => {
     setLoadExternalImages(false);
     if (id) api<Detail>(`/failed-inbox/${id}`).then(setDetail).catch(setError);
     else setDetail(null);
-  }, [id]);
+  }, [id, setError]);
   async function update(item: FailedInboxItem, next: "unread" | "read" | "archived") {
     try {
       await api(`/failed-inbox/${item.id}`, {

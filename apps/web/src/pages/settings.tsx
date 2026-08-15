@@ -1,24 +1,20 @@
 import type { GenerationMode, Settings } from "@maskly/shared";
 import { AlertTriangle, Check, RefreshCw, Save, Star, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { api } from "../api.js";
+import { useApi } from "../use-api.js";
 import { Badge, ErrorNotice, Field, formatDate, IconButton, Loading } from "../components.js";
 export function SettingsPage() {
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [error, setError] = useState<unknown>();
+  const {
+    data: settings,
+    setData: setSettings,
+    error,
+    setError,
+    load,
+  } = useApi<Settings>("/settings");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [newDomain, setNewDomain] = useState("");
-  const load = useCallback(async () => {
-    try {
-      setSettings(await api("/settings"));
-    } catch (value) {
-      setError(value);
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
   async function withBusy(fn: () => Promise<void>) {
     setBusy(true);
     setError(undefined);
