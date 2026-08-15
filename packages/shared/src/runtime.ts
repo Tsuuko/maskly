@@ -27,3 +27,18 @@ export function normalizeSubjectPattern(value: string): string {
     .toLowerCase()
     .replace(/[\s\u3000]+/g, " ");
 }
+
+const LOCAL_PART_PATTERN = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
+
+export function normalizeLocalPart(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function validateLocalPart(value: string): string | null {
+  const normalized = normalizeLocalPart(value);
+  if (!normalized) return "Alias local part is required.";
+  if (normalized.length > 64) return "Alias local part must be 64 characters or fewer.";
+  if (!LOCAL_PART_PATTERN.test(normalized)) return "Alias contains unsupported characters.";
+  if (normalized.includes("..")) return "Alias cannot contain consecutive dots.";
+  return null;
+}

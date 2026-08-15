@@ -7,7 +7,6 @@ import {
   normalizeDomain,
   normalizeLocalPart,
   randomId,
-  siteKeyFromUrlSync,
   validateAliasCreation,
   validateDomain,
   validateLocalPart,
@@ -28,6 +27,7 @@ import { type AliasRow, mapAlias } from "../mappers.js";
 import type { AppBindings } from "../types.js";
 import { requireVerified } from "./settings.js";
 import { subjectPatternInput, subjectPatternList } from "./blocking.js";
+import { siteKeyFromUrlSync } from "@maskly/shared/site-key";
 
 // Route handlers wrap DB-level functions (createAlias/updateAlias/softDeleteAlias)
 // so the extension routes can share them without an internal HTTP hop.

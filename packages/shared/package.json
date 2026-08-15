@@ -11,6 +11,10 @@
     "./runtime": {
       "types": "./src/runtime.ts",
       "default": "./src/runtime.ts"
+    },
+    "./site-key": {
+      "types": "./src/site-key.ts",
+      "default": "./src/site-key.ts"
     }
   },
   "scripts": {

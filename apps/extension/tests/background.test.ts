@@ -70,6 +70,8 @@ describe("handle", () => {
   });
 
   it("rejects unknown message types", async () => {
-    await expect(handle({ type: "nonsense" })).rejects.toThrow("Unknown extension request.");
+    await expect(
+      handle({ type: "nonsense" } as unknown as Parameters<typeof handle>[0]),
+    ).rejects.toThrow("Unknown extension request.");
   });
 });

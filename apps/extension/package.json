@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "wxt prepare && wxt build",
+    "build": "wxt prepare && wxt build && node ../../scripts/check-extension-bundle.mjs",
     "dev": "wxt",
     "lint": "oxlint . && oxfmt --check .",
     "postinstall": "wxt prepare",

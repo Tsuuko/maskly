@@ -1,4 +1,5 @@
-import { type Alias, normalizeLocalPart, validateLocalPart } from "@maskly/shared";
+import { type Alias } from "@maskly/shared";
+import { normalizeLocalPart, validateLocalPart } from "@maskly/shared/runtime";
 import { Copy, ExternalLink, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";

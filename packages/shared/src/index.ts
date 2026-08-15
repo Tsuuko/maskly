@@ -1,4 +1,3 @@
-import { getDomain } from "tldts";
 import { normalizeSubjectPattern, RANDOM_LETTERS, randomString } from "./runtime.js";
 
 export { normalizeSubjectPattern, parseJsonArray, randomId, randomString } from "./runtime.js";
@@ -172,21 +171,10 @@ export type FailedInboxDetail = FailedInboxItem & {
   };
 };
 
-const LOCAL_PART_PATTERN = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
 const BLOCKED_SENDER_LOCAL_PART_PATTERN =
   /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/i;
-export function normalizeLocalPart(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-export function validateLocalPart(value: string): string | null {
-  const normalized = normalizeLocalPart(value);
-  if (!normalized) return "Alias local part is required.";
-  if (normalized.length > 64) return "Alias local part must be 64 characters or fewer.";
-  if (!LOCAL_PART_PATTERN.test(normalized)) return "Alias contains unsupported characters.";
-  if (normalized.includes("..")) return "Alias cannot contain consecutive dots.";
-  return null;
-}
+import { normalizeLocalPart, validateLocalPart } from "./runtime.js";
+export { normalizeLocalPart, validateLocalPart };
 
 export function validateRandomLength(value: number): string | null {
   if (!Number.isInteger(value) || value < 4 || value > 32) {
@@ -287,18 +275,6 @@ export function generateLocalPart(
   return `${siteName}-${randomString(1, RANDOM_LETTERS)}${randomString(options.randomLength - 1)}`;
 }
 
-/** Synchronous, tldts-backed site key extraction. Server-side callers use this
- * directly; the web app uses the async siteKeyFromUrl below so the tldts data
- * table stays out of the initial bundle. */
-export function siteKeyFromUrlSync(url: string): string {
-  try {
-    const hostname = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-    return getDomain(hostname) ?? hostname;
-  } catch {
-    return "";
-  }
-}
-
 /** Lazily imports tldts so its public-suffix data only loads when a client
  * actually derives a site key from a URL. */
 export async function siteKeyFromUrl(url: string): Promise<string> {
@@ -332,13 +308,23 @@ export type AliasCreationInput = {
   localPart: string | undefined;
 };
 
+// tldts-free fallback for callers that cannot import the sync site key
+// extractor (it lives in ./site-key.ts so tldts stays out of client bundles).
+function fallbackSiteKey(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
 /** Shared request validation for alias creation. Used by the app worker routes
  * and the web MSW mocks so both reject the same input the same way. IO-bound
  * checks (verified destinations, settings defaults, domain registry) stay with
  * the caller. */
 export function validateAliasCreation(
   body: Record<string, unknown>,
-  resolveSiteKey: (url: string) => string = siteKeyFromUrlSync,
+  resolveSiteKey: (url: string) => string = fallbackSiteKey,
 ): { error: AliasCreationError } | { input: AliasCreationInput } {
   const err = (status: 400 | 409, code: string, message: string) => ({
     error: { status, code, message },

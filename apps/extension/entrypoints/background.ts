@@ -11,45 +11,63 @@ export type ExtensionSite = {
   domains: string[];
 };
 
+export type ExtensionMessage =
+  | { type: "get-settings" }
+  | { type: "save-settings"; settings: ExtensionSettings }
+  | { type: "site"; url: string }
+  | {
+      type: "create";
+      url: string;
+      mode: "site_random" | "random";
+      domain?: string;
+      incrementalPrefix?: boolean;
+      length?: number;
+    }
+  | { type: "edit"; id: string; localPart: string; label: string | null; note: string | null }
+  | { type: "delete"; id: string };
+
 export default defineBackground(() => {
-  browser.runtime.onMessage.addListener((message: { type: string; [key: string]: unknown }) =>
-    handle(message),
-  );
+  browser.runtime.onMessage.addListener((message: ExtensionMessage) => handle(message));
 });
 
-export async function handle(message: { type: string; [key: string]: unknown }) {
-  if (message.type === "get-settings") return getSettings();
-  if (message.type === "save-settings") {
-    await saveSettings(message.settings as ExtensionSettings);
-    return true;
+export async function handle(message: ExtensionMessage) {
+  switch (message.type) {
+    case "get-settings":
+      return getSettings();
+    case "save-settings":
+      await saveSettings(message.settings);
+      return true;
+    case "site":
+      return request<ExtensionSite>(`/extension/site?url=${encodeURIComponent(message.url)}`);
+    case "create":
+      return request<Alias>("/extension/aliases", {
+        method: "POST",
+        body: JSON.stringify({
+          siteUrl: message.url,
+          generationMode: message.mode,
+          randomLength: message.length,
+          domain: message.domain,
+          incrementalPrefix: message.incrementalPrefix,
+        }),
+      });
+    case "edit":
+      return request<Alias>(`/extension/aliases/${encodeURIComponent(message.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          localPart: message.localPart,
+          label: message.label,
+          note: message.note,
+        }),
+      });
+    case "delete":
+      return request<void>(`/extension/aliases/${encodeURIComponent(message.id)}`, {
+        method: "DELETE",
+      });
+    default:
+      // Runtime guard for messages a stale popup may still send; the union
+      // above makes unknown types impossible at compile time.
+      throw new Error("Unknown extension request.");
   }
-  if (message.type === "site")
-    return request<ExtensionSite>(`/extension/site?url=${encodeURIComponent(String(message.url))}`);
-  if (message.type === "create")
-    return request<Alias>("/extension/aliases", {
-      method: "POST",
-      body: JSON.stringify({
-        siteUrl: message.url,
-        generationMode: message.mode,
-        randomLength: message.length,
-        domain: message.domain,
-        incrementalPrefix: message.incrementalPrefix,
-      }),
-    });
-  if (message.type === "edit")
-    return request<Alias>(`/extension/aliases/${encodeURIComponent(String(message.id))}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        localPart: message.localPart,
-        label: message.label,
-        note: message.note,
-      }),
-    });
-  if (message.type === "delete")
-    return request<void>(`/extension/aliases/${encodeURIComponent(String(message.id))}`, {
-      method: "DELETE",
-    });
-  throw new Error("Unknown extension request.");
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

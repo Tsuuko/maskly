@@ -1,4 +1,5 @@
-import { siteKeyFromUrlSync, siteLabelFromKey } from "@maskly/shared";
+import { siteLabelFromKey } from "@maskly/shared";
+import { siteKeyFromUrlSync } from "@maskly/shared/site-key";
 import { Hono } from "hono";
 import { ApiError, asRecord, ok } from "../http.js";
 import { type AliasRow, mapAlias } from "../mappers.js";
