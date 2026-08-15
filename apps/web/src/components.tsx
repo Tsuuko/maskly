@@ -8,6 +8,7 @@ import {
   X,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 export function IconButton({
   label,
@@ -38,13 +39,21 @@ export function SearchBox({
   onChange: (value: string) => void;
   placeholder?: string;
 }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  useEffect(() => {
+    if (draft === value) return;
+    const timer = window.setTimeout(() => onChange(draft), 300);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce only on draft changes
+  }, [draft]);
   return (
     <div className="search-box">
       <Search size={16} />
       <input
         aria-label={placeholder}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
         placeholder={placeholder}
       />
     </div>
