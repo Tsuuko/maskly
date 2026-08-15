@@ -219,7 +219,7 @@ describe("Web API mocks", () => {
     });
     expect(update.ok).toBe(true);
     expect((await update.json()).data.nextNumber).toBe(10);
-    expect(mockState.aliases).toHaveLength(5);
+    expect(mockState.aliases).toHaveLength(10);
   });
 
   it("does not advance a site's mock number while the prefix setting is off", async () => {

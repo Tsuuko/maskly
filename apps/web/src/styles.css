@@ -309,10 +309,22 @@ h2 {
   text-align: center;
 }
 .table-wrap {
+  position: relative;
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: white;
+}
+.table-wrap.selecting {
+  user-select: none;
+}
+.rubber-band {
+  position: absolute;
+  background: rgba(34, 168, 121, 0.12);
+  border: 1px solid rgba(34, 168, 121, 0.55);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 1;
 }
 table {
   width: 100%;

@@ -73,6 +73,36 @@ const initialAliases: Alias[] = [
     siteKey: "old-shop.example",
     lastReceivedAt: "2026-06-03T01:20:00.000Z",
   }),
+  alias("als_news1", "news-a3f7kq", "active", {
+    label: "Tech news",
+    siteUrl: "https://news.example.com",
+    siteKey: "news.example.com",
+    receiveCount: 33,
+  }),
+  alias("als_news2", "news-b8m2vd", "active", {
+    label: "Science digest",
+    siteUrl: "https://news.example.com",
+    siteKey: "news.example.com",
+    receiveCount: 9,
+  }),
+  alias("als_shop", "shopping-q5w9et", "active", {
+    label: "Shopping",
+    siteUrl: "https://shop.example.org",
+    siteKey: "shop.example.org",
+    receiveCount: 5,
+  }),
+  alias("als_travel", "travel-h6j3xr", "active", {
+    label: "Travel bookings",
+    siteUrl: "https://travel.example.net",
+    siteKey: "travel.example.net",
+    receiveCount: 17,
+  }),
+  alias("als_gaming", "gaming-z2c8ub", "active", {
+    label: "Gaming",
+    siteUrl: "https://gaming.example.io",
+    siteKey: "gaming.example.io",
+    receiveCount: 26,
+  }),
   alias("als_deleted", "newsletter-archive", "deleted", {
     label: "Archived newsletter",
     generationMode: "manual",

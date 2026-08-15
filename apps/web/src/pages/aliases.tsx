@@ -18,6 +18,16 @@ import {
 } from "../components.js";
 
 type PageData = { items: Alias[]; page: number; total: number; totalPages: number };
+type DragState = {
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  checking: boolean;
+  originX: number;
+  originY: number;
+  scrollLeft: number;
+};
 const tabs: Array<{ value: AliasStatus; label: string }> = [
   { value: "active", label: "Active" },
   { value: "disabled", label: "Disabled" },
@@ -34,6 +44,11 @@ export function AliasesPage() {
   const toastTimer = useRef<number | null>(null);
   const [editing, setEditing] = useState<Alias | "new" | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const baseSelected = useRef<Set<string>>(new Set());
+  const checkboxRefs = useRef(new Map<string, HTMLInputElement>());
+  const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const load = useCallback(async () => {
     try {
       setError(undefined);
@@ -51,6 +66,30 @@ export function AliasesPage() {
     },
     [],
   );
+  const dragging = drag !== null;
+  useEffect(() => {
+    if (!dragging) return;
+    const move = (event: MouseEvent) => {
+      const current = dragRef.current;
+      if (!current) return;
+      current.x = event.clientX;
+      current.y = event.clientY;
+      setDrag({ ...current });
+      applyRange(current);
+    };
+    const up = () => {
+      const current = dragRef.current;
+      if (current) applyRange(current);
+      dragRef.current = null;
+      setDrag(null);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    return () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+    };
+  }, [dragging]);
   async function copyAlias(address: string) {
     try {
       await navigator.clipboard.writeText(address);
@@ -87,6 +126,41 @@ export function AliasesPage() {
       else next.add(id);
       return next;
     });
+  }
+  function applyRange(d: DragState) {
+    const x0 = Math.min(d.x0, d.x);
+    const x1 = Math.max(d.x0, d.x);
+    const y0 = Math.min(d.y0, d.y);
+    const y1 = Math.max(d.y0, d.y);
+    setSelected(() => {
+      const next = new Set(baseSelected.current);
+      for (const [id, checkbox] of checkboxRefs.current) {
+        const rect = checkbox.getBoundingClientRect();
+        const inside = rect.left < x1 && rect.right > x0 && rect.top < y1 && rect.bottom > y0;
+        if (!inside) continue;
+        if (d.checking) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+  function startDrag(event: React.MouseEvent, alias: Alias) {
+    event.preventDefault();
+    const wrap = tableWrapRef.current;
+    if (!wrap) return;
+    baseSelected.current = new Set(selected);
+    const next: DragState = {
+      x0: event.clientX,
+      y0: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      checking: !selected.has(alias.id),
+      originX: wrap.getBoundingClientRect().left,
+      originY: wrap.getBoundingClientRect().top,
+      scrollLeft: wrap.scrollLeft,
+    };
+    dragRef.current = next;
+    setDrag(next);
   }
   function toggleAll() {
     if (!data) return;
@@ -215,7 +289,18 @@ export function AliasesPage() {
         />
       ) : (
         <>
-          <div className="table-wrap">
+          <div className={`table-wrap${drag ? " selecting" : ""}`} ref={tableWrapRef}>
+            {drag ? (
+              <div
+                className="rubber-band"
+                style={{
+                  left: Math.min(drag.x0, drag.x) - drag.originX + drag.scrollLeft,
+                  top: Math.min(drag.y0, drag.y) - drag.originY,
+                  width: Math.abs(drag.x - drag.x0),
+                  height: Math.abs(drag.y - drag.y0),
+                }}
+              />
+            ) : null}
             <table>
               <thead>
                 <tr>
@@ -241,9 +326,14 @@ export function AliasesPage() {
                   <tr key={alias.id} className={selected.has(alias.id) ? "selected" : ""}>
                     <td className="select-cell">
                       <input
+                        ref={(el) => {
+                          if (el) checkboxRefs.current.set(alias.id, el);
+                          else checkboxRefs.current.delete(alias.id);
+                        }}
                         type="checkbox"
                         checked={selected.has(alias.id)}
                         onChange={() => toggleRow(alias.id)}
+                        onMouseDown={(event) => startDrag(event, alias)}
                         aria-label={`Select ${alias.fullAddress}`}
                       />
                     </td>
