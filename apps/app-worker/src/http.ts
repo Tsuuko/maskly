@@ -65,3 +65,34 @@ export function stringArray(value: unknown, field: string): string[] {
 export function placeholders(count: number): string {
   return Array.from({ length: count }, () => "?").join(",");
 }
+
+export function addListFilter<T extends string>(
+  url: URL,
+  parameter: string,
+  column: string,
+  allowed: readonly T[],
+  clauses: string[],
+  bindings: unknown[],
+) {
+  const value = url.searchParams.get(parameter);
+  if (!value) return;
+  const selected = value.split(",").filter((item): item is T => allowed.includes(item as T));
+  if (!selected.length) return;
+  clauses.push(`${column} IN (${placeholders(selected.length)})`);
+  bindings.push(...selected);
+}
+
+export function addDateFilter(
+  url: URL,
+  parameter: string,
+  clause: string,
+  clauses: string[],
+  bindings: unknown[],
+) {
+  const value = url.searchParams.get(parameter);
+  if (!value) return;
+  const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return;
+  clauses.push(clause);
+  bindings.push(date.toISOString());
+}

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { paged, pageParams } from "./http.js";
 import { mergeNumberingSites, resolveAliasDomain } from "./routes/aliases.js";
-import { sanitizeEmailHtml } from "./routes/failed-inbox.js";
+import { sanitizeEmailHtml } from "./sanitize.js";
 import {
   destinationSyncQueries,
   fetchCloudflareAddresses,
   fetchRoutingDomains,
-} from "./routes/settings.js";
+} from "./routes/cloudflare.js";
 
 describe("API paging", () => {
   it("clamps invalid values to defaults", () => {

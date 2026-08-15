@@ -25,9 +25,17 @@ import {
 } from "../http.js";
 import { type AliasRow, mapAlias } from "../mappers.js";
 import type { AppBindings } from "../types.js";
-import { requireVerified, subjectPatternInput, subjectPatternList } from "./settings.js";
+import { requireVerified } from "./settings.js";
+import { subjectPatternInput, subjectPatternList } from "./blocking.js";
+
+// Route handlers wrap DB-level functions (createAlias/updateAlias/softDeleteAlias)
+// so the extension routes can share them without an internal HTTP hop.
+const jsonResponse = (data: unknown, status: 200 | 201 = 200) =>
+  Response.json({ data, error: null }, { status });
+const noContent = () => new Response(null, { status: 204 });
 
 const ALIAS_SELECT = `SELECT a.*, COALESCE((SELECT json_group_array(json_object('id', d.id, 'email', d.email, 'status', d.status)) FROM alias_destinations ad JOIN destinations d ON d.id = ad.destination_id WHERE ad.alias_id = a.id), '[]') AS destinations_json FROM aliases a`;
+export const aliasSelect = () => ALIAS_SELECT;
 export const aliasRoutes = new Hono<AppBindings>();
 
 aliasRoutes.get("/aliases/export", async (c) => {
@@ -119,32 +127,35 @@ aliasRoutes.get("/aliases", async (c) => {
   );
 });
 
-aliasRoutes.post("/aliases", async (c) => {
-  const body = asRecord(await c.req.json<unknown>());
+aliasRoutes.post("/aliases", async (c) =>
+  createAlias(c.env.DB, asRecord(await c.req.json<unknown>())),
+);
+
+export async function createAlias(db: D1Database, body: Record<string, unknown>) {
   const validated = validateAliasCreation(body, siteKeyFromUrlSync);
   if ("error" in validated) {
     const { status, code, message } = validated.error;
     throw new ApiError(status, code, message);
   }
   const input = validated.input;
-  await requireVerified(c.env.DB, input.destinationIds);
+  await requireVerified(db, input.destinationIds);
   let incrementalPrefix = false;
   if (input.mode === "site_random") {
     if (typeof input.incrementalPrefix === "boolean") {
       incrementalPrefix = input.incrementalPrefix;
     } else {
-      const settings = await c.env.DB.prepare(
-        "SELECT default_incremental_prefix FROM settings WHERE id = 1",
-      ).first<{ default_incremental_prefix: number }>();
+      const settings = await db
+        .prepare("SELECT default_incremental_prefix FROM settings WHERE id = 1")
+        .first<{ default_incremental_prefix: number }>();
       if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
       incrementalPrefix = settings.default_incremental_prefix === 1;
     }
   }
-  const domain = await resolveAliasDomain(c.env.DB, body.domain);
+  const domain = await resolveAliasDomain(db, body.domain);
   for (let attempt = 0; attempt < (input.mode === "manual" ? 1 : 10); attempt++) {
     const sequence =
       input.sequenceKey && incrementalPrefix
-        ? await reserveAliasSequence(c.env.DB, input.sequenceKey, new Date().toISOString())
+        ? await reserveAliasSequence(db, input.sequenceKey, new Date().toISOString())
         : undefined;
     let localPart: string;
     try {
@@ -165,30 +176,32 @@ aliasRoutes.post("/aliases", async (c) => {
     try {
       const id = randomId("als");
       const now = new Date().toISOString();
-      await c.env.DB.batch([
-        c.env.DB.prepare(
-          `INSERT INTO aliases (id, local_part, domain, label, site_url, site_key, note, generation_mode, random_length, blocked_subject_patterns, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(
-          id,
-          localPart,
-          domain,
-          input.label,
-          input.siteUrl,
-          input.siteKey,
-          input.note,
-          input.mode,
-          input.randomLength,
-          JSON.stringify(input.blockedSubjectPatterns),
-          now,
-          now,
-        ),
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO aliases (id, local_part, domain, label, site_url, site_key, note, generation_mode, random_length, blocked_subject_patterns, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            id,
+            localPart,
+            domain,
+            input.label,
+            input.siteUrl,
+            input.siteKey,
+            input.note,
+            input.mode,
+            input.randomLength,
+            JSON.stringify(input.blockedSubjectPatterns),
+            now,
+            now,
+          ),
         ...input.destinationIds.map((destinationId) =>
-          c.env.DB.prepare(
-            "INSERT INTO alias_destinations (alias_id, destination_id) VALUES (?, ?)",
-          ).bind(id, destinationId),
+          db
+            .prepare("INSERT INTO alias_destinations (alias_id, destination_id) VALUES (?, ?)")
+            .bind(id, destinationId),
         ),
       ]);
-      return ok(c, await getAlias(c.env.DB, id), 201);
+      return jsonResponse(await getAlias(db, id), 201);
     } catch (error) {
       if (!isUnique(error)) throw error;
       if (input.mode === "manual" || attempt === 9)
@@ -196,7 +209,7 @@ aliasRoutes.post("/aliases", async (c) => {
     }
   }
   throw new ApiError(409, "ALIAS_GENERATION_FAILED", "Could not generate a unique alias.");
-});
+}
 
 aliasRoutes.get("/aliases/numbering", async (c) => {
   const [counters, aliasCounts] = await Promise.all([
@@ -248,19 +261,22 @@ aliasRoutes.patch("/aliases/numbering/:siteKey", async (c) => {
 
 aliasRoutes.get("/aliases/:id", async (c) => ok(c, await getAlias(c.env.DB, c.req.param("id"))));
 
-aliasRoutes.patch("/aliases/:id", async (c) => {
-  const id = c.req.param("id");
-  const alias = await getAlias(c.env.DB, id);
-  const body = asRecord(await c.req.json<unknown>());
+aliasRoutes.patch("/aliases/:id", async (c) =>
+  updateAlias(c.env.DB, c.req.param("id"), asRecord(await c.req.json<unknown>())),
+);
+
+export async function updateAlias(db: D1Database, id: string, body: Record<string, unknown>) {
+  const alias = await getAlias(db, id);
   const sets: string[] = [];
   const values: unknown[] = [];
   if (body.localPart !== undefined) {
     const localPart = normalizeLocalPart(requiredString(body.localPart, "localPart"));
     const validationError = validateLocalPart(localPart);
     if (validationError) throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
-    const existing = await c.env.DB.prepare(
-      "SELECT id FROM aliases WHERE local_part = ? COLLATE NOCASE AND domain = ? AND id != ?",
-    )
+    const existing = await db
+      .prepare(
+        "SELECT id FROM aliases WHERE local_part = ? COLLATE NOCASE AND domain = ? AND id != ?",
+      )
       .bind(localPart, alias.domain, id)
       .first<{ id: string }>();
     if (existing) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
@@ -295,31 +311,31 @@ aliasRoutes.patch("/aliases/:id", async (c) => {
     sets.push("updated_at = ?");
     values.push(new Date().toISOString(), id);
     statements.push(
-      c.env.DB.prepare(`UPDATE aliases SET ${sets.join(", ")} WHERE id = ?`).bind(...values),
+      db.prepare(`UPDATE aliases SET ${sets.join(", ")} WHERE id = ?`).bind(...values),
     );
   }
   if (body.destinationIds !== undefined) {
     const ids = stringArray(body.destinationIds, "destinationIds");
     if (!ids.length)
       throw new ApiError(400, "DESTINATION_REQUIRED", "At least one destination is required.");
-    await requireVerified(c.env.DB, ids);
+    await requireVerified(db, ids);
     statements.push(
-      c.env.DB.prepare("DELETE FROM alias_destinations WHERE alias_id = ?").bind(id),
+      db.prepare("DELETE FROM alias_destinations WHERE alias_id = ?").bind(id),
       ...ids.map((destinationId) =>
-        c.env.DB.prepare(
-          "INSERT INTO alias_destinations (alias_id, destination_id) VALUES (?, ?)",
-        ).bind(id, destinationId),
+        db
+          .prepare("INSERT INTO alias_destinations (alias_id, destination_id) VALUES (?, ?)")
+          .bind(id, destinationId),
       ),
     );
   }
   try {
-    if (statements.length) await c.env.DB.batch(statements);
+    if (statements.length) await db.batch(statements);
   } catch (error) {
     if (isUnique(error)) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     throw error;
   }
-  return ok(c, await getAlias(c.env.DB, id));
-});
+  return jsonResponse(await getAlias(db, id));
+}
 
 aliasRoutes.delete("/aliases/:id/permanent", async (c) => {
   const id = c.req.param("id");
@@ -349,15 +365,16 @@ aliasRoutes.delete("/aliases/:id/permanent", async (c) => {
   }
   return empty(c);
 });
-aliasRoutes.delete("/aliases/:id", async (c) => {
-  const result = await c.env.DB.prepare(
-    "UPDATE aliases SET status = 'deleted', deleted_at = ?, updated_at = ? WHERE id = ?",
-  )
-    .bind(new Date().toISOString(), new Date().toISOString(), c.req.param("id"))
+aliasRoutes.delete("/aliases/:id", async (c) => softDeleteAlias(c.env.DB, c.req.param("id")));
+
+export async function softDeleteAlias(db: D1Database, id: string) {
+  const result = await db
+    .prepare("UPDATE aliases SET status = 'deleted', deleted_at = ?, updated_at = ? WHERE id = ?")
+    .bind(new Date().toISOString(), new Date().toISOString(), id)
     .run();
   if (!result.meta.changes) throw new ApiError(404, "ALIAS_NOT_FOUND", "Alias not found.");
-  return empty(c);
-});
+  return noContent();
+}
 
 export async function getAlias(db: D1Database, id: string) {
   const row = await db.prepare(`${ALIAS_SELECT} WHERE a.id = ?`).bind(id).first<AliasRow>();

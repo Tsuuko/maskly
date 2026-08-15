@@ -3,10 +3,10 @@ import { Hono } from "hono";
 import { ApiError, asRecord, ok } from "../http.js";
 import { type AliasRow, mapAlias } from "../mappers.js";
 import type { AppBindings } from "../types.js";
-import { aliasRoutes } from "./aliases.js";
+import { aliasSelect, createAlias, softDeleteAlias, updateAlias } from "./aliases.js";
 
 export const extensionRoutes = new Hono<AppBindings>();
-const ALIAS_SELECT = `SELECT a.*, COALESCE((SELECT json_group_array(json_object('id', d.id, 'email', d.email, 'status', d.status)) FROM alias_destinations ad JOIN destinations d ON d.id = ad.destination_id WHERE ad.alias_id = a.id), '[]') AS destinations_json FROM aliases a`;
+const ALIAS_SELECT = aliasSelect();
 
 extensionRoutes.get("/extension/site", async (c) => {
   const url = c.req.query("url");
@@ -83,34 +83,13 @@ extensionRoutes.post("/extension/aliases", async (c) => {
     incrementalPrefix: body.incrementalPrefix,
     ...(typeof body.domain === "string" && body.domain ? { domain: body.domain } : {}),
   };
-  return aliasRoutes.request(
-    "/aliases",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(forwardedBody),
-    },
-    c.env,
-  );
+  return createAlias(c.env.DB, forwardedBody);
 });
 
-extensionRoutes.patch("/extension/aliases/:id", async (c) => {
-  const body = await c.req.text();
-  return aliasRoutes.request(
-    `/aliases/${encodeURIComponent(c.req.param("id"))}`,
-    {
-      method: "PATCH",
-      headers: { "Content-Type": c.req.header("Content-Type") ?? "application/json" },
-      body,
-    },
-    c.env,
-  );
-});
+extensionRoutes.patch("/extension/aliases/:id", async (c) =>
+  updateAlias(c.env.DB, c.req.param("id"), asRecord(await c.req.json<unknown>())),
+);
 
 extensionRoutes.delete("/extension/aliases/:id", (c) =>
-  aliasRoutes.request(
-    `/aliases/${encodeURIComponent(c.req.param("id"))}`,
-    { method: "DELETE" },
-    c.env,
-  ),
+  softDeleteAlias(c.env.DB, c.req.param("id")),
 );

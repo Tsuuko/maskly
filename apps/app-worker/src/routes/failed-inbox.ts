@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import PostalMime, { type Attachment } from "postal-mime";
-import sanitizeHtml from "sanitize-html";
-import { ApiError, asRecord, empty, ok, paged, pageParams } from "../http.js";
+import { addDateFilter, ApiError, asRecord, empty, ok, paged, pageParams } from "../http.js";
 import { type FailedRow, mapFailed } from "../mappers.js";
+import { sanitizeEmailHtml } from "../sanitize.js";
 import type { AppBindings } from "../types.js";
 
 export const failedInboxRoutes = new Hono<AppBindings>();
@@ -25,16 +25,8 @@ failedInboxRoutes.get("/failed-inbox", async (c) => {
     clauses.push("status = ?");
     bindings.push(status);
   }
-  for (const [parameter, operator] of [
-    ["from", ">="],
-    ["to", "<="],
-  ] as const) {
-    const value = url.searchParams.get(parameter);
-    if (value && !Number.isNaN(new Date(value).valueOf())) {
-      clauses.push(`received_at ${operator} ?`);
-      bindings.push(new Date(value).toISOString());
-    }
-  }
+  addDateFilter(url, "from", "received_at >= ?", clauses, bindings);
+  addDateFilter(url, "to", "received_at <= ?", clauses, bindings);
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const [rows, count] = await Promise.all([
     c.env.DB.prepare(
@@ -150,88 +142,6 @@ async function getItem(db: D1Database, id: string) {
     .first<FailedRow>();
   if (!row) throw new ApiError(404, "FAILED_ITEM_NOT_FOUND", "Failed inbox item not found.");
   return mapFailed(row);
-}
-
-export function sanitizeEmailHtml(
-  html: string,
-  attachments: Attachment[],
-  itemId: string,
-): { html: string; hasExternalImages: boolean } {
-  const contentIdToIndex = new Map(
-    attachments
-      .map((attachment, index) => {
-        const contentId = attachment.contentId?.replace(/^<|>$/g, "").trim().toLowerCase();
-        return contentId ? [contentId, index] : null;
-      })
-      .filter((value): value is [string, number] => value !== null),
-  );
-  const sanitized = sanitizeHtml(html, {
-    allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
-    allowedAttributes: {
-      ...sanitizeHtml.defaults.allowedAttributes,
-      "*": ["align", "bgcolor", "height", "style", "valign", "width"],
-      a: ["href", "name", "rel", "target"],
-      img: ["alt", "data-external-src", "height", "src", "title", "width"],
-    },
-    allowedStyles: {
-      "*": {
-        background: [/^(?!.*url\s*\().{0,500}$/i],
-        "background-color": [/^(?!.*url\s*\().{0,200}$/i],
-        border: [/^.{0,200}$/],
-        "border-collapse": [/^collapse$/, /^separate$/],
-        color: [/^.{0,200}$/],
-        display: [/^.{0,80}$/],
-        "font-family": [/^.{0,200}$/],
-        "font-size": [/^.{0,80}$/],
-        "font-weight": [/^.{0,80}$/],
-        height: [/^.{0,80}$/],
-        "line-height": [/^.{0,80}$/],
-        margin: [/^.{0,120}$/],
-        padding: [/^.{0,120}$/],
-        "text-align": [/^.{0,80}$/],
-        "text-decoration": [/^.{0,120}$/],
-        "vertical-align": [/^.{0,80}$/],
-        width: [/^.{0,80}$/],
-      },
-    },
-    allowedSchemes: ["http", "https", "mailto", "tel"],
-    disallowedTagsMode: "discard",
-    transformTags: {
-      a: sanitizeHtml.simpleTransform("a", { rel: "noreferrer noopener", target: "_blank" }),
-      img: (_tagName, attributes) => {
-        const source = attributes.src?.trim();
-        if (!source) return { tagName: "img", attribs: attributes };
-        if (source.toLowerCase().startsWith("cid:")) {
-          const contentId = decodeContentId(source.slice(4));
-          const index = contentId ? contentIdToIndex.get(contentId) : undefined;
-          if (index !== undefined) {
-            return {
-              tagName: "img",
-              attribs: {
-                ...attributes,
-                src: `/api/failed-inbox/${encodeURIComponent(itemId)}/attachments/${index}?inline=1`,
-              },
-            };
-          }
-        }
-        if (/^(?:https?:)?\/\//i.test(source)) {
-          const { src: _src, ...rest } = attributes;
-          return { tagName: "img", attribs: { ...rest, "data-external-src": source } };
-        }
-        const { src: _src, ...rest } = attributes;
-        return { tagName: "img", attribs: rest };
-      },
-    },
-  });
-  return { html: sanitized, hasExternalImages: /data-external-src=/i.test(sanitized) };
-}
-
-function decodeContentId(value: string): string | null {
-  try {
-    return decodeURIComponent(value.replace(/^<|>$/g, "").trim()).toLowerCase();
-  } catch {
-    return value.replace(/^<|>$/g, "").trim().toLowerCase() || null;
-  }
 }
 
 function attachmentBody(content: Attachment["content"]): BodyInit {

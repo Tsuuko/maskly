@@ -1,6 +1,6 @@
 import { ALIAS_STATUSES_FOR_LOG, LOG_RESULTS, ROUTE_TYPES } from "@maskly/shared";
 import { Hono } from "hono";
-import { ok, paged, pageParams, placeholders } from "../http.js";
+import { addDateFilter, addListFilter, ok, paged, pageParams } from "../http.js";
 import { type LogRow, mapLog } from "../mappers.js";
 import type { AppBindings } from "../types.js";
 
@@ -34,34 +34,3 @@ logRoutes.get("/logs", async (c) => {
   ]);
   return ok(c, paged(rows.results.map(mapLog), page, limit, count?.count ?? 0));
 });
-
-function addListFilter<T extends string>(
-  url: URL,
-  parameter: string,
-  column: string,
-  allowed: readonly T[],
-  clauses: string[],
-  bindings: unknown[],
-) {
-  const value = url.searchParams.get(parameter);
-  if (!value) return;
-  const selected = value.split(",").filter((item): item is T => allowed.includes(item as T));
-  if (!selected.length) return;
-  clauses.push(`${column} IN (${placeholders(selected.length)})`);
-  bindings.push(...selected);
-}
-
-function addDateFilter(
-  url: URL,
-  parameter: string,
-  clause: string,
-  clauses: string[],
-  bindings: unknown[],
-) {
-  const value = url.searchParams.get(parameter);
-  if (!value) return;
-  const date = new Date(value);
-  if (Number.isNaN(date.valueOf())) return;
-  clauses.push(clause);
-  bindings.push(date.toISOString());
-}

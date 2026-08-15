@@ -5,6 +5,8 @@ import { aliasRoutes } from "./routes/aliases.js";
 import { extensionRoutes } from "./routes/extension.js";
 import { failedInboxRoutes } from "./routes/failed-inbox.js";
 import { logRoutes } from "./routes/logs.js";
+import { blockingRoutes } from "./routes/blocking.js";
+import { domainRoutes } from "./routes/domains.js";
 import { settingsRoutes } from "./routes/settings.js";
 import type { AppBindings, Env } from "./types.js";
 
@@ -19,6 +21,8 @@ app.use("/api/extension/*", async (c, next) => {
   return middleware(c, next);
 });
 app.route("/api", settingsRoutes);
+app.route("/api", blockingRoutes);
+app.route("/api", domainRoutes);
 app.route("/api", aliasRoutes);
 app.route("/api", logRoutes);
 app.route("/api", failedInboxRoutes);
