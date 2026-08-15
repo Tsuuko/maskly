@@ -161,17 +161,3 @@ export async function saveSenderRejection(
     logError("D1_WRITE_FAILED while logging sender rejection", error);
   }
 }
-
-export async function saveDomainMismatch(
-  db: D1Database,
-  values: { rcptTo: string; mailFrom: string | null },
-): Promise<void> {
-  const route: RoutingDecision = {
-    aliasId: null,
-    aliasStatus: "unregistered",
-    routeType: "reject",
-    destinations: [],
-    rejectReason: "DOMAIN_MISMATCH",
-  };
-  await saveRejection(db, route, values);
-}

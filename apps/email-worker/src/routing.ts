@@ -24,8 +24,9 @@ export function parseRecipient(address: string): { localPart: string; domain: st
   return { localPart: normalized.slice(0, separator), domain: normalized.slice(separator + 1) };
 }
 
-// Whether the recipient domain is registered for the app. Read from D1 so domains
-// can be added without redeploying the email worker.
+// Whether the recipient domain is registered for the app. Kept for callers that
+// need the check in isolation; the email handler folds it into decideRoute to
+// save one D1 round trip per message.
 export async function isAcceptedDomain(db: D1Database, domain: string): Promise<boolean> {
   const row = await db
     .prepare("SELECT 1 FROM domains WHERE domain = ? COLLATE NOCASE")
@@ -64,11 +65,12 @@ export async function decideRoute(
 ): Promise<RoutingDecision> {
   const context = await db
     .prepare(
-      `SELECT a.id, a.local_part, a.status, a.blocked_subject_patterns AS alias_blocked_subject_patterns, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains, s.blocked_subject_patterns FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE AND a.domain = ? COLLATE NOCASE WHERE s.id = 1`,
+      `SELECT EXISTS(SELECT 1 FROM domains WHERE domain = ? COLLATE NOCASE) AS domain_accepted, a.id, a.local_part, a.status, a.blocked_subject_patterns AS alias_blocked_subject_patterns, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains, s.blocked_subject_patterns FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE AND a.domain = ? COLLATE NOCASE WHERE s.id = 1`,
     )
-    .bind(localPart, domain)
-    .first<RoutingContextRow>();
+    .bind(domain, localPart, domain)
+    .first<RoutingContextRow & { domain_accepted: 0 | 1 }>();
   if (!context) throw new Error("Settings row is missing.");
+  if (!context.domain_accepted) return rejected(null, "unregistered", "DOMAIN_NOT_ACCEPTED");
   const alias =
     context.id && context.local_part && context.status
       ? { id: context.id, local_part: context.local_part, status: context.status }

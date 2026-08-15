@@ -1,25 +1,29 @@
 import { deliver } from "./delivery.js";
 import { decodedHeader, senderFromHeader } from "./headers.js";
 import { logError } from "./log.js";
-import {
-  metadata,
-  saveDomainMismatch,
-  saveRejection,
-  saveResult,
-  saveSenderRejection,
-} from "./persistence.js";
-import { decideRoute, isAcceptedDomain, parseRecipient } from "./routing.js";
+import { metadata, saveRejection, saveResult, saveSenderRejection } from "./persistence.js";
+import { decideRoute, parseRecipient } from "./routing.js";
 import type { DeliverySummary, Env, RoutingDecision } from "./types.js";
 
 export default {
   async email(message, env): Promise<void> {
     const recipient = parseRecipient(message.to);
-    if (!recipient || !(await isAcceptedDomain(env.DB, recipient.domain))) {
+    if (!recipient) {
       message.setReject("Address not available");
-      await saveDomainMismatch(env.DB, {
-        rcptTo: message.to.toLowerCase(),
-        mailFrom: message.from || null,
-      });
+      await saveRejection(
+        env.DB,
+        {
+          aliasId: null,
+          aliasStatus: "unregistered",
+          routeType: "reject",
+          destinations: [],
+          rejectReason: "INVALID_RECIPIENT",
+        },
+        {
+          rcptTo: message.to.toLowerCase(),
+          mailFrom: message.from || null,
+        },
+      );
       return;
     }
 
@@ -41,6 +45,14 @@ export default {
     }
     if (route.routeType === "reject") {
       const rejectReason = route.rejectReason;
+      if (rejectReason === "DOMAIN_NOT_ACCEPTED" || rejectReason === "INVALID_RECIPIENT") {
+        message.setReject("Address not available");
+        await saveRejection(env.DB, route, {
+          rcptTo: message.to.toLowerCase(),
+          mailFrom: message.from || null,
+        });
+        return;
+      }
       const senderBlocked =
         rejectReason === "SENDER_ADDRESS_BLOCKED" || rejectReason === "SENDER_DOMAIN_BLOCKED";
       message.setReject(senderBlocked ? "Sender not allowed" : "Address not available");

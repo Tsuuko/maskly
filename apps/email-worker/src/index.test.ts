@@ -46,11 +46,13 @@ describe("email routing", () => {
           bind(...args: unknown[]) {
             return {
               async first() {
-                // decideRoute binds (localPart, domain) for the routing JOIN.
+                // decideRoute binds (domain, localPart, domain) — args[0] is
+                // the accepted-domain EXISTS probe.
                 if (query.includes("LEFT JOIN aliases")) {
-                  const domain = String(args[1]);
+                  const domain = String(args[0]);
                   return domain === "tsuuko.dev"
                     ? {
+                        domain_accepted: 1,
                         id: "als_active",
                         local_part: "foo",
                         status: "active",
@@ -61,6 +63,7 @@ describe("email routing", () => {
                         alias_blocked_subject_patterns: "[]",
                       }
                     : {
+                        domain_accepted: 1,
                         id: null,
                         local_part: null,
                         status: null,
@@ -399,6 +402,7 @@ function mockRoutingDb(options: {
         async first() {
           if (query.includes("LEFT JOIN aliases")) {
             return {
+              domain_accepted: 1,
               ...options.alias,
               catch_all_destination_ids: JSON.stringify(options.catchAllIds),
               blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
