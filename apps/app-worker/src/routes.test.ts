@@ -1,0 +1,284 @@
+import { describe, expect, it, vi } from "vitest";
+import { app } from "./index.js";
+import type { AliasRow } from "./mappers.js";
+import type { Env } from "./types.js";
+
+// Route-level smoke tests. D1 is stubbed at the statement boundary: the
+// resolver maps SQL fragments to rows/results (or throws to simulate D1
+// failures); `queries` records what actually ran.
+
+type Query = { sql: string; bindings: unknown[]; method: "first" | "all" | "run" };
+type Statement = {
+  bind: (...args: unknown[]) => Statement;
+  first: () => Promise<unknown>;
+  all: () => Promise<{ results: unknown[] }>;
+  run: () => Promise<unknown>;
+};
+
+function stubD1(resolve: (query: Query) => unknown) {
+  const queries: Query[] = [];
+  const statement = (sql: string, bindings: unknown[]): Statement => {
+    const exec = async (method: Query["method"]) => {
+      const query = { sql, bindings, method };
+      queries.push(query);
+      const result = resolve(query);
+      if (result instanceof Error) throw result;
+      return result;
+    };
+    return {
+      bind: (...args: unknown[]) => statement(sql, args),
+      first: () => exec("first"),
+      all: async () => ({ results: ((await exec("all")) as unknown[]) ?? [] }),
+      run: async () => (await exec("run")) ?? { meta: { changes: 1 } },
+    };
+  };
+  const db = {
+    prepare: (sql: string) => statement(sql, []),
+    batch: async (statements: Statement[]) => {
+      const results: unknown[] = [];
+      for (const s of statements) results.push(await s.run());
+      return results;
+    },
+  };
+  return { db: db as unknown as D1Database, queries };
+}
+
+const aliasRow = (over: Partial<AliasRow> = {}): AliasRow => ({
+  id: "als_1",
+  local_part: "foo",
+  domain: "maskly.example",
+  label: null,
+  site_url: null,
+  site_key: null,
+  note: null,
+  status: "active",
+  generation_mode: "manual",
+  random_length: null,
+  created_at: "2026-08-01T00:00:00.000Z",
+  updated_at: "2026-08-01T00:00:00.000Z",
+  deleted_at: null,
+  last_received_at: null,
+  receive_count: 0,
+  blocked_subject_patterns: "[]",
+  destinations_json: "[]",
+  ...over,
+});
+
+function makeEnv(db: D1Database): Env {
+  return {
+    DB: db,
+    FAILED_MAILS: {} as R2Bucket,
+    ASSETS: { fetch: async () => new Response("asset") } as unknown as Fetcher,
+    CLOUDFLARE_ACCOUNT_ID: "acct",
+    EMAIL_ROUTING_API_TOKEN: "token",
+    EMAIL_WORKER_NAME: "maskly-email",
+  };
+}
+
+const json = (res: Response) =>
+  res.json() as Promise<{ data: unknown; error: { code: string } | null }>;
+
+describe("GET /api/aliases", () => {
+  it("returns the paged envelope and filters by status", async () => {
+    const { db, queries } = stubD1(({ sql }) => {
+      if (sql.includes("SELECT COUNT(*)")) return { count: 1 };
+      if (sql.startsWith("SELECT a.*, COALESCE")) return [aliasRow()];
+      return null;
+    });
+
+    const res = await app.request("/api/aliases?status=active,disabled", {}, makeEnv(db));
+    expect(res.status).toBe(200);
+    const payload = await json(res);
+    expect(payload.error).toBeNull();
+    expect(payload.data).toMatchObject({
+      items: [{ id: "als_1", fullAddress: "foo@maskly.example" }],
+    });
+
+    const select = queries.find(
+      ({ sql, method }) => method === "all" && sql.includes("LIMIT ? OFFSET ?"),
+    );
+    expect(select?.bindings).toEqual(["active", "disabled", 50, 0]);
+  });
+});
+
+describe("POST /api/aliases", () => {
+  const body = {
+    generationMode: "manual",
+    localPart: "manual-alias",
+    destinationIds: ["dst_1"],
+    label: "Test",
+  };
+  const resolve = (query: Query): unknown => {
+    if (query.sql.includes("FROM destinations WHERE status = 'verified'")) return [{ id: "dst_1" }];
+    if (query.sql.includes("is_default = 1")) return { domain: "maskly.example" };
+    if (query.sql.startsWith("SELECT a.*, COALESCE"))
+      return aliasRow({ local_part: "manual-alias" });
+    return null;
+  };
+
+  it("creates a manual alias and echoes it", async () => {
+    const { db, queries } = stubD1(resolve);
+
+    const res = await app.request(
+      "/api/aliases",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      },
+      makeEnv(db),
+    );
+    expect(res.status).toBe(201);
+    const payload = await json(res);
+    expect(payload.data).toMatchObject({ fullAddress: "manual-alias@maskly.example" });
+
+    const insert = queries.find(({ sql }) => sql.startsWith("INSERT INTO aliases"));
+    expect(insert?.bindings.slice(0, 3)).toEqual([
+      expect.stringMatching(/^als_/),
+      "manual-alias",
+      "maskly.example",
+    ]);
+    const links = queries.filter(({ sql }) => sql.startsWith("INSERT INTO alias_destinations"));
+    expect(links).toHaveLength(1);
+    expect(links[0]?.bindings).toEqual([expect.stringMatching(/^als_/), "dst_1"]);
+  });
+
+  it("maps a UNIQUE violation to 409", async () => {
+    const { db } = stubD1((query) => {
+      if (query.sql.startsWith("INSERT INTO aliases"))
+        return new Error("UNIQUE constraint failed: aliases.local_part, aliases.domain");
+      return resolve(query);
+    });
+
+    const res = await app.request(
+      "/api/aliases",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      },
+      makeEnv(db),
+    );
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ data: null, error: { code: "ALIAS_ALREADY_EXISTS" } });
+  });
+
+  it("lets a non-UNIQUE database failure surface as 500", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { db } = stubD1((query) => {
+      if (query.sql.startsWith("INSERT INTO aliases")) return new Error("D1_ERROR: network lost");
+      return resolve(query);
+    });
+
+    const res = await app.request(
+      "/api/aliases",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      },
+      makeEnv(db),
+    );
+    expect(res.status).toBe(500);
+    expect(await json(res)).toMatchObject({ data: null, error: { code: "INTERNAL_ERROR" } });
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
+
+  it("gives up generating a unique random alias after 10 attempts", async () => {
+    const { db, queries } = stubD1((query) => {
+      if (query.sql.startsWith("INSERT INTO aliases"))
+        return new Error("UNIQUE constraint failed: aliases.local_part, aliases.domain");
+      if (query.sql.includes("FROM destinations WHERE status = 'verified'"))
+        return [{ id: "dst_1" }];
+      if (query.sql.includes("is_default = 1")) return { domain: "maskly.example" };
+      return null;
+    });
+
+    const res = await app.request(
+      "/api/aliases",
+      {
+        method: "POST",
+        body: JSON.stringify({ generationMode: "random", destinationIds: ["dst_1"] }),
+        headers: { "Content-Type": "application/json" },
+      },
+      makeEnv(db),
+    );
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ error: { code: "ALIAS_ALREADY_EXISTS" } });
+    const attempts = queries.filter(
+      ({ sql, method }) => sql.startsWith("INSERT INTO aliases") && method === "run",
+    );
+    expect(attempts).toHaveLength(10);
+  });
+
+  it("rejects an invalid body with a 400 envelope", async () => {
+    const { db } = stubD1(() => null);
+    const res = await app.request(
+      "/api/aliases",
+      {
+        method: "POST",
+        body: JSON.stringify({ generationMode: "bogus", destinationIds: [] }),
+        headers: { "Content-Type": "application/json" },
+      },
+      makeEnv(db),
+    );
+    expect(res.status).toBe(400);
+    expect(await json(res)).toMatchObject({
+      data: null,
+      error: { code: "INVALID_GENERATION_MODE" },
+    });
+  });
+});
+
+describe("PATCH /api/aliases/:id", () => {
+  it("updates only the provided column", async () => {
+    const { db, queries } = stubD1(({ sql }) => {
+      if (sql.startsWith("SELECT a.*, COALESCE")) return aliasRow({ label: "New" });
+      return null;
+    });
+
+    const res = await app.request(
+      "/api/aliases/als_1",
+      {
+        method: "PATCH",
+        body: JSON.stringify({ label: "New" }),
+        headers: { "Content-Type": "application/json" },
+      },
+      makeEnv(db),
+    );
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({ data: { label: "New" } });
+
+    const update = queries.find(({ sql }) => sql.startsWith("UPDATE aliases SET"));
+    expect(update?.sql).toContain("label = ?");
+    expect(update?.sql).not.toContain("local_part");
+  });
+});
+
+describe("DELETE /api/aliases/:id", () => {
+  const request = (db: D1Database) =>
+    app.request("/api/aliases/als_missing", { method: "DELETE" }, makeEnv(db));
+
+  it("soft-deletes and returns 204", async () => {
+    const { db } = stubD1(() => ({ meta: { changes: 1 } }));
+    const res = await request(db);
+    expect(res.status).toBe(204);
+  });
+
+  it("returns 404 when the alias does not exist", async () => {
+    const { db } = stubD1(() => ({ meta: { changes: 0 } }));
+    const res = await request(db);
+    expect(res.status).toBe(404);
+    expect(await json(res)).toMatchObject({ error: { code: "ALIAS_NOT_FOUND" } });
+  });
+});
+
+describe("unknown API paths", () => {
+  it("returns the NOT_FOUND envelope", async () => {
+    const { db } = stubD1(() => null);
+    const res = await app.request("/api/nope", {}, makeEnv(db));
+    expect(res.status).toBe(404);
+    expect(await json(res)).toMatchObject({ error: { code: "NOT_FOUND" } });
+  });
+});

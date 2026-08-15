@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { deliver } from "./delivery.js";
 import { decodedHeader, senderFromHeader } from "./headers.js";
-import { rawForFailedDelivery } from "./index.js";
+import worker, { rawForFailedDelivery } from "./index.js";
 import { metadata } from "./persistence.js";
 import { blockedSenderReason, decideRoute, isAcceptedDomain, parseRecipient } from "./routing.js";
 
@@ -434,4 +434,248 @@ function mockRoutingDb(options: {
       return statement;
     },
   } as unknown as D1Database;
+}
+
+describe("email() pipeline", () => {
+  type ContextOptions = {
+    alias?: { id: string; localPart: string; status: "active" | "disabled" | "deleted" } | null;
+    domainAccepted?: boolean;
+    catchAllIds?: string[];
+    blockedAddresses?: string[];
+    blockedSubjects?: string[];
+    aliasDestinations?: Array<{ id: string; email: string }>;
+  };
+  const queries: Array<{ sql: string; bindings: unknown[] }> = [];
+
+  function stubDb(options: ContextOptions) {
+    queries.length = 0;
+    const statement = (sql: string, bindings: unknown[] = []) => ({
+      bind: (...args: unknown[]) => statement(sql, args),
+      async first() {
+        queries.push({ sql, bindings });
+        if (sql.includes("FROM settings s LEFT JOIN aliases")) {
+          const alias = options.alias;
+          return {
+            domain_accepted: options.domainAccepted === false ? 0 : 1,
+            id: alias?.id ?? null,
+            local_part: alias?.localPart ?? null,
+            status: alias?.status ?? null,
+            catch_all_destination_ids: JSON.stringify(options.catchAllIds ?? []),
+            blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
+            blocked_sender_domains: "[]",
+            blocked_subject_patterns: JSON.stringify(options.blockedSubjects ?? []),
+            alias_blocked_subject_patterns: "[]",
+          };
+        }
+        return null;
+      },
+      async all() {
+        queries.push({ sql, bindings });
+        if (sql.includes("ad.alias_id = ?") || sql.includes("id IN (")) {
+          return {
+            results: options.aliasDestinations ?? [
+              { id: "dst_main", email: "main@example.com" },
+              { id: "dst_sub", email: "sub@example.com" },
+            ],
+          };
+        }
+        return { results: [] };
+      },
+      async run() {
+        queries.push({ sql, bindings });
+        return { meta: { changes: 1 } };
+      },
+    });
+    const db = {
+      prepare: (sql: string) => statement(sql),
+      batch: async (statements: Array<ReturnType<typeof statement>>) => {
+        for (const s of statements) await s.run();
+        return [];
+      },
+    } as unknown as D1Database;
+    return db;
+  }
+
+  type FakeMessage = ForwardableEmailMessage & {
+    setReject: ReturnType<typeof vi.fn>;
+    forward: ReturnType<typeof vi.fn>;
+  };
+
+  function fakeMessage(over: Record<string, unknown> = {}): FakeMessage {
+    return {
+      to: "orders@example.com",
+      from: "bounce@shop.example",
+      headers: new Headers({ from: "Shop <bounce@shop.example>", subject: "Order shipped" }),
+      rawSize: 1024,
+      raw: new Blob([new TextEncoder().encode("raw MIME")]).stream(),
+      canBeForwarded: true,
+      setReject: vi.fn(),
+      forward: vi.fn(async () => undefined),
+      ...over,
+    } as unknown as FakeMessage;
+  }
+
+  const receiveLogInserts = () =>
+    queries.filter(({ sql }) => sql.startsWith("INSERT INTO receive_logs"));
+
+  it("rejects an unparseable recipient and logs INVALID_RECIPIENT", async () => {
+    const message = fakeMessage({ to: "invalid" });
+    await worker.email(message, { DB: stubDb({}), FAILED_MAILS: r2Stub() });
+    expect(message.setReject).toHaveBeenCalledWith("Address not available");
+    const inserts = receiveLogInserts();
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]?.bindings).toMatchObject([
+      expect.any(String),
+      expect.any(String),
+      null,
+      "invalid",
+      "unregistered",
+      "bounce@shop.example",
+      "INVALID_RECIPIENT",
+    ]);
+    expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO failed_inbox_items"))).toBe(false);
+  });
+
+  it("rejects unregistered domains with saveRejection", async () => {
+    const message = fakeMessage();
+    await worker.email(message, { DB: stubDb({ domainAccepted: false }), FAILED_MAILS: r2Stub() });
+    expect(message.setReject).toHaveBeenCalledWith("Address not available");
+    expect(receiveLogInserts()[0]?.bindings[6]).toBe("DOMAIN_NOT_ACCEPTED");
+    expect(message.forward).not.toHaveBeenCalled();
+  });
+
+  it("rejects a blocked sender with saveSenderRejection including metadata", async () => {
+    const message = fakeMessage();
+    await worker.email(message, {
+      DB: stubDb({
+        alias: { id: "als_orders", localPart: "orders", status: "active" },
+        blockedAddresses: ["bounce@shop.example"],
+      }),
+      FAILED_MAILS: r2Stub(),
+    });
+    expect(message.setReject).toHaveBeenCalledWith("Sender not allowed");
+    const insert = receiveLogInserts()[0];
+    expect(insert?.sql).toContain("message_id");
+    expect(insert?.bindings).toContain("Order shipped");
+    expect(insert?.bindings).toContain("SENDER_ADDRESS_BLOCKED");
+    expect(message.forward).not.toHaveBeenCalled();
+  });
+
+  it("rejects catch-all mail by blocked subject with saveSenderRejection", async () => {
+    const message = fakeMessage({
+      headers: new Headers({ from: "n@shop.example", subject: "Weekly Newsletter" }),
+    });
+    await worker.email(message, {
+      DB: stubDb({ alias: null, catchAllIds: ["dst_main"], blockedSubjects: ["newsletter"] }),
+      FAILED_MAILS: r2Stub(),
+    });
+    expect(message.setReject).toHaveBeenCalledWith("Address not available");
+    expect(receiveLogInserts()[0]?.bindings).toContain("SUBJECT_BLOCKED");
+  });
+
+  it("rejects a disabled alias via saveRejection", async () => {
+    const message = fakeMessage();
+    await worker.email(message, {
+      DB: stubDb({
+        alias: { id: "als_paused", localPart: "orders", status: "disabled" },
+        catchAllIds: ["dst_main"],
+      }),
+      FAILED_MAILS: r2Stub(),
+    });
+    expect(message.setReject).toHaveBeenCalledWith("Address not available");
+    const insert = receiveLogInserts()[0];
+    expect(insert?.sql).not.toContain("message_id");
+    expect(insert?.bindings).toContain("ALIAS_DISABLED");
+  });
+
+  it("forwards to every verified destination and logs without touching R2", async () => {
+    const put = vi.fn(async () => undefined);
+    const message = fakeMessage();
+    await worker.email(message, {
+      DB: stubDb({ alias: { id: "als_orders", localPart: "orders", status: "active" } }),
+      FAILED_MAILS: r2Stub(put),
+    });
+    expect(message.forward).toHaveBeenCalledTimes(2);
+    expect(message.forward).toHaveBeenNthCalledWith(1, "main@example.com");
+    expect(message.forward).toHaveBeenNthCalledWith(2, "sub@example.com");
+    expect(put).not.toHaveBeenCalled();
+    expect(receiveLogInserts()[0]?.bindings).toContain("forwarded");
+    expect(queries.some(({ sql }) => sql.startsWith("UPDATE aliases SET receive_count"))).toBe(
+      true,
+    );
+    expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO failed_inbox_items"))).toBe(false);
+  });
+
+  it("persists raw mail and a failed-inbox row after a partial delivery failure", async () => {
+    const put = vi.fn(async (_key: string, _body: ArrayBuffer) => undefined);
+    const message = fakeMessage({
+      forward: vi.fn(async (email: string) => {
+        if (email === "sub@example.com") throw new Error("mailbox unavailable");
+      }),
+    });
+    await worker.email(message, {
+      DB: stubDb({ alias: { id: "als_orders", localPart: "orders", status: "active" } }),
+      FAILED_MAILS: r2Stub(put),
+    });
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(String(put.mock.calls[0]?.[0])).toMatch(
+      /^failed-mails\/\d{4}\/\d{2}\/\d{2}\/fin_.+\.eml$/,
+    );
+    const failedInsert = queries.find(({ sql }) =>
+      sql.startsWith("INSERT INTO failed_inbox_items"),
+    );
+    expect(String(failedInsert?.bindings[0])).toMatch(/^fin_/);
+    expect(String(failedInsert?.bindings.at(-1))).toMatch(/\.eml$/);
+    expect(failedInsert?.bindings).toContain("FORWARD_FAILED");
+    expect(receiveLogInserts()[0]?.bindings).toContain("partial_failed");
+  });
+
+  it("reports NO_AVAILABLE_DESTINATION when the alias has no verified destinations", async () => {
+    const put = vi.fn(async (_key: string, _body: ArrayBuffer) => undefined);
+    const message = fakeMessage();
+    await worker.email(message, {
+      DB: stubDb({
+        alias: { id: "als_orders", localPart: "orders", status: "active" },
+        aliasDestinations: [],
+      }),
+      FAILED_MAILS: r2Stub(put),
+    });
+    expect(message.forward).not.toHaveBeenCalled();
+    expect(receiveLogInserts()[0]?.bindings).toContain("failed");
+    expect(receiveLogInserts()[0]?.bindings).toContain("NO_AVAILABLE_DESTINATION");
+    expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO failed_inbox_items"))).toBe(true);
+  });
+
+  it("rethrows D1 lookup failures so Cloudflare retries the message", async () => {
+    queries.length = 0;
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind: () => ({
+            async first() {
+              if (sql.includes("FROM settings s LEFT JOIN aliases"))
+                throw new Error("D1_ERROR: unavailable");
+              return null;
+            },
+            async all() {
+              return { results: [] };
+            },
+          }),
+        };
+      },
+    } as unknown as D1Database;
+    const message = fakeMessage();
+    await expect(worker.email(message, { DB: db, FAILED_MAILS: r2Stub() })).rejects.toThrow(
+      "D1_ERROR: unavailable",
+    );
+    expect(message.setReject).not.toHaveBeenCalled();
+    expect(receiveLogInserts()).toHaveLength(0);
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+});
+
+function r2Stub(put: ReturnType<typeof vi.fn> = vi.fn()) {
+  return { put } as unknown as R2Bucket;
 }

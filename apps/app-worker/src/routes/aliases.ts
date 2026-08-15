@@ -190,7 +190,8 @@ aliasRoutes.post("/aliases", async (c) => {
       ]);
       return ok(c, await getAlias(c.env.DB, id), 201);
     } catch (error) {
-      if (!isUnique(error) || input.mode === "manual" || attempt === 9)
+      if (!isUnique(error)) throw error;
+      if (input.mode === "manual" || attempt === 9)
         throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     }
   }

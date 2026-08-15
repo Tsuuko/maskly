@@ -17,7 +17,7 @@ export default defineBackground(() => {
   );
 });
 
-async function handle(message: { type: string; [key: string]: unknown }) {
+export async function handle(message: { type: string; [key: string]: unknown }) {
   if (message.type === "get-settings") return getSettings();
   if (message.type === "save-settings") {
     await saveSettings(message.settings as ExtensionSettings);
