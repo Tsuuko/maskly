@@ -29,9 +29,9 @@ extensionRoutes.get("/extension/site", async (c) => {
     c.env.DB.prepare("SELECT next_number FROM alias_generation_counters WHERE site_key = ?")
       .bind(siteKey)
       .first<{ next_number: number }>(),
-    c.env.DB.prepare(
-      "SELECT domain FROM domains ORDER BY is_default DESC, domain",
-    ).all<{ domain: string }>(),
+    c.env.DB.prepare("SELECT domain FROM domains ORDER BY is_default DESC, domain").all<{
+      domain: string;
+    }>(),
   ]);
   return ok(c, {
     siteKey,
