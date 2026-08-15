@@ -1,5 +1,5 @@
-import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
 import { siteKeyFromUrl, siteLabelFromKey } from "@maskly/shared";
+import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
 import { ArchiveRestore, Download, Filter, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -508,11 +508,13 @@ function AliasDialog({
     setSiteUrl(nextUrl);
     // When Site name / Label have not been manually edited, derive sensible
     // defaults from the URL so the user doesn't have to re-type them.
-    const derived = siteLabelFromKey(siteKeyFromUrl(nextUrl));
-    if (derived) {
-      if (!siteNameTouched) setSiteName(derived);
-      if (!labelTouched) setLabel(derived);
-    }
+    void siteKeyFromUrl(nextUrl).then((key) => {
+      const derived = siteLabelFromKey(key);
+      if (derived) {
+        if (!siteNameTouched) setSiteName(derived);
+        if (!labelTouched) setLabel(derived);
+      }
+    });
   }
   async function submit(event: React.FormEvent) {
     event.preventDefault();

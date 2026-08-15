@@ -37,26 +37,32 @@ export function BlockingPage() {
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!settings) return;
-    const invalidLine = (
+    const invalidLine = async (
       values: string[],
-      validate: (value: string) => string | null,
+      validate: (value: string) => string | null | Promise<string | null>,
       field: "address" | "domain" | "subject",
     ) => {
-      const found = values
-        .map((value, index) => ({ error: value.trim() ? validate(value) : null, index }))
-        .find((item) => item.error);
-      if (found?.error) {
-        setSaved(false);
-        setFieldError(field);
-        setError(new Error(`Line ${found.index + 1}: ${found.error}`));
-        return true;
+      for (let index = 0; index < values.length; index++) {
+        const value = values[index];
+        if (value === undefined) continue;
+        const error = value.trim() ? await validate(value) : null;
+        if (error) {
+          setSaved(false);
+          setFieldError(field);
+          setError(new Error(`Line ${index + 1}: ${error}`));
+          return true;
+        }
       }
       return false;
     };
     if (
-      invalidLine(settings.blockedSenderAddresses, validateBlockedSenderAddress, "address") ||
-      invalidLine(settings.blockedSenderDomains, validateBlockedSenderDomain, "domain") ||
-      invalidLine(settings.blockedSubjectPatterns, validateSubjectPattern, "subject")
+      (await invalidLine(
+        settings.blockedSenderAddresses,
+        validateBlockedSenderAddress,
+        "address",
+      )) ||
+      (await invalidLine(settings.blockedSenderDomains, validateBlockedSenderDomain, "domain")) ||
+      (await invalidLine(settings.blockedSubjectPatterns, validateSubjectPattern, "subject"))
     ) {
       return;
     }

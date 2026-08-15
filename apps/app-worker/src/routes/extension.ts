@@ -1,4 +1,4 @@
-import { siteKeyFromUrl, siteLabelFromKey } from "@maskly/shared";
+import { siteKeyFromUrlSync, siteLabelFromKey } from "@maskly/shared";
 import { Hono } from "hono";
 import { ApiError, asRecord, ok } from "../http.js";
 import { type AliasRow, mapAlias } from "../mappers.js";
@@ -11,7 +11,7 @@ const ALIAS_SELECT = `SELECT a.*, COALESCE((SELECT json_group_array(json_object(
 extensionRoutes.get("/extension/site", async (c) => {
   const url = c.req.query("url");
   if (!url) throw new ApiError(400, "URL_REQUIRED", "Current page URL is required.");
-  const siteKey = siteKeyFromUrl(url);
+  const siteKey = siteKeyFromUrlSync(url);
   if (!siteKey) throw new ApiError(400, "INVALID_URL", "Current page URL is invalid.");
   const [rows, settings, counter, domains] = await Promise.all([
     c.env.DB.prepare(
@@ -66,7 +66,7 @@ extensionRoutes.post("/extension/aliases", async (c) => {
       "A verified default destination is required.",
     );
   const mode = body.generationMode === "random" ? "random" : "site_random";
-  const siteKey = siteKeyFromUrl(body.siteUrl);
+  const siteKey = siteKeyFromUrlSync(body.siteUrl);
   const forwardedBody = {
     generationMode: mode,
     siteName: siteLabelFromKey(siteKey),

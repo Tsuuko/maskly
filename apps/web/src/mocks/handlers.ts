@@ -94,17 +94,18 @@ function optionalString(value: unknown): string | null | undefined {
   return typeof value === "string" ? value.trim() : undefined;
 }
 
-function blockedSenderArray(value: unknown, type: "address" | "domain"): string[] | null {
+async function blockedSenderArray(
+  value: unknown,
+  type: "address" | "domain",
+): Promise<string[] | null> {
   if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
   const normalize =
     type === "address" ? normalizeBlockedSenderAddress : normalizeBlockedSenderDomain;
   const validate = type === "address" ? validateBlockedSenderAddress : validateBlockedSenderDomain;
   const normalized = [...new Set(value.map(normalize).filter(Boolean))];
-  if (
-    normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE ||
-    normalized.some((item) => validate(item))
-  ) {
-    return null;
+  if (normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE) return null;
+  for (const item of normalized) {
+    if (await validate(item)) return null;
   }
   return normalized.sort();
 }
@@ -213,11 +214,11 @@ export const handlers = [
     const blockedSenderAddresses =
       body.blockedSenderAddresses === undefined
         ? mockState.settings.blockedSenderAddresses
-        : blockedSenderArray(body.blockedSenderAddresses, "address");
+        : await blockedSenderArray(body.blockedSenderAddresses, "address");
     const blockedSenderDomains =
       body.blockedSenderDomains === undefined
         ? mockState.settings.blockedSenderDomains
-        : blockedSenderArray(body.blockedSenderDomains, "domain");
+        : await blockedSenderArray(body.blockedSenderDomains, "domain");
     if (!blockedSenderAddresses || !blockedSenderDomains) {
       return fail(400, "INVALID_BLOCKED_SENDER", "Invalid blocked sender list.");
     }
@@ -275,11 +276,11 @@ export const handlers = [
     const blockedSenderAddresses =
       body.blockedSenderAddresses === undefined
         ? mockState.settings.blockedSenderAddresses
-        : blockedSenderArray(body.blockedSenderAddresses, "address");
+        : await blockedSenderArray(body.blockedSenderAddresses, "address");
     const blockedSenderDomains =
       body.blockedSenderDomains === undefined
         ? mockState.settings.blockedSenderDomains
-        : blockedSenderArray(body.blockedSenderDomains, "domain");
+        : await blockedSenderArray(body.blockedSenderDomains, "domain");
     const blockedSubjectPatterns =
       body.blockedSubjectPatterns === undefined
         ? mockState.settings.blockedSubjectPatterns

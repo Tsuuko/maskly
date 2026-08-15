@@ -128,13 +128,13 @@ settingsRoutes.patch("/settings", async (c) => {
     body.defaultIncrementalPrefix,
     current.default_incremental_prefix === 1,
   );
-  const blockedSenderAddresses = blockedSenderList(
+  const blockedSenderAddresses = await blockedSenderList(
     body.blockedSenderAddresses === undefined
       ? parseJsonArray(current.blocked_sender_addresses)
       : blockedSenderInput(body.blockedSenderAddresses, "address"),
     "address",
   );
-  const blockedSenderDomains = blockedSenderList(
+  const blockedSenderDomains = await blockedSenderList(
     body.blockedSenderDomains === undefined
       ? parseJsonArray(current.blocked_sender_domains)
       : blockedSenderInput(body.blockedSenderDomains, "domain"),
@@ -190,13 +190,13 @@ settingsRoutes.patch("/blocking", async (c) => {
   }>();
   if (!current) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
 
-  const blockedSenderAddresses = blockedSenderList(
+  const blockedSenderAddresses = await blockedSenderList(
     body.blockedSenderAddresses === undefined
       ? parseJsonArray(current.blocked_sender_addresses)
       : blockedSenderInput(body.blockedSenderAddresses, "address"),
     "address",
   );
-  const blockedSenderDomains = blockedSenderList(
+  const blockedSenderDomains = await blockedSenderList(
     body.blockedSenderDomains === undefined
       ? parseJsonArray(current.blocked_sender_domains)
       : blockedSenderInput(body.blockedSenderDomains, "domain"),
@@ -244,7 +244,7 @@ settingsRoutes.post("/domains", async (c) => {
   if (typeof body.domain !== "string" || !body.domain.trim())
     throw new ApiError(400, "INVALID_INPUT", "domain must be a non-empty string.");
   const raw = body.domain;
-  const error = validateDomain(raw);
+  const error = await validateDomain(raw);
   if (error) throw new ApiError(400, "INVALID_DOMAIN", error);
   const domain = normalizeDomain(raw);
   const id = randomId("dom");
@@ -495,7 +495,7 @@ function blockedSenderInput(value: unknown, type: "address" | "domain"): string[
   return [...new Set(value)];
 }
 
-function blockedSenderList(values: string[], type: "address" | "domain"): string[] {
+async function blockedSenderList(values: string[], type: "address" | "domain"): Promise<string[]> {
   const normalize =
     type === "address" ? normalizeBlockedSenderAddress : normalizeBlockedSenderDomain;
   const validate = type === "address" ? validateBlockedSenderAddress : validateBlockedSenderDomain;
@@ -508,7 +508,7 @@ function blockedSenderList(values: string[], type: "address" | "domain"): string
     );
   }
   for (const value of normalized) {
-    const error = validate(value);
+    const error = await validate(value);
     if (error) throw new ApiError(400, "INVALID_BLOCKED_SENDER", `${value}: ${error}`);
   }
   return normalized.sort();

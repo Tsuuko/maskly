@@ -181,11 +181,14 @@ export function normalizeDomain(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export function validateDomain(value: string): string | null {
+export async function validateDomain(value: string): Promise<string | null> {
+  const { getDomain } = await import("tldts");
   const normalized = normalizeDomain(value);
   if (!normalized) return "Domain is required.";
   if (normalized.includes("@")) return "Domain must not contain '@'.";
   if (!DOMAIN_PATTERN.test(normalized)) return `Invalid domain: ${normalized}`;
+  if (!getDomain(normalized))
+    return "Blocked sender domain must be a registrable domain or one of its subdomains.";
   return null;
 }
 
@@ -193,7 +196,7 @@ export function normalizeBlockedSenderAddress(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export function validateBlockedSenderAddress(value: string): string | null {
+export async function validateBlockedSenderAddress(value: string): Promise<string | null> {
   const normalized = normalizeBlockedSenderAddress(value);
   if (!normalized) return "Blocked sender address is required.";
   if (normalized.length > 320) return "Blocked sender address must be 320 characters or fewer.";
@@ -213,7 +216,8 @@ export function normalizeBlockedSenderDomain(value: string): string {
   return value.trim().toLowerCase().replace(/^@/, "").replace(/\.$/, "");
 }
 
-export function validateBlockedSenderDomain(value: string): string | null {
+export async function validateBlockedSenderDomain(value: string): Promise<string | null> {
+  const { getDomain } = await import("tldts");
   const normalized = normalizeBlockedSenderDomain(value);
   if (!normalized) return "Blocked sender domain is required.";
   if (normalized.length > 253) return "Blocked sender domain must be 253 characters or fewer.";
@@ -256,10 +260,25 @@ export function generateLocalPart(
   return `${siteName}-${randomString(1, RANDOM_LETTERS)}${randomString(options.randomLength - 1)}`;
 }
 
-export function siteKeyFromUrl(url: string): string {
+/** Synchronous, tldts-backed site key extraction. Server-side callers use this
+ * directly; the web app uses the async siteKeyFromUrl below so the tldts data
+ * table stays out of the initial bundle. */
+export function siteKeyFromUrlSync(url: string): string {
   try {
     const hostname = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
     return getDomain(hostname) ?? hostname;
+  } catch {
+    return "";
+  }
+}
+
+/** Lazily imports tldts so its public-suffix data only loads when a client
+ * actually derives a site key from a URL. */
+export async function siteKeyFromUrl(url: string): Promise<string> {
+  const { getDomain: get } = await import("tldts");
+  try {
+    const hostname = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return get(hostname) ?? hostname;
   } catch {
     return "";
   }
@@ -292,6 +311,7 @@ export type AliasCreationInput = {
  * the caller. */
 export function validateAliasCreation(
   body: Record<string, unknown>,
+  resolveSiteKey: (url: string) => string = siteKeyFromUrlSync,
 ): { error: AliasCreationError } | { input: AliasCreationInput } {
   const err = (status: 400 | 409, code: string, message: string) => ({
     error: { status, code, message },
@@ -332,7 +352,7 @@ export function validateAliasCreation(
     return err(400, "INVALID_RANDOM_LENGTH", "Random length must be between 4 and 32.");
 
   const siteUrl = text.siteUrl ?? null;
-  const siteKey = text.siteKey ?? (siteUrl ? siteKeyFromUrl(siteUrl) : null);
+  const siteKey = text.siteKey ?? (siteUrl ? resolveSiteKey(siteUrl) : null);
   const siteName = typeof body.siteName === "string" ? body.siteName : undefined;
   if (mode === "site_random" && !siteName?.trim())
     return err(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");

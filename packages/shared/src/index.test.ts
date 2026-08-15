@@ -40,24 +40,32 @@ describe("shared alias rules", () => {
     ).toThrow("exceeds");
   });
 
-  it("derives site keys", () => {
-    expect(siteKeyFromUrl("https://sellercentral.amazon.co.jp/orders")).toBe("amazon.co.jp");
-    expect(siteKeyFromUrl("https://accounts.google.com")).toBe("google.com");
+  it("derives site keys", async () => {
+    expect(siteKeyFromUrl("https://sellercentral.amazon.co.jp/orders")).resolves.toBe(
+      "amazon.co.jp",
+    );
+    expect(siteKeyFromUrl("https://accounts.google.com")).resolves.toBe("google.com");
   });
 
-  it("normalizes and validates blocked senders", () => {
+  it("normalizes and validates blocked senders", async () => {
     expect(normalizeBlockedSenderAddress(" Store@Example.COM ")).toBe("store@example.com");
     expect(normalizeBlockedSenderDomain(" @Mail.Example.COM. ")).toBe("mail.example.com");
-    expect(validateBlockedSenderAddress("store@example.com")).toBeNull();
-    expect(validateBlockedSenderAddress("store+orders@example.com")).toBeNull();
-    expect(validateBlockedSenderAddress("example.com")).toContain("complete email address");
-    expect(validateBlockedSenderAddress("store@@example.com")).toContain("complete email address");
-    expect(validateBlockedSenderAddress("store@orders@example.com")).toContain(
+    await expect(validateBlockedSenderAddress("store@example.com")).resolves.toBeNull();
+    await expect(validateBlockedSenderAddress("store+orders@example.com")).resolves.toBeNull();
+    await expect(validateBlockedSenderAddress("example.com")).resolves.toContain(
       "complete email address",
     );
-    expect(validateBlockedSenderAddress("store name@example.com")).toContain("whitespace");
-    expect(validateBlockedSenderDomain("mail.example.com")).toBeNull();
-    expect(validateBlockedSenderDomain("com")).toContain("registrable domain");
+    await expect(validateBlockedSenderAddress("store@@example.com")).resolves.toContain(
+      "complete email address",
+    );
+    await expect(validateBlockedSenderAddress("store@orders@example.com")).resolves.toContain(
+      "complete email address",
+    );
+    await expect(validateBlockedSenderAddress("store name@example.com")).resolves.toContain(
+      "whitespace",
+    );
+    await expect(validateBlockedSenderDomain("mail.example.com")).resolves.toBeNull();
+    await expect(validateBlockedSenderDomain("com")).resolves.toContain("registrable domain");
   });
 
   it("normalizes and validates subject patterns", () => {

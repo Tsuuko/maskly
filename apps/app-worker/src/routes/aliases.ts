@@ -6,6 +6,7 @@ import {
   normalizeDomain,
   normalizeLocalPart,
   randomId,
+  siteKeyFromUrlSync,
   validateAliasCreation,
   validateDomain,
   validateLocalPart,
@@ -120,7 +121,7 @@ aliasRoutes.get("/aliases", async (c) => {
 
 aliasRoutes.post("/aliases", async (c) => {
   const body = asRecord(await c.req.json<unknown>());
-  const validated = validateAliasCreation(body);
+  const validated = validateAliasCreation(body, siteKeyFromUrlSync);
   if ("error" in validated) {
     const { status, code, message } = validated.error;
     throw new ApiError(status, code, message);
@@ -374,7 +375,7 @@ export async function resolveAliasDomain(db: D1Database, requested: unknown): Pr
     return def.domain;
   }
   const raw = requiredString(requested, "domain");
-  const error = validateDomain(raw);
+  const error = await validateDomain(raw);
   if (error) throw new ApiError(400, "INVALID_DOMAIN", error);
   const normalized = normalizeDomain(raw);
   const row = await db
