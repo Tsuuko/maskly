@@ -110,6 +110,21 @@ export function AliasesPage() {
       setError(value);
     }
   }
+  async function bulkSetStatus(next: "active" | "disabled") {
+    const ids = [...selected];
+    if (!ids.length) return;
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          api(`/aliases/${id}`, { method: "PATCH", body: JSON.stringify({ status: next }) }),
+        ),
+      );
+      setSelected(new Set());
+      await load();
+    } catch (value) {
+      setError(value);
+    }
+  }
   return (
     <section className="page">
       <header className="page-header">
@@ -158,6 +173,17 @@ export function AliasesPage() {
         {selected.size > 0 ? (
           <div className="bulk-actions">
             <span className="bulk-count">{selected.size} selected</span>
+            {status !== "deleted" ? (
+              <button
+                type="button"
+                className="button ghost"
+                disabled={!data}
+                onClick={() => void bulkSetStatus(status === "active" ? "disabled" : "active")}
+              >
+                <Power size={16} />
+                {status === "active" ? "Bulk Disable" : "Bulk Enable"}
+              </button>
+            ) : null}
             <button
               type="button"
               className="button ghost danger-text"
