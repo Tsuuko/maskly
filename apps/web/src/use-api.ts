@@ -7,6 +7,7 @@ export function useApi<T>(path: string | null) {
   const [error, setError] = useState<unknown>();
   const load = useCallback(async () => {
     if (path === null) return;
+    setError(undefined);
     try {
       setData(await api<T>(path));
     } catch (value) {
