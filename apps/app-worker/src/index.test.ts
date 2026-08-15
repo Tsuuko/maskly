@@ -111,6 +111,7 @@ describe("destination sync", () => {
   it("loads every Cloudflare API page before returning addresses", async () => {
     const requestedPages: number[] = [];
     const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string -- tests always pass string URLs
       const url = new URL(String(input));
       const page = Number(url.searchParams.get("page"));
       requestedPages.push(page);
@@ -133,6 +134,7 @@ describe("destination sync", () => {
 
   it("fails the complete sync when a later Cloudflare API page fails", async () => {
     const fetcher = async (input: RequestInfo | URL) => {
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string -- tests always pass string URLs
       const page = Number(new URL(String(input)).searchParams.get("page"));
       return page === 1
         ? Response.json({
@@ -169,6 +171,7 @@ describe("domain sync", () => {
   it("keeps only zones whose enabled catch-all forwards to this worker", async () => {
     const calls: string[] = [];
     const fetcher = async (input: RequestInfo | URL) => {
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string -- tests always pass string URLs
       const url = String(input);
       calls.push(url);
       if (url.includes("/zones?")) {

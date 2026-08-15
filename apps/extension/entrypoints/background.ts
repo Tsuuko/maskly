@@ -51,14 +51,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const settings = await getSettings();
   if (!settings.apiEndpoint || !settings.clientId || !settings.clientSecret)
     throw new Error("Configure the API endpoint and Access service token first.");
+  const headers = new Headers(init?.headers);
+  headers.set("Content-Type", "application/json");
+  headers.set("CF-Access-Client-Id", settings.clientId);
+  headers.set("CF-Access-Client-Secret", settings.clientSecret);
   const response = await fetch(`${settings.apiEndpoint.replace(/\/$/, "")}${path}`, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      "CF-Access-Client-Id": settings.clientId,
-      "CF-Access-Client-Secret": settings.clientSecret,
-      ...init?.headers,
-    },
+    headers,
   });
   if (response.status === 204) return undefined as T;
   const payload = (await response.json()) as { data: T | null; error: { message: string } | null };

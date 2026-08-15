@@ -1,10 +1,9 @@
 import type { ApiResponse } from "@maskly/shared";
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    ...init,
-    headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
-  });
+  const headers = new Headers(init?.headers);
+  if (init?.body) headers.set("Content-Type", "application/json");
+  const response = await fetch(`/api${path}`, { ...init, headers });
   if (response.status === 204) return undefined as T;
   const payload = (await response.json()) as ApiResponse<T>;
   if (!response.ok || payload.error || payload.data === null) {

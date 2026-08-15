@@ -74,7 +74,7 @@ export function FailedInboxPage() {
     if (!confirm(`Permanently delete failed message to ${item.rcptTo}?`)) return;
     try {
       await api(`/failed-inbox/${item.id}`, { method: "DELETE" });
-      if (id === item.id) navigate("/failed-inbox");
+      if (id === item.id) void navigate("/failed-inbox");
       await load();
     } catch (value) {
       setError(value);

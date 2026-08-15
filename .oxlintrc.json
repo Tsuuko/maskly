@@ -1,8 +1,14 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "react-hooks"],
+  "options": {
+    "typeAware": true
+  },
   "categories": {
     "correctness": "error"
+  },
+  "plugins": ["typescript", "unicorn", "oxc", "react", "react-hooks"],
+  "rules": {
+    "no-floating-promises": "warn"
   },
   "ignorePatterns": ["**/dist/**", "**/.output/**", "**/.wxt/**"]
 }

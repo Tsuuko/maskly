@@ -489,6 +489,7 @@ function isUnique(error: unknown) {
   return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
 }
 function csvCell(value: unknown) {
+  // eslint-disable-next-line @typescript-eslint/no-base-to-string -- DB rows are scalars or null
   const text = value == null ? "" : String(value);
   return `"${text.replaceAll('"', '""')}"`;
 }

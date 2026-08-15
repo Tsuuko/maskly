@@ -181,6 +181,7 @@ function failedById(id: string) {
 }
 
 function csvCell(value: unknown) {
+  // eslint-disable-next-line @typescript-eslint/no-base-to-string -- mock state values are scalars or null
   return `"${(value == null ? "" : String(value)).replaceAll('"', '""')}"`;
 }
 

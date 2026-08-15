@@ -26,7 +26,7 @@ function App() {
   const [editDraft, setEditDraft] = useState<AliasDraft | null>(null);
   const [editError, setEditError] = useState("");
   useEffect(() => {
-    browser.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
+    void browser.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
       const currentUrl = tab?.url;
       if (!currentUrl?.startsWith("http")) {
         setError("Open a website to create an alias.");
@@ -255,7 +255,7 @@ function App() {
             type="button"
             className="open"
             onClick={() => {
-              browser.runtime
+              void browser.runtime
                 .sendMessage({ type: "get-settings" })
                 .then((settings: ExtensionSettings) =>
                   browser.tabs.create({ url: settings.apiEndpoint.replace(/\/api$/, "") }),
@@ -334,7 +334,7 @@ function Options({ onClose }: { onClose: () => void }) {
     clientSecret: "",
   });
   useEffect(() => {
-    getSettings().then(setSettings);
+    void getSettings().then(setSettings);
   }, []);
   async function save() {
     try {
