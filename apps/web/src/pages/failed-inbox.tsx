@@ -1,4 +1,4 @@
-import type { FailedInboxItem } from "@maskly/shared";
+import type { FailedInboxDetail as Detail, FailedInboxItem } from "@maskly/shared";
 import { Archive, Download, Image, Mail, MailOpen, Paperclip, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -17,22 +17,6 @@ import {
 } from "../components.js";
 
 type PageData = { items: FailedInboxItem[]; page: number; totalPages: number };
-type Detail = FailedInboxItem & {
-  body: {
-    text: string | null;
-    html: string | null;
-    hasExternalImages: boolean;
-    attachments: Array<{
-      index: number;
-      filename: string;
-      mimeType: string;
-      size: number;
-      disposition: "attachment" | "inline" | null;
-      related: boolean;
-    }>;
-    headers: Array<{ key: string; value: string }>;
-  };
-};
 export function FailedInboxPage() {
   const { id } = useParams();
   const navigate = useNavigate();

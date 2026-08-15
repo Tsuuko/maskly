@@ -2,14 +2,8 @@ import { ArrowLeft, Hash, RotateCcw, Save, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
+import type { NumberingSite } from "@maskly/shared";
 import { EmptyState, ErrorNotice, Field, formatDate, SearchBox } from "../components.js";
-
-type NumberingSite = {
-  siteKey: string;
-  aliasCount: number;
-  nextNumber: number;
-  updatedAt: string;
-};
 
 function parseNextNumber(value: string) {
   if (!value.trim()) return null;

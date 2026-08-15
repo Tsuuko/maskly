@@ -142,6 +142,36 @@ export type ApiResponse<T> = {
   error: { code: string; message: string } | null;
 };
 
+export type NumberingSite = {
+  siteKey: string;
+  aliasCount: number;
+  nextNumber: number;
+  updatedAt: string;
+};
+
+export type BlockingSettings = {
+  blockedSenderAddresses: string[];
+  blockedSenderDomains: string[];
+  blockedSubjectPatterns: string[];
+};
+
+export type FailedInboxDetail = FailedInboxItem & {
+  body: {
+    text: string | null;
+    html: string | null;
+    hasExternalImages: boolean;
+    attachments: Array<{
+      index: number;
+      filename: string;
+      mimeType: string;
+      size: number;
+      disposition: "attachment" | "inline" | null;
+      related: boolean;
+    }>;
+    headers: Array<{ key: string; value: string }>;
+  };
+};
+
 const LOCAL_PART_PATTERN = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
 const BLOCKED_SENDER_LOCAL_PART_PATTERN =
   /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/i;

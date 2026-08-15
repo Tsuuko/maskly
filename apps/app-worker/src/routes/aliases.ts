@@ -1,6 +1,7 @@
 import {
   ALIAS_STATUSES,
   type AliasStatus,
+  type NumberingSite,
   aliasLocalPartError,
   generateLocalPart,
   normalizeDomain,
@@ -420,13 +421,6 @@ export async function reserveAliasSequence(
   }
   return row.number;
 }
-
-export type NumberingSite = {
-  siteKey: string;
-  aliasCount: number;
-  nextNumber: number;
-  updatedAt: string;
-};
 
 export function mergeNumberingSites(
   counters: Array<{ site_key: string; next_number: number; updated_at: string }>,

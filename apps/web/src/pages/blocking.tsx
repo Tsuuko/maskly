@@ -9,14 +9,9 @@ import {
 } from "@maskly/shared";
 import { Check, Save } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import type { BlockingSettings } from "@maskly/shared";
 import { api } from "../api.js";
 import { ErrorNotice, Field, Loading } from "../components.js";
-
-type BlockingSettings = {
-  blockedSenderAddresses: string[];
-  blockedSenderDomains: string[];
-  blockedSubjectPatterns: string[];
-};
 
 export function BlockingPage() {
   const [settings, setSettings] = useState<BlockingSettings | null>(null);
