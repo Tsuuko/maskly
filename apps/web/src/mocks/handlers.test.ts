@@ -222,7 +222,7 @@ describe("Web API mocks", () => {
     expect(mockState.aliases).toHaveLength(5);
   });
 
-  it("advances a site's mock number while the prefix setting is off", async () => {
+  it("does not advance a site's mock number while the prefix setting is off", async () => {
     const create = () =>
       request("/api/aliases", {
         method: "POST",
@@ -242,7 +242,7 @@ describe("Web API mocks", () => {
     const example = (await numbering.json()).data.find(
       (site: { siteKey: string }) => site.siteKey === "example.com",
     );
-    expect(example.nextNumber).toBe(2);
+    expect(example.nextNumber).toBe(1);
   });
 
   it("deletes a site counter", async () => {

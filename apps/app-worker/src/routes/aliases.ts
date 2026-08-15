@@ -173,9 +173,10 @@ aliasRoutes.post("/aliases", async (c) => {
   }
   const domain = await resolveAliasDomain(c.env.DB, body.domain);
   for (let attempt = 0; attempt < (mode === "manual" ? 1 : 10); attempt++) {
-    const sequence = sequenceKey
-      ? await reserveAliasSequence(c.env.DB, sequenceKey, new Date().toISOString())
-      : undefined;
+    const sequence =
+      sequenceKey && incrementalPrefix
+        ? await reserveAliasSequence(c.env.DB, sequenceKey, new Date().toISOString())
+        : undefined;
     let localPart: string;
     try {
       localPart =

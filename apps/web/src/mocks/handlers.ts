@@ -500,14 +500,6 @@ export const handlers = [
     }
     const sequenceKey =
       mode === "site_random" ? siteGenerationKey(siteKey ?? undefined, siteName) : null;
-    let sequence: number | undefined;
-    if (sequenceKey) {
-      sequence = mockState.siteNumbering[sequenceKey]?.nextNumber ?? 1;
-      mockState.siteNumbering[sequenceKey] = {
-        nextNumber: sequence + 1,
-        updatedAt: new Date().toISOString(),
-      };
-    }
     if (body.incrementalPrefix !== undefined && typeof body.incrementalPrefix !== "boolean") {
       return fail(400, "INVALID_INPUT", "incrementalPrefix must be a boolean.");
     }
@@ -515,6 +507,14 @@ export const handlers = [
       typeof body.incrementalPrefix === "boolean"
         ? body.incrementalPrefix
         : mockState.settings.defaultIncrementalPrefix;
+    let sequence: number | undefined;
+    if (sequenceKey && incrementalPrefix) {
+      sequence = mockState.siteNumbering[sequenceKey]?.nextNumber ?? 1;
+      mockState.siteNumbering[sequenceKey] = {
+        nextNumber: sequence + 1,
+        updatedAt: new Date().toISOString(),
+      };
+    }
     let localPart: string;
     try {
       localPart =
