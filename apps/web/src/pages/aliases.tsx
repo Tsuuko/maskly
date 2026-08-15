@@ -341,6 +341,7 @@ function AliasDialog({
     alias?.blockedSubjectPatterns ?? [],
   );
   const [domain, setDomain] = useState(alias?.domain ?? "");
+  const [useNextNumber, setUseNextNumber] = useState(false);
   const [siteNameTouched, setSiteNameTouched] = useState(false);
   const [labelTouched, setLabelTouched] = useState(!!alias?.label);
   useEffect(() => {
@@ -354,6 +355,7 @@ function AliasDialog({
               ? value.defaultRandomLength
               : value.defaultSiteRandomLength,
           );
+          setUseNextNumber(value.defaultIncrementalPrefix);
           if (value.defaultDestinationId) setDestinationIds([value.defaultDestinationId]);
           const defaultDomain = value.domains.find((item) => item.isDefault) ?? value.domains[0];
           if (defaultDomain && !alias) setDomain(defaultDomain.domain);
@@ -384,6 +386,7 @@ function AliasDialog({
             localPart,
             ...(settings && settings.domains.length > 1 && domain ? { domain } : {}),
             randomLength,
+            incrementalPrefix: useNextNumber,
             destinationIds,
             label,
             siteUrl,
@@ -460,15 +463,31 @@ function AliasDialog({
                 />
               </Field>
             ) : (
-              <Field label="Random length">
-                <input
-                  type="number"
-                  min={4}
-                  max={32}
-                  value={randomLength}
-                  onChange={(e) => setRandomLength(Number(e.target.value))}
-                />
-              </Field>
+              <div className="field-row">
+                <Field label="Random length">
+                  <input
+                    type="number"
+                    min={4}
+                    max={32}
+                    value={randomLength}
+                    onChange={(e) => setRandomLength(Number(e.target.value))}
+                  />
+                </Field>
+                {mode === "site_random" ? (
+                  <Field label="Numbering" hint="Prefix the site's next number, e.g. amazon-4xq.">
+                    <div className="check-list">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={useNextNumber}
+                          onChange={(event) => setUseNextNumber(event.target.checked)}
+                        />
+                        Use next number
+                      </label>
+                    </div>
+                  </Field>
+                ) : null}
+              </div>
             )}
           </>
         ) : (

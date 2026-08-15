@@ -113,6 +113,30 @@ header button,
   border-color: #49a786;
   box-shadow: 0 0 0 3px #22a87918;
 }
+.domain-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.domain-row .domain {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.increment {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #19231e;
+  white-space: nowrap;
+}
+.increment input {
+  margin: 0;
+  accent-color: #22a879;
+}
 .actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

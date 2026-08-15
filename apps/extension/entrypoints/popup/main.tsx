@@ -10,6 +10,7 @@ type Site = {
   siteLabel: string;
   aliases: Alias[];
   defaults: { default_site_random_length: number; default_random_length: number };
+  defaultIncrementalPrefix: boolean;
   nextNumber: number;
   domains: string[];
 };
@@ -19,6 +20,7 @@ function App() {
   const [url, setUrl] = useState("");
   const [site, setSite] = useState<Site | null>(null);
   const [domain, setDomain] = useState("");
+  const [useNextNumber, setUseNextNumber] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -37,6 +39,7 @@ function App() {
         const loaded = await browser.runtime.sendMessage({ type: "site", url: currentUrl });
         setSite(loaded);
         setDomain(loaded.domains[0] ?? "");
+        setUseNextNumber(loaded.defaultIncrementalPrefix);
       } catch (value) {
         setError(value instanceof Error ? value.message : "Could not load this site.");
       }
@@ -51,6 +54,7 @@ function App() {
         url,
         mode,
         domain: domain || undefined,
+        incrementalPrefix: useNextNumber,
         length:
           mode === "random"
             ? site?.defaults.default_random_length
@@ -165,18 +169,28 @@ function App() {
               </div>
             ) : null}
           </section>
-          {site?.domains.length ? (
-            <label className="domain">
-              <span>Domain</span>
-              <select value={domain} onChange={(event) => setDomain(event.target.value)}>
-                {site.domains.map((item) => (
-                  <option key={item} value={item}>
-                    @{item}
-                  </option>
-                ))}
-              </select>
+          <div className="domain-row">
+            {site?.domains.length ? (
+              <label className="domain">
+                <span>Domain</span>
+                <select value={domain} onChange={(event) => setDomain(event.target.value)}>
+                  {site.domains.map((item) => (
+                    <option key={item} value={item}>
+                      @{item}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className="increment">
+              <input
+                type="checkbox"
+                checked={useNextNumber}
+                onChange={(event) => setUseNextNumber(event.target.checked)}
+              />
+              Next number
             </label>
-          ) : null}
+          </div>
           {error ? <p className="error">{error}</p> : null}
           <div className="actions">
             <button type="button" disabled={busy || !site} onClick={() => create("site_random")}>

@@ -508,6 +508,13 @@ export const handlers = [
         updatedAt: new Date().toISOString(),
       };
     }
+    if (body.incrementalPrefix !== undefined && typeof body.incrementalPrefix !== "boolean") {
+      return fail(400, "INVALID_INPUT", "incrementalPrefix must be a boolean.");
+    }
+    const incrementalPrefix =
+      typeof body.incrementalPrefix === "boolean"
+        ? body.incrementalPrefix
+        : mockState.settings.defaultIncrementalPrefix;
     let localPart: string;
     try {
       localPart =
@@ -516,9 +523,7 @@ export const handlers = [
           : generateLocalPart(mode, {
               ...(siteName !== undefined ? { siteName } : {}),
               randomLength: randomLength ?? 12,
-              ...(sequence !== undefined && mockState.settings.defaultIncrementalPrefix
-                ? { sequence }
-                : {}),
+              ...(sequence !== undefined && incrementalPrefix ? { sequence } : {}),
             });
     } catch (error) {
       return fail(

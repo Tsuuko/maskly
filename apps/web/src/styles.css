@@ -619,6 +619,12 @@ textarea {
   background: #e7ece9;
   border-radius: 6px;
 }
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 17px;
+  align-items: start;
+}
 .check-list {
   display: grid;
   gap: 7px;
@@ -1148,7 +1154,8 @@ summary {
     padding: 24px 18px 40px;
   }
   .form-grid,
-  .form-grid.three {
+  .form-grid.three,
+  .field-row {
     grid-template-columns: 1fr;
   }
   .numbering-layout {

@@ -19,6 +19,7 @@ async function handle(message: { type: string; [key: string]: unknown }) {
       siteLabel: string;
       aliases: Alias[];
       defaults: { default_site_random_length: number; default_random_length: number };
+      defaultIncrementalPrefix: boolean;
       nextNumber: number;
     }>(`/extension/site?url=${encodeURIComponent(String(message.url))}`);
   if (message.type === "create")
@@ -29,6 +30,7 @@ async function handle(message: { type: string; [key: string]: unknown }) {
         generationMode: message.mode,
         randomLength: message.length,
         domain: message.domain,
+        incrementalPrefix: message.incrementalPrefix,
       }),
     });
   if (message.type === "edit")

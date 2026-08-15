@@ -175,7 +175,7 @@ describe("Web API mocks", () => {
       body: JSON.stringify({ defaultIncrementalPrefix: true }),
     });
 
-    const create = (siteName: string, siteUrl: string) =>
+    const create = (siteName: string, siteUrl: string, incrementalPrefix?: boolean) =>
       request("/api/aliases", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -185,6 +185,7 @@ describe("Web API mocks", () => {
           siteUrl,
           randomLength: 6,
           destinationIds: ["dst_main"],
+          ...(incrementalPrefix === undefined ? {} : { incrementalPrefix }),
         }),
       });
 
@@ -195,6 +196,13 @@ describe("Web API mocks", () => {
     expect(first.localPart).toMatch(/^example-1[a-z0-9]{5}$/);
     expect(second.localPart).toMatch(/^example-2[a-z0-9]{5}$/);
     expect(other.localPart).toMatch(/^other-1[a-z0-9]{5}$/);
+
+    // A per-request flag overrides the account default.
+    const unnumbered = (await (await create("Example", "https://example.com", false)).json()).data;
+    expect(unnumbered.localPart).toMatch(/^example-[a-z0-9]{6}$/);
+
+    const invalid = await create("Example", "https://example.com", "yes" as unknown as boolean);
+    expect(invalid.status).toBe(400);
   });
 
   it("edits the next site number without changing the alias list", async () => {

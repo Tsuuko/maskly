@@ -151,13 +151,20 @@ aliasRoutes.post("/aliases", async (c) => {
   if (mode === "site_random" && !siteName?.trim()) {
     throw new ApiError(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
   }
+  if (body.incrementalPrefix !== undefined && typeof body.incrementalPrefix !== "boolean") {
+    throw new ApiError(400, "INVALID_INPUT", "incrementalPrefix must be a boolean.");
+  }
   let incrementalPrefix = false;
   if (mode === "site_random") {
-    const settings = await c.env.DB.prepare(
-      "SELECT default_incremental_prefix FROM settings WHERE id = 1",
-    ).first<{ default_incremental_prefix: number }>();
-    if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
-    incrementalPrefix = settings.default_incremental_prefix === 1;
+    if (typeof body.incrementalPrefix === "boolean") {
+      incrementalPrefix = body.incrementalPrefix;
+    } else {
+      const settings = await c.env.DB.prepare(
+        "SELECT default_incremental_prefix FROM settings WHERE id = 1",
+      ).first<{ default_incremental_prefix: number }>();
+      if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
+      incrementalPrefix = settings.default_incremental_prefix === 1;
+    }
   }
   const sequenceKey =
     mode === "site_random" ? siteGenerationKey(siteKey ?? undefined, siteName) : null;

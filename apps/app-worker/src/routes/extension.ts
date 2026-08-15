@@ -20,11 +20,12 @@ extensionRoutes.get("/extension/site", async (c) => {
       .bind(siteKey)
       .all<AliasRow>(),
     c.env.DB.prepare(
-      "SELECT default_generation_mode, default_site_random_length, default_random_length FROM settings WHERE id = 1",
+      "SELECT default_generation_mode, default_site_random_length, default_random_length, default_incremental_prefix FROM settings WHERE id = 1",
     ).first<{
       default_generation_mode: string;
       default_site_random_length: number;
       default_random_length: number;
+      default_incremental_prefix: number;
     }>(),
     c.env.DB.prepare("SELECT next_number FROM alias_generation_counters WHERE site_key = ?")
       .bind(siteKey)
@@ -33,11 +34,14 @@ extensionRoutes.get("/extension/site", async (c) => {
       domain: string;
     }>(),
   ]);
+  if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
+  const { default_incremental_prefix, ...defaults } = settings;
   return ok(c, {
     siteKey,
     siteLabel: siteLabelFromKey(siteKey),
     aliases: rows.results.map((row) => mapAlias(row)),
-    defaults: settings,
+    defaults,
+    defaultIncrementalPrefix: default_incremental_prefix === 1,
     nextNumber: counter?.next_number ?? 1,
     domains: domains.results.map((row) => row.domain),
   });
@@ -76,6 +80,7 @@ extensionRoutes.post("/extension/aliases", async (c) => {
     siteUrl: body.siteUrl,
     siteKey,
     label: siteLabelFromKey(siteKey),
+    incrementalPrefix: body.incrementalPrefix,
     ...(typeof body.domain === "string" && body.domain ? { domain: body.domain } : {}),
   };
   return aliasRoutes.request(
