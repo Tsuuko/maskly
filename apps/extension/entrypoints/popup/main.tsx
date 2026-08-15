@@ -3,17 +3,10 @@ import { Copy, ExternalLink, Pencil, Plus, Settings, Trash2 } from "lucide-react
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type ExtensionSettings, getSettings } from "../../utils/settings.js";
+import type { ExtensionSite } from "../background.js";
 import "./style.css";
 
-type Site = {
-  siteKey: string;
-  siteLabel: string;
-  aliases: Alias[];
-  defaults: { default_site_random_length: number; default_random_length: number };
-  defaultIncrementalPrefix: boolean;
-  nextNumber: number;
-  domains: string[];
-};
+type Site = ExtensionSite;
 type AliasDraft = { localPart: string; label: string; note: string };
 
 function App() {

@@ -1,6 +1,16 @@
 import type { Alias } from "@maskly/shared";
 import { type ExtensionSettings, getSettings, saveSettings } from "../utils/settings.js";
 
+export type ExtensionSite = {
+  siteKey: string;
+  siteLabel: string;
+  aliases: Alias[];
+  defaults: { default_site_random_length: number; default_random_length: number };
+  defaultIncrementalPrefix: boolean;
+  nextNumber: number;
+  domains: string[];
+};
+
 export default defineBackground(() => {
   browser.runtime.onMessage.addListener((message: { type: string; [key: string]: unknown }) =>
     handle(message),
@@ -14,14 +24,7 @@ async function handle(message: { type: string; [key: string]: unknown }) {
     return true;
   }
   if (message.type === "site")
-    return request<{
-      siteKey: string;
-      siteLabel: string;
-      aliases: Alias[];
-      defaults: { default_site_random_length: number; default_random_length: number };
-      defaultIncrementalPrefix: boolean;
-      nextNumber: number;
-    }>(`/extension/site?url=${encodeURIComponent(String(message.url))}`);
+    return request<ExtensionSite>(`/extension/site?url=${encodeURIComponent(String(message.url))}`);
   if (message.type === "create")
     return request<Alias>("/extension/aliases", {
       method: "POST",
