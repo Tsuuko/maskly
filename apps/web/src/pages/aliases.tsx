@@ -47,7 +47,6 @@ export function AliasesPage() {
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const baseSelected = useRef<Set<string>>(new Set());
-  const checkboxRefs = useRef(new Map<string, HTMLInputElement>());
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const load = useCallback(async () => {
     try {
@@ -134,10 +133,14 @@ export function AliasesPage() {
     const y1 = Math.max(d.y0, d.y);
     setSelected(() => {
       const next = new Set(baseSelected.current);
-      for (const [id, checkbox] of checkboxRefs.current) {
+      for (const checkbox of tableWrapRef.current?.querySelectorAll<HTMLTableRowElement>(
+        "tbody input[type=checkbox]",
+      ) ?? []) {
         const rect = checkbox.getBoundingClientRect();
         const inside = rect.left < x1 && rect.right > x0 && rect.top < y1 && rect.bottom > y0;
         if (!inside) continue;
+        const id = checkbox.closest("tr")?.dataset.aliasId;
+        if (!id) continue;
         if (d.checking) next.add(id);
         else next.delete(id);
       }
@@ -323,13 +326,13 @@ export function AliasesPage() {
               </thead>
               <tbody>
                 {data.items.map((alias) => (
-                  <tr key={alias.id} className={selected.has(alias.id) ? "selected" : ""}>
+                  <tr
+                    key={alias.id}
+                    data-alias-id={alias.id}
+                    className={selected.has(alias.id) ? "selected" : ""}
+                  >
                     <td className="select-cell">
                       <input
-                        ref={(el) => {
-                          if (el) checkboxRefs.current.set(alias.id, el);
-                          else checkboxRefs.current.delete(alias.id);
-                        }}
                         type="checkbox"
                         checked={selected.has(alias.id)}
                         onChange={() => toggleRow(alias.id)}
