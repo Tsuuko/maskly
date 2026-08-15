@@ -280,14 +280,6 @@ aliasRoutes.patch("/aliases/numbering/:siteKey", async (c) => {
   });
 });
 
-aliasRoutes.delete("/aliases/numbering/:siteKey", async (c) => {
-  const siteKey = c.req.param("siteKey");
-  await c.env.DB.prepare("DELETE FROM alias_generation_counters WHERE site_key = ?")
-    .bind(siteKey)
-    .run();
-  return empty(c);
-});
-
 aliasRoutes.get("/aliases/:id", async (c) => ok(c, await getAlias(c.env.DB, c.req.param("id"))));
 
 aliasRoutes.patch("/aliases/:id", async (c) => {

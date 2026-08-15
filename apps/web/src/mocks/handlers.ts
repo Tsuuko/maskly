@@ -461,11 +461,9 @@ export const handlers = [
     return row ? ok(row) : fail(404, "SITE_NOT_FOUND", "Site not found.");
   }),
 
-  http.delete(`${API}/aliases/numbering/:siteKey`, ({ params }) => {
-    const siteKey = String(params.siteKey);
-    delete mockState.siteNumbering[siteKey];
-    return empty();
-  }),
+  http.delete(`${API}/aliases/numbering/:siteKey`, () =>
+    fail(404, "NOT_FOUND", "Numbering counters can only be reset with PATCH."),
+  ),
 
   http.post(`${API}/aliases`, async ({ request }) => {
     const body = await bodyOf(request);

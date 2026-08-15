@@ -1,4 +1,4 @@
-import { ArrowLeft, Hash, Save, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Hash, RotateCcw, Save, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
@@ -55,23 +55,27 @@ export function NumberingPage() {
 
   const parsedDraft = parseNextNumber(draft);
 
-  async function deleteCounter() {
-    if (!selectedSite) return;
+  function applyUpdate(updated: NumberingSite) {
+    setSites(
+      (current) =>
+        current?.map((site) => (site.siteKey === updated.siteKey ? updated : site)) ?? current,
+    );
+    setDraft(String(updated.nextNumber));
+  }
+
+  async function patchSite(siteKey: string, nextNumber: number, message: string) {
     setSaving(true);
     setError(undefined);
     try {
-      await api(`/aliases/numbering/${encodeURIComponent(selectedSite.siteKey)}`, {
-        method: "DELETE",
-      });
-      setSites(
-        (current) => current?.filter((site) => site.siteKey !== selectedSite.siteKey) ?? current,
+      const updated = await api<NumberingSite>(
+        `/aliases/numbering/${encodeURIComponent(siteKey)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ nextNumber }),
+        },
       );
-      setSelectedSiteKey((current) => {
-        if (current !== selectedSite.siteKey) return current;
-        const remaining = sites?.filter((site) => site.siteKey !== selectedSite.siteKey) ?? [];
-        return remaining[0]?.siteKey ?? null;
-      });
-      setToast(`Counter for ${selectedSite.siteKey} deleted`);
+      applyUpdate(updated);
+      setToast(message);
       window.setTimeout(() => setToast(null), 2200);
     } catch (value) {
       setError(value);
@@ -80,33 +84,22 @@ export function NumberingPage() {
     }
   }
 
+  async function resetCounter() {
+    if (!selectedSite) return;
+    await patchSite(selectedSite.siteKey, 1, `Counter for ${selectedSite.siteKey} reset to 1`);
+  }
+
   async function save() {
     if (!selectedSite) return;
     if (parsedDraft === null) {
       setError(new Error("Next number must be a positive integer."));
       return;
     }
-    setSaving(true);
-    setError(undefined);
-    try {
-      const updated = await api<NumberingSite>(
-        `/aliases/numbering/${encodeURIComponent(selectedSite.siteKey)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ nextNumber: parsedDraft }),
-        },
-      );
-      setSites(
-        (current) =>
-          current?.map((site) => (site.siteKey === updated.siteKey ? updated : site)) ?? current,
-      );
-      setToast(`Next number for ${updated.siteKey} saved`);
-      window.setTimeout(() => setToast(null), 2200);
-    } catch (value) {
-      setError(value);
-    } finally {
-      setSaving(false);
-    }
+    await patchSite(
+      selectedSite.siteKey,
+      parsedDraft,
+      `Next number for ${selectedSite.siteKey} saved`,
+    );
   }
 
   return (
@@ -236,12 +229,12 @@ export function NumberingPage() {
                 <div className="numbering-actions">
                   <button
                     type="button"
-                    className="button ghost danger-text"
-                    disabled={saving}
-                    onClick={() => void deleteCounter()}
+                    className="button ghost"
+                    disabled={saving || selectedSite.nextNumber === 1}
+                    onClick={() => void resetCounter()}
                   >
-                    <Trash2 size={16} />
-                    Delete counter
+                    <RotateCcw size={16} />
+                    Reset
                   </button>
                   <button
                     type="submit"
@@ -249,7 +242,7 @@ export function NumberingPage() {
                     disabled={saving || parsedDraft === null}
                   >
                     <Save size={16} />
-                    {saving ? "Saving…" : "Save next number"}
+                    {saving ? "Saving…" : "Save"}
                   </button>
                 </div>
               </form>

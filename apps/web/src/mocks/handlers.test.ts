@@ -245,17 +245,17 @@ describe("Web API mocks", () => {
     expect(example.nextNumber).toBe(1);
   });
 
-  it("deletes a site counter", async () => {
-    const before = await (await request("/api/aliases/numbering")).json();
-    expect(before.data.some((s: { siteKey: string }) => s.siteKey === "github.com")).toBe(true);
+  it("resets a site counter via patch", async () => {
+    const res = await request("/api/aliases/numbering/github.com", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nextNumber: 1 }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.nextNumber).toBe(1);
 
-    const res = await request("/api/aliases/numbering/github.com", { method: "DELETE" });
-    expect(res.status).toBe(204);
-
-    const after = await (await request("/api/aliases/numbering")).json();
-    const githubAfter = after.data.find((s: { siteKey: string }) => s.siteKey === "github.com");
-    expect(githubAfter.nextNumber).toBe(1);
-    expect(Object.hasOwn(mockState.siteNumbering, "github.com")).toBe(false);
+    const gone = await request("/api/aliases/numbering/github.com", { method: "DELETE" });
+    expect(gone.status).toBe(404);
   });
 
   it("requires soft deletion before permanent alias deletion", async () => {
