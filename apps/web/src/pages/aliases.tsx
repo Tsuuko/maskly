@@ -1,7 +1,7 @@
 import { siteKeyFromUrl, siteLabelFromKey } from "@maskly/shared";
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
 import { ArchiveRestore, Download, Filter, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, download, query } from "../api.js";
 import {
@@ -16,18 +16,58 @@ import {
   Pagination,
   SearchBox,
 } from "../components.js";
+import { useRubberBandSelect } from "../rubber-band.js";
 
 type PageData = { items: Alias[]; page: number; total: number; totalPages: number };
-type DragState = {
-  x0: number;
-  y0: number;
-  x: number;
-  y: number;
-  checking: boolean;
-  originX: number;
-  originY: number;
-  scrollLeft: number;
-};
+
+/** Selection model for the alias table: plain toggles plus rubber-band drags
+ * driven by useRubberBandSelect. */
+function useAliasSelection(wrap: React.RefObject<HTMLDivElement | null>) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Drag start snapshot: the drag writes selections on top of it.
+  const base = useRef<Set<string>>(new Set());
+  function toggle(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  const band = useRubberBandSelect({
+    wrap,
+    rects: () =>
+      [...(wrap.current?.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]") ?? [])]
+        .map((checkbox) => ({
+          id: checkbox.closest("tr")?.dataset.aliasId,
+          rect: checkbox.getBoundingClientRect(),
+        }))
+        .filter((row): row is { id: string; rect: DOMRect } => !!row.id),
+    commit: (ids, checking) =>
+      setSelected(() => {
+        const next = new Set(base.current);
+        for (const id of ids) {
+          if (checking) next.add(id);
+          else next.delete(id);
+        }
+        return next;
+      }),
+  });
+  const arm = useCallback(
+    (event: React.MouseEvent, id: string) => {
+      base.current = new Set(selected);
+      band.arm(event, selected.has(id));
+    },
+    [band, selected],
+  );
+  const click = useCallback(
+    (id: string) => {
+      band.click(id, toggle);
+    },
+    [band],
+  );
+  return { selected, setSelected, arm, click, band: band.band, armed: band.armed };
+}
 const tabs: Array<{ value: AliasStatus; label: string }> = [
   { value: "active", label: "Active" },
   { value: "disabled", label: "Disabled" },
@@ -43,13 +83,8 @@ export function AliasesPage() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const [editing, setEditing] = useState<Alias | "new" | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const dragRef = useRef<DragState | null>(null);
-  const dragPending = useRef<{ x: number; y: number; checking: boolean } | null>(null);
-  const [armDrag, setArmDrag] = useState(false);
-  const baseSelected = useRef<Set<string>>(new Set());
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
+  const { selected, setSelected, arm, click, band, armed } = useAliasSelection(tableWrapRef);
   const load = useCallback(async () => {
     try {
       setError(undefined);
@@ -67,59 +102,6 @@ export function AliasesPage() {
     },
     [],
   );
-  useEffect(() => {
-    if (!armDrag) return;
-    const move = (event: MouseEvent) => {
-      const pending = dragPending.current;
-      if (!pending) return;
-      if (!dragRef.current) {
-        // A plain click must stay a native checkbox toggle, so the rubber band
-        // only engages once the pointer actually moves.
-        if (Math.abs(event.clientX - pending.x) + Math.abs(event.clientY - pending.y) < 4) return;
-        const wrap = tableWrapRef.current;
-        if (!wrap) return;
-        window.getSelection()?.removeAllRanges();
-        dragRef.current = {
-          x0: pending.x,
-          y0: pending.y,
-          x: pending.x,
-          y: pending.y,
-          checking: pending.checking,
-          originX: wrap.getBoundingClientRect().left,
-          originY: wrap.getBoundingClientRect().top,
-          scrollLeft: wrap.scrollLeft,
-        };
-        setDrag(dragRef.current);
-      }
-      const current = dragRef.current;
-      current.x = event.clientX;
-      current.y = event.clientY;
-      setDrag({ ...current });
-      applyRange(current);
-    };
-    const up = () => {
-      dragPending.current = null;
-      setArmDrag(false);
-      const current = dragRef.current;
-      if (current) {
-        applyRange(current);
-        // The click that follows mouseup would natively toggle the starting
-        // checkbox on top of the applied range; swallow it for this tick.
-        window.addEventListener("click", (event) => event.stopPropagation(), {
-          capture: true,
-          once: true,
-        });
-      }
-      dragRef.current = null;
-      setDrag(null);
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-    return () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-    };
-  }, [armDrag]);
   async function copyAlias(address: string) {
     try {
       await navigator.clipboard.writeText(address);
@@ -148,44 +130,6 @@ export function AliasesPage() {
     } catch (value) {
       setError(value);
     }
-  }
-  function toggleRow(id: string) {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-  function applyRange(d: DragState) {
-    const x0 = Math.min(d.x0, d.x);
-    const x1 = Math.max(d.x0, d.x);
-    const y0 = Math.min(d.y0, d.y);
-    const y1 = Math.max(d.y0, d.y);
-    setSelected(() => {
-      const next = new Set(baseSelected.current);
-      for (const checkbox of tableWrapRef.current?.querySelectorAll<HTMLTableRowElement>(
-        "tbody input[type=checkbox]",
-      ) ?? []) {
-        const rect = checkbox.getBoundingClientRect();
-        const inside = rect.left < x1 && rect.right > x0 && rect.top < y1 && rect.bottom > y0;
-        if (!inside) continue;
-        const id = checkbox.closest("tr")?.dataset.aliasId;
-        if (!id) continue;
-        if (d.checking) next.add(id);
-        else next.delete(id);
-      }
-      return next;
-    });
-  }
-  function startDrag(event: React.MouseEvent, alias: Alias) {
-    dragPending.current = {
-      x: event.clientX,
-      y: event.clientY,
-      checking: !selected.has(alias.id),
-    };
-    baseSelected.current = new Set(selected);
-    setArmDrag(true);
   }
   function toggleAll() {
     if (!data) return;
@@ -314,18 +258,16 @@ export function AliasesPage() {
         />
       ) : (
         <>
-          <div className={`table-wrap${drag ? " selecting" : ""}`} ref={tableWrapRef}>
-            {drag ? (
-              <div
-                className="rubber-band"
-                style={{
-                  left: Math.min(drag.x0, drag.x) - drag.originX + drag.scrollLeft,
-                  top: Math.min(drag.y0, drag.y) - drag.originY,
-                  width: Math.abs(drag.x - drag.x0),
-                  height: Math.abs(drag.y - drag.y0),
-                }}
-              />
-            ) : null}
+          <div className={`table-wrap${armed ? " selecting" : ""}`} ref={tableWrapRef}>
+            <div
+              className="rubber-band"
+              aria-hidden="true"
+              style={
+                band
+                  ? { left: band.left, top: band.top, width: band.width, height: band.height }
+                  : undefined
+              }
+            />
             <table>
               <thead>
                 <tr>
@@ -348,87 +290,16 @@ export function AliasesPage() {
               </thead>
               <tbody>
                 {data.items.map((alias) => (
-                  <tr
+                  <AliasRow
                     key={alias.id}
-                    data-alias-id={alias.id}
-                    className={selected.has(alias.id) ? "selected" : ""}
-                  >
-                    <td className="select-cell">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(alias.id)}
-                        onChange={() => toggleRow(alias.id)}
-                        onMouseDown={(event) => startDrag(event, alias)}
-                        aria-label={`Select ${alias.fullAddress}`}
-                      />
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="link alias-address"
-                        onClick={() => copyAlias(alias.fullAddress)}
-                      >
-                        {alias.fullAddress}
-                      </button>
-                      {alias.note ? <small className="alias-note">{alias.note}</small> : null}
-                    </td>
-                    <td>
-                      <strong>{alias.label ?? "—"}</strong>
-                      <small>{alias.siteKey ?? alias.siteUrl ?? "No site"}</small>
-                      {alias.blockedSubjectPatterns?.length ? (
-                        <Badge tone="neutral">
-                          <Filter size={12} /> Subject filter
-                        </Badge>
-                      ) : null}
-                    </td>
-                    <td>
-                      <div className="badge-stack">
-                        {alias.destinations.map((destination) => (
-                          <Badge
-                            key={destination.id}
-                            tone={destination.status === "verified" ? "success" : "warning"}
-                          >
-                            {destination.email}
-                          </Badge>
-                        ))}
-                      </div>
-                    </td>
-                    <td>{alias.receiveCount.toLocaleString()}</td>
-                    <td>{formatDate(alias.lastReceivedAt)}</td>
-                    <td>{formatDate(alias.createdAt)}</td>
-                    <td>
-                      <div className="row-actions">
-                        {alias.status === "deleted" ? (
-                          <>
-                            <IconButton label="Restore" onClick={() => mutate(alias, "restore")}>
-                              <ArchiveRestore size={16} />
-                            </IconButton>
-                            <IconButton
-                              label="Permanently delete"
-                              onClick={() => mutate(alias, "permanent")}
-                            >
-                              <Trash2 size={16} />
-                            </IconButton>
-                          </>
-                        ) : (
-                          <>
-                            <IconButton
-                              label={alias.status === "active" ? "Disable" : "Enable"}
-                              onClick={() => mutate(alias, "toggle")}
-                            >
-                              <Power size={16} />
-                            </IconButton>
-                            <IconButton label="Delete" onClick={() => mutate(alias, "delete")}>
-                              <Trash2 size={16} />
-                            </IconButton>
-                          </>
-                        )}
-                        <IconButton label="Edit" onClick={() => setEditing(alias)}>
-                          <Pencil size={16} />
-                        </IconButton>
-                      </div>
-                    </td>
-                  </tr>
+                    alias={alias}
+                    isSelected={selected.has(alias.id)}
+                    onToggle={() => click(alias.id)}
+                    onStartDrag={(event) => arm(event, alias.id)}
+                    onCopy={copyAlias}
+                    onMutate={mutate}
+                    onEdit={setEditing}
+                  />
                 ))}
               </tbody>
             </table>
@@ -457,6 +328,101 @@ export function AliasesPage() {
     </section>
   );
 }
+
+const AliasRow = memo(function AliasRow({
+  alias,
+  isSelected,
+  onToggle,
+  onStartDrag,
+  onCopy,
+  onMutate,
+  onEdit,
+}: {
+  alias: Alias;
+  isSelected: boolean;
+  onToggle: () => void;
+  onStartDrag: (event: React.MouseEvent) => void;
+  onCopy: (address: string) => void;
+  onMutate: (alias: Alias, action: "toggle" | "delete" | "restore" | "permanent") => void;
+  onEdit: (alias: Alias) => void;
+}) {
+  return (
+    <tr data-alias-id={alias.id} className={isSelected ? "selected" : ""}>
+      <td className="select-cell">
+        <input
+          type="checkbox"
+          checked={isSelected}
+          onChange={onToggle}
+          onMouseDown={onStartDrag}
+          aria-label={`Select ${alias.fullAddress}`}
+        />
+      </td>
+      <td>
+        <button
+          type="button"
+          className="link alias-address"
+          onClick={() => onCopy(alias.fullAddress)}
+        >
+          {alias.fullAddress}
+        </button>
+        {alias.note ? <small className="alias-note">{alias.note}</small> : null}
+      </td>
+      <td>
+        <strong>{alias.label ?? "—"}</strong>
+        <small>{alias.siteKey ?? alias.siteUrl ?? "No site"}</small>
+        {alias.blockedSubjectPatterns?.length ? (
+          <Badge tone="neutral">
+            <Filter size={12} /> Subject filter
+          </Badge>
+        ) : null}
+      </td>
+      <td>
+        <div className="badge-stack">
+          {alias.destinations.map((destination) => (
+            <Badge
+              key={destination.id}
+              tone={destination.status === "verified" ? "success" : "warning"}
+            >
+              {destination.email}
+            </Badge>
+          ))}
+        </div>
+      </td>
+      <td>{alias.receiveCount.toLocaleString()}</td>
+      <td>{formatDate(alias.lastReceivedAt)}</td>
+      <td>{formatDate(alias.createdAt)}</td>
+      <td>
+        <div className="row-actions">
+          {alias.status === "deleted" ? (
+            <>
+              <IconButton label="Restore" onClick={() => onMutate(alias, "restore")}>
+                <ArchiveRestore size={16} />
+              </IconButton>
+              <IconButton label="Permanently delete" onClick={() => onMutate(alias, "permanent")}>
+                <Trash2 size={16} />
+              </IconButton>
+            </>
+          ) : (
+            <>
+              <IconButton
+                label={alias.status === "active" ? "Disable" : "Enable"}
+                onClick={() => onMutate(alias, "toggle")}
+              >
+                <Power size={16} />
+              </IconButton>
+              <IconButton label="Delete" onClick={() => onMutate(alias, "delete")}>
+                <Trash2 size={16} />
+              </IconButton>
+            </>
+          )}
+          <IconButton label="Edit" onClick={() => onEdit(alias)}>
+            <Pencil size={16} />
+          </IconButton>
+        </div>
+      </td>
+    </tr>
+  );
+});
 
 function AliasDialog({
   alias,
