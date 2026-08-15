@@ -47,7 +47,7 @@ export function AliasesPage() {
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const dragPending = useRef<{ x: number; y: number; checking: boolean } | null>(null);
-  const suppressClick = useRef(false);
+  const [armDrag, setArmDrag] = useState(false);
   const baseSelected = useRef<Set<string>>(new Set());
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const load = useCallback(async () => {
@@ -68,6 +68,7 @@ export function AliasesPage() {
     [],
   );
   useEffect(() => {
+    if (!armDrag) return;
     const move = (event: MouseEvent) => {
       const pending = dragPending.current;
       if (!pending) return;
@@ -98,13 +99,16 @@ export function AliasesPage() {
     };
     const up = () => {
       dragPending.current = null;
+      setArmDrag(false);
       const current = dragRef.current;
       if (current) {
         applyRange(current);
         // The click that follows mouseup would natively toggle the starting
         // checkbox on top of the applied range; swallow it for this tick.
-        suppressClick.current = true;
-        window.setTimeout(() => (suppressClick.current = false), 0);
+        window.addEventListener("click", (event) => event.stopPropagation(), {
+          capture: true,
+          once: true,
+        });
       }
       dragRef.current = null;
       setDrag(null);
@@ -115,7 +119,7 @@ export function AliasesPage() {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
     };
-  }, []);
+  }, [armDrag]);
   async function copyAlias(address: string) {
     try {
       await navigator.clipboard.writeText(address);
@@ -181,6 +185,7 @@ export function AliasesPage() {
       checking: !selected.has(alias.id),
     };
     baseSelected.current = new Set(selected);
+    setArmDrag(true);
   }
   function toggleAll() {
     if (!data) return;
@@ -352,10 +357,7 @@ export function AliasesPage() {
                       <input
                         type="checkbox"
                         checked={selected.has(alias.id)}
-                        onChange={() => {
-                          if (suppressClick.current) return;
-                          toggleRow(alias.id);
-                        }}
+                        onChange={() => toggleRow(alias.id)}
                         onMouseDown={(event) => startDrag(event, alias)}
                         aria-label={`Select ${alias.fullAddress}`}
                       />
