@@ -30,10 +30,11 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
     origin: { x: number; y: number; checking: boolean } | null; // mousedown point
     drag: { x0: number; y0: number; x: number; y: number } | null; // engaged band corners
     checking: boolean; // direction fixed at engage time
-    base: { left: number; top: number } | null; // wrap origin at engage time
-    // Scroll positions at engage time; deltas compensate row rects and the
-    // band position when the user scrolls mid-drag (page Y, wrap X/Y).
-    baseScroll: { pageY: number; wrapX: number; wrapY: number };
+    // Scroll positions at engage time; anchors the row snapshot and the band
+    // origin in document space so mid-drag scrolling extends the selection.
+    // wrapY is absent: the wrap only scrolls horizontally (.table-wrap is
+    // overflow-x); vertical scrolling lives on the page.
+    baseScroll: { pageY: number; wrapX: number };
     rects: Array<{ id: string; rect: DOMRect }>; // row snapshot at engage time
     ended: boolean; // drag finished; swallow its synthetic click
   };
@@ -41,8 +42,7 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
     origin: null,
     drag: null,
     checking: false,
-    base: null,
-    baseScroll: { pageY: 0, wrapX: 0, wrapY: 0 },
+    baseScroll: { pageY: 0, wrapX: 0 },
     rects: [],
     ended: false,
   });
@@ -70,40 +70,47 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
   useEffect(() => {
     if (!armed) return;
     const s = session.current;
-    // How far the page/wrap scrolled since engage. Viewport-fixed band corners
-    // and snapshot rects both need this delta to stay aligned with the rows.
-    const scrollShift = () => {
-      const w = refs.current.wrap.current;
+    // Band corners in document space: the origin is pinned where the pointer
+    // pressed; the end follows the pointer through scrolls, so scrolling
+    // extends the band (and selection) instead of sliding it.
+    const docBand = () => {
+      const d = s.drag!;
+      const scrollX = refs.current.wrap.current?.scrollLeft ?? 0;
       return {
-        x: (w?.scrollLeft ?? 0) - s.baseScroll.wrapX,
-        y: window.scrollY - s.baseScroll.pageY + (w?.scrollTop ?? 0) - s.baseScroll.wrapY,
+        x0: Math.min(d.x0 + s.baseScroll.wrapX, d.x + scrollX),
+        x1: Math.max(d.x0 + s.baseScroll.wrapX, d.x + scrollX),
+        y0: Math.min(d.y0 + s.baseScroll.pageY, d.y + window.scrollY),
+        y1: Math.max(d.y0 + s.baseScroll.pageY, d.y + window.scrollY),
       };
     };
     const hits = () => {
-      const d = s.drag!;
-      const shift = scrollShift();
-      const x0 = Math.min(d.x0, d.x),
-        x1 = Math.max(d.x0, d.x);
-      const y0 = Math.min(d.y0, d.y),
-        y1 = Math.max(d.y0, d.y);
+      const { x0, x1, y0, y1 } = docBand();
       return new Set(
         s.rects
           .filter(({ rect }) => {
-            const top = rect.top - shift.y;
-            const left = rect.left - shift.x;
+            // Snapshot rects were captured at engage time; lift them into
+            // document space with the same engage-time scroll anchors.
+            const top = rect.top + s.baseScroll.pageY;
+            const left = rect.left + s.baseScroll.wrapX;
             return left < x1 && left + rect.width > x0 && top < y1 && top + rect.height > y0;
           })
           .map(({ id }) => id),
       );
     };
     const paint = () => {
-      const d = s.drag!;
-      const shift = scrollShift();
+      // Project the document-space band into the wrap's content space so the
+      // overlay lines up with rows as they scroll under it. The wrap is the
+      // band's offset parent (position: relative, no vertical overflow), so
+      // content space == wrap-local minus its own scrollLeft.
+      const { x0, y0, x1, y1 } = docBand();
+      const w = refs.current.wrap.current!;
+      const box = w.getBoundingClientRect();
+      const wrapTopInDoc = box.top + window.scrollY;
       setBand({
-        left: Math.min(d.x0, d.x) - s.base!.left + shift.x,
-        top: Math.min(d.y0, d.y) - s.base!.top + shift.y,
-        width: Math.abs(d.x - d.x0),
-        height: Math.abs(d.y - d.y0),
+        left: x0 - box.left - w.scrollLeft,
+        top: y0 - wrapTopInDoc,
+        width: x1 - x0,
+        height: y1 - y0,
       });
       refs.current.commit(hits(), s.checking);
     };
@@ -115,8 +122,7 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
         const w = refs.current.wrap.current!;
         s.rects = refs.current.rects();
         s.checking = o.checking;
-        s.base = { left: w.getBoundingClientRect().left, top: w.getBoundingClientRect().top };
-        s.baseScroll = { pageY: window.scrollY, wrapX: w.scrollLeft, wrapY: w.scrollTop };
+        s.baseScroll = { pageY: window.scrollY, wrapX: w.scrollLeft };
         s.drag = { x0: o.x, y0: o.y, x: event.clientX, y: event.clientY };
       }
       s.drag.x = event.clientX;
