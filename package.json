@@ -21,6 +21,7 @@
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
+    "jsonc-parser": "^3.3.1",
     "oxfmt": "^0.63.0",
     "oxlint": "^1.78.0",
     "oxlint-tsgolint": "^7.0.2001",
