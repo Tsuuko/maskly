@@ -27,9 +27,11 @@ export default {
       return;
     }
 
-    // Only the sender address is needed to route; defer the heavier header
-    // decoding (subject, message-id) until a path that actually needs it.
+    // Only the sender address is needed to route; the subject is decoded once
+    // here and shared by the routing decision and the logged metadata.
     const headerFrom = senderFromHeader(message.headers.get("from"));
+    let subject: string | null = null;
+    const readSubject = () => (subject ??= decodedHeader(message.headers.get("subject")));
     let route: RoutingDecision;
     try {
       route = await decideRoute(
@@ -37,7 +39,7 @@ export default {
         recipient.localPart,
         recipient.domain,
         [message.from, headerFrom],
-        () => decodedHeader(message.headers.get("subject")),
+        readSubject,
       );
     } catch (error) {
       logError("D1_LOOKUP_FAILED", error);
@@ -57,7 +59,12 @@ export default {
         rejectReason === "SENDER_ADDRESS_BLOCKED" || rejectReason === "SENDER_DOMAIN_BLOCKED";
       message.setReject(senderBlocked ? "Sender not allowed" : "Address not available");
       if (rejectReason && (senderBlocked || rejectReason === "SUBJECT_BLOCKED")) {
-        await saveSenderRejection(env.DB, route, metadata(message, headerFrom), rejectReason);
+        await saveSenderRejection(
+          env.DB,
+          route,
+          metadata(message, headerFrom, subject),
+          rejectReason,
+        );
       } else {
         await saveRejection(env.DB, route, {
           rcptTo: message.to.toLowerCase(),
@@ -67,7 +74,7 @@ export default {
       return;
     }
 
-    const messageMetadata = metadata(message, headerFrom);
+    const messageMetadata = metadata(message, headerFrom, subject);
     const summary = await deliver(message, route.destinations, route.routeType);
     const raw = await rawForFailedDelivery(message, summary);
     await saveResult(env, raw, route, messageMetadata, summary);

@@ -8,13 +8,14 @@ type MetadataSource = Pick<ForwardableEmailMessage, "from" | "headers" | "rawSiz
 export function metadata(
   message: MetadataSource,
   headerFrom: string | null = senderFromHeader(message.headers.get("from")),
+  subject: string | null = decodedHeader(message.headers.get("subject")),
 ): MessageMetadata {
   return {
     receivedAt: new Date().toISOString(),
     rcptTo: message.to.toLowerCase(),
     mailFrom: message.from || null,
     headerFrom,
-    subject: decodedHeader(message.headers.get("subject")),
+    subject,
     messageId: cleanHeader(message.headers.get("message-id")),
     rawSize: message.rawSize,
   };
