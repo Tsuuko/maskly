@@ -1,4 +1,4 @@
-import { siteKeyFromUrl, siteLabelFromKey } from "@maskly/shared";
+import { siteLabelFromKey } from "@maskly/shared";
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
 import { ArchiveRestore, Download, Filter, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
@@ -462,9 +462,10 @@ function AliasDialog({
   function handleSiteUrlChange(nextUrl: string) {
     setSiteUrl(nextUrl);
     // When Site name / Label have not been manually edited, derive sensible
-    // defaults from the URL so the user doesn't have to re-type them.
-    void siteKeyFromUrl(nextUrl).then((key) => {
-      const derived = siteLabelFromKey(key);
+    // defaults from the URL so the user doesn't have to re-type them. tldts is
+    // loaded lazily via dynamic import so it stays out of the initial bundle.
+    void import("@maskly/shared/site-key").then(({ siteKeyFromUrlSync }) => {
+      const derived = siteLabelFromKey(siteKeyFromUrlSync(nextUrl));
       if (derived) {
         if (!siteNameTouched) setSiteName(derived);
         if (!labelTouched) setLabel(derived);

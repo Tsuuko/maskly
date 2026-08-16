@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { siteKeyFromUrlSync } from "./site-key.js";
 import {
   generateLocalPart,
   MAX_BLOCKED_SENDERS_PER_TYPE,
@@ -6,7 +7,6 @@ import {
   normalizeBlockedSenderDomain,
   normalizeLocalPart,
   normalizeSubjectPattern,
-  siteKeyFromUrl,
   validateBlockedSenderAddress,
   validateBlockedSenderDomain,
   validateLocalPart,
@@ -40,11 +40,9 @@ describe("shared alias rules", () => {
     ).toThrow("exceeds");
   });
 
-  it("derives site keys", async () => {
-    expect(siteKeyFromUrl("https://sellercentral.amazon.co.jp/orders")).resolves.toBe(
-      "amazon.co.jp",
-    );
-    expect(siteKeyFromUrl("https://accounts.google.com")).resolves.toBe("google.com");
+  it("derives site keys", () => {
+    expect(siteKeyFromUrlSync("https://sellercentral.amazon.co.jp/orders")).toBe("amazon.co.jp");
+    expect(siteKeyFromUrlSync("https://accounts.google.com")).toBe("google.com");
   });
 
   it("normalizes and validates blocked senders", async () => {

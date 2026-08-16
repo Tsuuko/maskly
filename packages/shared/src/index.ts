@@ -96,7 +96,7 @@ export type FailedInboxItem = {
   aliasId: string | null;
   receivedAt: string;
   rcptTo: string;
-  aliasStatus: Exclude<AliasLogStatus, "unregistered"> | "unregistered";
+  aliasStatus: AliasLogStatus;
   routeType: Exclude<RouteType, "reject">;
   mailFrom: string | null;
   headerFrom: string | null;
@@ -275,18 +275,6 @@ export function generateLocalPart(
   return `${siteName}-${randomString(1, RANDOM_LETTERS)}${randomString(options.randomLength - 1)}`;
 }
 
-/** Lazily imports tldts so its public-suffix data only loads when a client
- * actually derives a site key from a URL. */
-export async function siteKeyFromUrl(url: string): Promise<string> {
-  const { getDomain: get } = await import("tldts");
-  try {
-    const hostname = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-    return get(hostname) ?? hostname;
-  } catch {
-    return "";
-  }
-}
-
 export function siteLabelFromKey(siteKey: string): string {
   return siteKey.split(".")[0] ?? siteKey;
 }
@@ -308,23 +296,15 @@ export type AliasCreationInput = {
   localPart: string | undefined;
 };
 
-// tldts-free fallback for callers that cannot import the sync site key
-// extractor (it lives in ./site-key.ts so tldts stays out of client bundles).
-function fallbackSiteKey(url: string): string {
-  try {
-    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-
 /** Shared request validation for alias creation. Used by the app worker routes
  * and the web MSW mocks so both reject the same input the same way. IO-bound
  * checks (verified destinations, settings defaults, domain registry) stay with
- * the caller. */
+ * the caller. `resolveSiteKey` is the tldts-backed sync extractor from
+ * ./site-key.ts; it is a parameter so tldts never enters bundles that import
+ * this module. */
 export function validateAliasCreation(
   body: Record<string, unknown>,
-  resolveSiteKey: (url: string) => string = fallbackSiteKey,
+  resolveSiteKey: (url: string) => string,
 ): { error: AliasCreationError } | { input: AliasCreationInput } {
   const err = (status: 400 | 409, code: string, message: string) => ({
     error: { status, code, message },

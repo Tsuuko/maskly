@@ -20,6 +20,7 @@ import {
   validateRandomLength,
   validateSubjectPattern,
 } from "@maskly/shared";
+import { siteKeyFromUrlSync } from "@maskly/shared/site-key";
 import { HttpResponse, http } from "msw";
 import { mockState } from "./state.js";
 
@@ -470,7 +471,7 @@ export const handlers = [
   http.post(`${API}/aliases`, async ({ request }) => {
     const body = await bodyOf(request);
     if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
-    const validated = validateAliasCreation(body);
+    const validated = validateAliasCreation(body, siteKeyFromUrlSync);
     if ("error" in validated) {
       const { status, code, message } = validated.error;
       return fail(status, code, message);
