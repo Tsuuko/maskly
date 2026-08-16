@@ -55,7 +55,7 @@ App Workerが転送先アドレスを同期し、かつ受け入れドメイン�
 | Zone | Read | ドメイン同期時のアカウント内ゾーン一覧取得 |
 | Email Routing Rules | Read | ドメイン同期時の各ゾーンのcatch-allルール読み取り |
 
-`pnpm deploy:secret`を実行するときに、実行時トークンを`CLOUDFLARE_EMAIL_ROUTING_API_TOKEN`として設定します。このコマンドは、トークンを`maskly-app`にWorker secret `EMAIL_ROUTING_API_TOKEN`として保存します。古い`CLOUDFLARE_API_TOKEN`のWorker secretが存在する場合は削除されます。どちらのデプロイ環境変数も手動でWorkerのバインディングに追加しないでください。
+`pnpm deploy:secret`を実行するときに、実行時トークンを`CLOUDFLARE_EMAIL_ROUTING_API_TOKEN`として設定します。このコマンドは、トークンを`maskly-app`にWorker secret `EMAIL_ROUTING_API_TOKEN`として保存します。どちらのデプロイ環境変数も手動でWorkerのバインディングに追加しないでください。
 
 ### 2. D1とR2を作成する
 

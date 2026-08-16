@@ -56,7 +56,7 @@ The App Worker still needs a separate runtime token to synchronize destination a
 | Zone | Read | List account zones for domain sync |
 | Email Routing Rules | Read | Read each zone's catch-all rule for domain sync |
 
-Set the runtime token as `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` when running `pnpm deploy:secret`. The command stores it in `maskly-app` under the Worker secret name `EMAIL_ROUTING_API_TOKEN`. It also removes the old `CLOUDFLARE_API_TOKEN` Worker secret if one exists. Do not manually add either deployment environment variable as a Worker binding.
+Set the runtime token as `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` when running `pnpm deploy:secret`. The command stores it in `maskly-app` under the Worker secret name `EMAIL_ROUTING_API_TOKEN`. Do not manually add either deployment environment variable as a Worker binding.
 
 ### 2. Create D1 and R2
 

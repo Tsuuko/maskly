@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
-import { secretNames, wranglerSecretCommand } from "./put-app-secret.mjs";
+import { wranglerSecretCommand } from "./put-app-secret.mjs";
 
 test("uses the installed Wrangler entry point without exposing the token", async () => {
   const workerDirectory = resolve("apps/app-worker");
-  const invocation = wranglerSecretCommand("put", "EMAIL_ROUTING_API_TOKEN", workerDirectory);
+  const invocation = wranglerSecretCommand(workerDirectory);
 
   assert.equal(invocation.command, process.execPath);
   assert.equal(invocation.cwd, workerDirectory);
@@ -23,33 +23,3 @@ test("uses the installed Wrangler entry point without exposing the token", async
   );
   await access(invocation.args[0]);
 });
-
-test("builds commands for listing and deleting the legacy runtime secret", () => {
-  const workerDirectory = resolve("apps/app-worker");
-  expectArgs(wranglerSecretCommand("list", undefined, workerDirectory), [
-    "secret",
-    "list",
-    "--format",
-    "json",
-    "--config",
-    ".wrangler.generated.json",
-  ]);
-  expectArgs(wranglerSecretCommand("delete", "CLOUDFLARE_API_TOKEN", workerDirectory), [
-    "secret",
-    "delete",
-    "CLOUDFLARE_API_TOKEN",
-    "--config",
-    ".wrangler.generated.json",
-  ]);
-});
-
-test("reads secret names from Wrangler JSON output", () => {
-  assert.deepEqual(secretNames('[{"name":"EMAIL_ROUTING_API_TOKEN","type":"secret_text"}]'), [
-    "EMAIL_ROUTING_API_TOKEN",
-  ]);
-  assert.throws(() => secretNames("{}"), /invalid secret list/);
-});
-
-function expectArgs(invocation, expected) {
-  assert.deepEqual(invocation.args.slice(1), expected);
-}
