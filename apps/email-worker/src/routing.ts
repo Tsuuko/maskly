@@ -24,17 +24,6 @@ export function parseRecipient(address: string): { localPart: string; domain: st
   return { localPart: normalized.slice(0, separator), domain: normalized.slice(separator + 1) };
 }
 
-// Whether the recipient domain is registered for the app. Kept for callers that
-// need the check in isolation; the email handler folds it into decideRoute to
-// save one D1 round trip per message.
-export async function isAcceptedDomain(db: D1Database, domain: string): Promise<boolean> {
-  const row = await db
-    .prepare("SELECT 1 FROM domains WHERE domain = ? COLLATE NOCASE")
-    .bind(domain)
-    .first();
-  return Boolean(row);
-}
-
 export function blockedSenderReason(
   senders: Array<string | null | undefined>,
   settings: SenderBlockSettings,

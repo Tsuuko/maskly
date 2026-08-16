@@ -3,7 +3,7 @@ import { deliver } from "./delivery.js";
 import { decodedHeader, senderFromHeader } from "./headers.js";
 import worker, { rawForFailedDelivery } from "./index.js";
 import { metadata } from "./persistence.js";
-import { blockedSenderReason, decideRoute, isAcceptedDomain, parseRecipient } from "./routing.js";
+import { blockedSenderReason, decideRoute, parseRecipient } from "./routing.js";
 
 const destinations = [
   { id: "dst_main", email: "main@example.com" },
@@ -16,28 +16,6 @@ describe("email routing", () => {
       domain: "example.com",
     });
     expect(parseRecipient("invalid")).toBeNull();
-  });
-  it("treats a recipient domain as accepted only when registered", async () => {
-    const present = {
-      prepare: () => ({
-        bind: () => ({
-          async first() {
-            return { "1": 1 };
-          },
-        }),
-      }),
-    } as unknown as D1Database;
-    const absent = {
-      prepare: () => ({
-        bind: () => ({
-          async first() {
-            return null;
-          },
-        }),
-      }),
-    } as unknown as D1Database;
-    await expect(isAcceptedDomain(present, "tsuuko.dev")).resolves.toBe(true);
-    await expect(isAcceptedDomain(absent, "other.dev")).resolves.toBe(false);
   });
   it("does not route to an alias registered on a different domain", async () => {
     const db = {
