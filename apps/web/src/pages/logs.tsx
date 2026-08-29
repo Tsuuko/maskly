@@ -1,5 +1,5 @@
 import type { ReceiveLog } from "@maskly/shared";
-import { Ban, Check, ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { Fragment, useState } from "react";
 import { api, query } from "../api.js";
 import {
@@ -19,17 +19,24 @@ type PageData = { items: ReceiveLog[]; page: number; totalPages: number };
 export function LogsPage() {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  const { data, error, load } = useApi<PageData>(`/logs${query({ q, page })}`);
+  const { data, error, setError, load } = useApi<PageData>(`/logs${query({ q, page })}`);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [blocked, setBlocked] = useState<Record<string, true>>({});
+  const [blocking, setBlocking] = useState<string | null>(null);
   const [creating, setCreating] = useState<ReceiveLog | null>(null);
+
   async function blockRecipient(log: ReceiveLog) {
-    await api("/logs/blocked-recipient", {
-      method: "POST",
-      body: JSON.stringify({ rcptTo: log.rcptTo }),
-    });
-    setBlocked((current) => ({ ...current, [log.id]: true }));
-    await load();
+    setBlocking(log.id);
+    try {
+      await api("/logs/blocked-recipient", {
+        method: "POST",
+        body: JSON.stringify({ rcptTo: log.rcptTo }),
+      });
+      await load();
+    } catch (value) {
+      setError(value);
+    } finally {
+      setBlocking(null);
+    }
   }
   return (
     <section className="page">
@@ -97,11 +104,8 @@ export function LogsPage() {
                             </button>
                           ) : null}
                           {log.aliasStatus === "unregistered" && log.currentAliasStatus === null ? (
-                            blocked[log.id] ? (
-                              <span className="mini-action">
-                                <Check size={13} />
-                                Blocked
-                              </span>
+                            blocking === log.id ? (
+                              <span className="mini-action">Blocking…</span>
                             ) : (
                               <button
                                 type="button"

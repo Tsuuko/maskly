@@ -112,7 +112,9 @@ logRoutes.post("/logs/blocked-recipient", async (c) => {
       );
     }
     const now = new Date().toISOString();
-    await c.env.DB.prepare("UPDATE aliases SET status = 'disabled', updated_at = ? WHERE id = ?")
+    await c.env.DB.prepare(
+      "UPDATE aliases SET status = 'disabled', deleted_at = NULL, updated_at = ? WHERE id = ?",
+    )
       .bind(now, existing.id)
       .run();
     return empty(c);
@@ -122,6 +124,16 @@ logRoutes.post("/logs/blocked-recipient", async (c) => {
     `INSERT INTO aliases (id, local_part, domain, status, generation_mode, created_at, updated_at) VALUES (?, ?, ?, 'disabled', 'manual', ?, ?)`,
   )
     .bind(randomId("als"), localPart, domain, now, now)
-    .run();
+    .run()
+    .catch((error: unknown) => {
+      // A concurrent insert between the existence check and here hits the
+      // (local_part, domain) unique index; surface it as 409 like POST /aliases.
+      if (isUnique(error)) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+      throw error;
+    });
   return empty(c);
 });
+
+function isUnique(error: unknown) {
+  return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
+}
