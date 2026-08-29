@@ -205,7 +205,7 @@ export function AliasesPage() {
         {selected.size > 0 ? (
           <div className="bulk-actions">
             <span className="bulk-count">{selected.size} selected</span>
-            {status !== "deleted" ? (
+            {status === "deleted" ? null : (
               <button
                 type="button"
                 className="button ghost"
@@ -215,7 +215,7 @@ export function AliasesPage() {
                 <Power size={16} />
                 {status === "active" ? "Bulk Disable" : "Bulk Enable"}
               </button>
-            ) : null}
+            )}
             <button
               type="button"
               className="button ghost danger-text"
@@ -238,70 +238,72 @@ export function AliasesPage() {
         />
       </div>
       {error ? <ErrorNotice error={error} /> : null}
-      {!data ? (
-        <Loading />
-      ) : data.items.length === 0 ? (
-        <EmptyState
-          title="No aliases here"
-          detail={q ? "Try a different search." : `There are no ${status} aliases.`}
-        />
-      ) : (
-        <>
-          <div className={`table-wrap${armed ? " selecting" : ""}`} ref={tableWrapRef}>
-            <div
-              className="rubber-band"
-              aria-hidden="true"
-              style={
-                band
-                  ? { left: band.left, top: band.top, width: band.width, height: band.height }
-                  : undefined
-              }
-            />
-            <table>
-              <thead>
-                <tr>
-                  <th className="select-cell">
-                    <input
-                      type="checkbox"
-                      checked={!!data.items.length && data.items.every((a) => selected.has(a.id))}
-                      onChange={toggleAll}
-                      aria-label="Select all"
-                    />
-                  </th>
-                  <th>Alias</th>
-                  <th>Label / site</th>
-                  <th>Destinations</th>
-                  <th>Received</th>
-                  <th>Last received</th>
-                  <th>Created</th>
-                  <th aria-label="Actions" />
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((alias) => (
-                  <AliasRow
-                    key={alias.id}
-                    alias={alias}
-                    isSelected={selected.has(alias.id)}
-                    onToggle={() => click(alias.id)}
-                    onStartDrag={(event) => arm(event, alias.id)}
-                    onCopy={copyAlias}
-                    onMutate={mutate}
-                    onEdit={setEditing}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <Pagination
-            page={data.page}
-            totalPages={data.totalPages}
-            onPage={(p) => {
-              setPage(p);
-              setSelected(new Set());
-            }}
+      {data ? (
+        data.items.length === 0 ? (
+          <EmptyState
+            title="No aliases here"
+            detail={q ? "Try a different search." : `There are no ${status} aliases.`}
           />
-        </>
+        ) : (
+          <>
+            <div className={`table-wrap${armed ? " selecting" : ""}`} ref={tableWrapRef}>
+              <div
+                className="rubber-band"
+                aria-hidden="true"
+                style={
+                  band
+                    ? { left: band.left, top: band.top, width: band.width, height: band.height }
+                    : undefined
+                }
+              />
+              <table>
+                <thead>
+                  <tr>
+                    <th className="select-cell">
+                      <input
+                        type="checkbox"
+                        checked={!!data.items.length && data.items.every((a) => selected.has(a.id))}
+                        onChange={toggleAll}
+                        aria-label="Select all"
+                      />
+                    </th>
+                    <th>Alias</th>
+                    <th>Label / site</th>
+                    <th>Destinations</th>
+                    <th>Received</th>
+                    <th>Last received</th>
+                    <th>Created</th>
+                    <th aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.items.map((alias) => (
+                    <AliasRow
+                      key={alias.id}
+                      alias={alias}
+                      isSelected={selected.has(alias.id)}
+                      onToggle={() => click(alias.id)}
+                      onStartDrag={(event) => arm(event, alias.id)}
+                      onCopy={copyAlias}
+                      onMutate={mutate}
+                      onEdit={setEditing}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={data.page}
+              totalPages={data.totalPages}
+              onPage={(p) => {
+                setPage(p);
+                setSelected(new Set());
+              }}
+            />
+          </>
+        )
+      ) : (
+        <Loading />
       )}
       {editing ? (
         <AliasDialog
@@ -413,21 +415,28 @@ const AliasRow = memo(function AliasRow({
   );
 });
 
-function AliasDialog({
+export function AliasDialog({
   alias,
   onClose,
   onSaved,
+  initialMode = null,
+  initialLocalPart = "",
 }: {
   alias: Alias | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  /** Optional pre-seed for a fresh create dialog (e.g. blocking a log recipient). */
+  initialMode?: GenerationMode | null;
+  initialLocalPart?: string;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [mode, setMode] = useState<GenerationMode>(alias?.generationMode ?? "site_random");
+  const [mode, setMode] = useState<GenerationMode>(
+    alias?.generationMode ?? initialMode ?? "site_random",
+  );
   const [siteName, setSiteName] = useState(alias?.siteKey?.split(".")[0] ?? "");
-  const [localPart, setLocalPart] = useState(alias?.localPart ?? "");
+  const [localPart, setLocalPart] = useState(alias?.localPart ?? initialLocalPart);
   const [randomLength, setRandomLength] = useState(alias?.randomLength ?? 6);
   const [label, setLabel] = useState(alias?.label ?? "");
   const [siteUrl, setSiteUrl] = useState(alias?.siteUrl ?? "");
@@ -445,7 +454,9 @@ function AliasDialog({
       .then((value) => {
         setSettings(value);
         if (!alias) {
-          setMode(value.defaultGenerationMode);
+          if (initialMode) setMode(initialMode);
+          else setMode(value.defaultGenerationMode);
+          if (initialLocalPart) setLocalPart(initialLocalPart);
           setRandomLength(
             value.defaultGenerationMode === "random"
               ? value.defaultRandomLength
@@ -458,7 +469,7 @@ function AliasDialog({
         }
       })
       .catch(setError);
-  }, [alias]);
+  }, [alias, initialLocalPart, initialMode]);
   function handleSiteUrlChange(nextUrl: string) {
     setSiteUrl(nextUrl);
     // When Site name / Label have not been manually edited, derive sensible
@@ -507,7 +518,9 @@ function AliasDialog({
     <Dialog title={alias ? "Edit alias" : "Create alias"} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         {error ? <ErrorNotice error={error} /> : null}
-        {!alias ? (
+        {alias ? (
+          <div className="read-only-value">{alias.fullAddress}</div>
+        ) : (
           <>
             {settings && settings.domains.length > 1 ? (
               <Field label="Domain">
@@ -589,8 +602,6 @@ function AliasDialog({
               </div>
             )}
           </>
-        ) : (
-          <div className="read-only-value">{alias.fullAddress}</div>
         )}
         <Field label="Destinations">
           <div className="check-list">
