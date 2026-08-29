@@ -67,7 +67,7 @@ describe("Web API mocks", () => {
     expect(mockState.settings.blockedSubjectPatterns).toEqual(["newsletter", "spam"]);
   });
 
-  it("blocks an unregistered recipient as a deleted alias", async () => {
+  it("blocks an unregistered recipient as a disabled alias", async () => {
     const res = await request("/api/logs/blocked-recipient", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -77,7 +77,7 @@ describe("Web API mocks", () => {
     const created = mockState.aliases.find(
       (alias) => alias.localPart === "conference-2026" && alias.domain === "alias.maskly.test",
     );
-    expect(created?.status).toBe("deleted");
+    expect(created?.status).toBe("disabled");
 
     // Idempotent: blocking the same address again succeeds without a second alias.
     const again = await request("/api/logs/blocked-recipient", {

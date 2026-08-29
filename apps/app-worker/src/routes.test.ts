@@ -286,7 +286,7 @@ describe("POST /api/logs/blocked-recipient", () => {
       makeEnv(db),
     );
 
-  it("creates a deleted alias for an unregistered recipient", async () => {
+  it("creates a disabled alias for an unregistered recipient", async () => {
     const { db, queries } = stubD1((query) => {
       if (query.sql.startsWith("SELECT domain FROM domains")) return { domain: "maskly.example" };
       if (query.sql.startsWith("SELECT id, status FROM aliases")) return null;
@@ -295,11 +295,11 @@ describe("POST /api/logs/blocked-recipient", () => {
     const res = await request(db, { rcptTo: "Spam-Bot@Maskly.Example" });
     expect(res.status).toBe(204);
     const insert = queries.find(({ sql }) => sql.startsWith("INSERT INTO aliases"));
-    expect(insert?.sql).toContain("'deleted'");
+    expect(insert?.sql).toContain("'disabled'");
     expect(insert?.bindings.slice(1, 3)).toEqual(["spam-bot", "maskly.example"]);
   });
 
-  it("is idempotent for an already-deleted address", async () => {
+  it("promotes a deleted address to disabled", async () => {
     const { db, queries } = stubD1((query) => {
       if (query.sql.startsWith("SELECT domain FROM domains")) return { domain: "maskly.example" };
       if (query.sql.startsWith("SELECT id, status FROM aliases"))
@@ -309,6 +309,24 @@ describe("POST /api/logs/blocked-recipient", () => {
     const res = await request(db, { rcptTo: "spam-bot@maskly.example" });
     expect(res.status).toBe(204);
     expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO aliases"))).toBe(false);
+    const update = queries.find(({ sql }) => sql.startsWith("UPDATE aliases SET"));
+    expect(update?.sql).toContain("status = 'disabled'");
+  });
+
+  it("is idempotent for an already-disabled address", async () => {
+    const { db, queries } = stubD1((query) => {
+      if (query.sql.startsWith("SELECT domain FROM domains")) return { domain: "maskly.example" };
+      if (query.sql.startsWith("SELECT id, status FROM aliases"))
+        return { id: "als_1", status: "disabled" };
+      return null;
+    });
+    const res = await request(db, { rcptTo: "spam-bot@maskly.example" });
+    expect(res.status).toBe(204);
+    expect(
+      queries.some(
+        ({ sql }) => sql.startsWith("UPDATE aliases SET") || sql.startsWith("INSERT INTO aliases"),
+      ),
+    ).toBe(false);
   });
 
   it("refuses a live alias with 409", async () => {

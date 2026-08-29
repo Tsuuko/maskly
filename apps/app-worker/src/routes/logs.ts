@@ -53,9 +53,10 @@ logRoutes.get("/logs", async (c) => {
   return ok(c, paged(rows.results.map(mapLog), page, limit, count?.count ?? 0));
 });
 
-/** Block a received recipient: create the address as a deleted alias so the
- * email worker rejects future mail to it. Idempotent for already-deleted
- * addresses; a live alias must be managed on the Aliases page. */
+/** Block a received recipient: register the address as a disabled alias so the
+ * email worker rejects future mail to it. Deleted is reserved for removal with
+ * regeneration protection, so a previously deleted address is promoted to
+ * disabled instead; an already disabled address is idempotent 204. */
 logRoutes.post("/logs/blocked-recipient", async (c) => {
   const body = asRecord(await c.req.json<unknown>());
   if (typeof body.rcptTo !== "string" || !body.rcptTo.trim()) {
@@ -83,6 +84,7 @@ logRoutes.post("/logs/blocked-recipient", async (c) => {
     .bind(localPart, domain)
     .first<{ id: string; status: string }>();
   if (existing) {
+    if (existing.status === "disabled") return empty(c);
     if (existing.status !== "deleted") {
       throw new ApiError(
         409,
@@ -90,13 +92,17 @@ logRoutes.post("/logs/blocked-recipient", async (c) => {
         "This address is a live alias; manage it on the Aliases page.",
       );
     }
+    const now = new Date().toISOString();
+    await c.env.DB.prepare("UPDATE aliases SET status = 'disabled', updated_at = ? WHERE id = ?")
+      .bind(now, existing.id)
+      .run();
     return empty(c);
   }
   const now = new Date().toISOString();
   await c.env.DB.prepare(
-    `INSERT INTO aliases (id, local_part, domain, status, generation_mode, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'deleted', 'manual', ?, ?, ?)`,
+    `INSERT INTO aliases (id, local_part, domain, status, generation_mode, created_at, updated_at) VALUES (?, ?, ?, 'disabled', 'manual', ?, ?)`,
   )
-    .bind(randomId("als"), localPart, domain, now, now, now)
+    .bind(randomId("als"), localPart, domain, now, now)
     .run();
   return empty(c);
 });

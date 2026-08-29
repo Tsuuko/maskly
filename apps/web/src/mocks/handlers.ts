@@ -638,8 +638,10 @@ export const handlers = [
     return empty();
   }),
 
-  // Block a received recipient: create the address as a deleted alias so the
-  // email worker rejects future mail to it. Mirrors the app worker route.
+  // Block a received recipient: register the address as a disabled alias so the
+  // email worker rejects future mail to it. Deleted is reserved for removal
+  // with regeneration protection, so a previously deleted address is promoted
+  // to disabled instead. Mirrors the app worker route.
   http.post(`${API}/logs/blocked-recipient`, async ({ request }) => {
     const body = await bodyOf(request);
     if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
@@ -665,6 +667,7 @@ export const handlers = [
         alias.localPart.toLowerCase() === localPart && alias.domain.toLowerCase() === domain,
     );
     if (existing) {
+      if (existing.status === "disabled") return empty();
       if (existing.status !== "deleted") {
         return fail(
           409,
@@ -672,6 +675,8 @@ export const handlers = [
           "This address is a live alias; manage it on the Aliases page.",
         );
       }
+      existing.status = "disabled";
+      existing.updatedAt = new Date().toISOString();
       return empty();
     }
     const now = new Date().toISOString();
@@ -685,14 +690,14 @@ export const handlers = [
       siteKey: null,
       note: null,
       blockedSubjectPatterns: [],
-      status: "deleted",
+      status: "disabled",
       generationMode: "manual",
       randomLength: null,
       destinationIds: [],
       destinations: [],
       createdAt: now,
       updatedAt: now,
-      deletedAt: now,
+      deletedAt: null,
       lastReceivedAt: null,
       receiveCount: 0,
     });
