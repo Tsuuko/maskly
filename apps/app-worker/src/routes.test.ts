@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { app } from "./index.js";
-import type { AliasRow } from "./mappers.js";
+import type { AliasRow, LogRow } from "./mappers.js";
 import type { Env } from "./types.js";
 
 // Route-level smoke tests. D1 is stubbed at the statement boundary: the
@@ -101,6 +101,58 @@ describe("GET /api/aliases", () => {
   });
 });
 
+describe("GET /api/logs", () => {
+  const logRow = (over: Partial<LogRow> = {}): LogRow => ({
+    id: "log_1",
+    received_at: "2026-08-29T00:00:00.000Z",
+    alias_id: null,
+    rcpt_to: "blocked@maskly.example",
+    alias_status: "unregistered",
+    route_type: "catch_all",
+    result: "catch_all_forwarded",
+    mail_from: null,
+    header_from: null,
+    subject: null,
+    message_id: null,
+    raw_size: null,
+    delivery_results: "[]",
+    error_reason: null,
+    ...over,
+  });
+
+  it("overlays alias_status with the alias's current status", async () => {
+    const { db } = stubD1(({ sql }) => {
+      if (sql.startsWith("SELECT status, local_part"))
+        return [
+          { status: "disabled", address: "blocked@maskly.example" },
+          { status: "active", address: "created@maskly.example" },
+        ];
+      if (sql.includes("SELECT COUNT(*)")) return { count: 2 };
+      return [logRow(), logRow({ id: "log_2", rcpt_to: "created@maskly.example" })];
+    });
+
+    const res = await app.request("/api/logs", {}, makeEnv(db));
+    expect(res.status).toBe(200);
+    const { data } = (await json(res)) as { data: { items: Array<{ aliasStatus: string }> } };
+    expect(data.items.map((log: { aliasStatus: string }) => log.aliasStatus)).toEqual([
+      "disabled",
+      "registered",
+    ]);
+  });
+
+  it("keeps the historical status when no live alias exists", async () => {
+    const { db } = stubD1(({ sql }) => {
+      if (sql.startsWith("SELECT status, local_part")) return [];
+      if (sql.includes("SELECT COUNT(*)")) return { count: 1 };
+      return [logRow()];
+    });
+
+    const res = await app.request("/api/logs", {}, makeEnv(db));
+    expect(res.status).toBe(200);
+    const { data } = (await json(res)) as { data: { items: Array<{ aliasStatus: string }> } };
+    expect(data.items[0]?.aliasStatus).toBe("unregistered");
+  });
+});
 describe("POST /api/aliases", () => {
   const body = {
     generationMode: "manual",
