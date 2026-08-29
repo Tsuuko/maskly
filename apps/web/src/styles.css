@@ -518,6 +518,9 @@ td small {
   font-size: 11px;
   cursor: pointer;
 }
+.mini-action + .mini-action {
+  margin-left: 12px;
+}
 .dialog-backdrop {
   position: fixed;
   inset: 0;

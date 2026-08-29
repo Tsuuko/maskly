@@ -85,6 +85,17 @@ export function LogsPage() {
                         <td>{formatDate(log.receivedAt)}</td>
                         <td>
                           <strong>{log.rcptTo}</strong>
+                          {log.aliasStatus === "unregistered" && !blocked[log.id] ? (
+                            <button
+                              type="button"
+                              className="mini-action"
+                              title="Open create-alias dialog with this address pre-filled (manual mode)"
+                              onClick={() => setCreating(log)}
+                            >
+                              <Plus size={13} />
+                              Create alias
+                            </button>
+                          ) : null}
                           {log.aliasStatus === "unregistered" ? (
                             blocked[log.id] ? (
                               <span className="mini-action">
@@ -102,17 +113,6 @@ export function LogsPage() {
                                 Block recipient
                               </button>
                             )
-                          ) : null}
-                          {log.aliasStatus === "unregistered" && !blocked[log.id] ? (
-                            <button
-                              type="button"
-                              className="mini-action"
-                              title="Open create-alias dialog with this address pre-filled (manual mode)"
-                              onClick={() => setCreating(log)}
-                            >
-                              <Plus size={13} />
-                              Create alias
-                            </button>
                           ) : null}
                         </td>
                         <td>
