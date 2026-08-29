@@ -67,6 +67,42 @@ describe("Web API mocks", () => {
     expect(mockState.settings.blockedSubjectPatterns).toEqual(["newsletter", "spam"]);
   });
 
+  it("blocks an unregistered recipient as a deleted alias", async () => {
+    const res = await request("/api/logs/blocked-recipient", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rcptTo: "Conference-2026@alias.maskly.test" }),
+    });
+    expect(res.status).toBe(204);
+    const created = mockState.aliases.find(
+      (alias) => alias.localPart === "conference-2026" && alias.domain === "alias.maskly.test",
+    );
+    expect(created?.status).toBe("deleted");
+
+    // Idempotent: blocking the same address again succeeds without a second alias.
+    const again = await request("/api/logs/blocked-recipient", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rcptTo: "conference-2026@alias.maskly.test" }),
+    });
+    expect(again.status).toBe(204);
+    expect(
+      mockState.aliases.filter(
+        (alias) => alias.localPart === "conference-2026" && alias.domain === "alias.maskly.test",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("refuses to block a live alias", async () => {
+    const res = await request("/api/logs/blocked-recipient", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rcptTo: "amazon-k8x4p9@alias.maskly.test" }),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("ALIAS_ACTIVE");
+  });
+
   it("manages email domains and resolves them when creating aliases", async () => {
     // Initial mock state has three domains; alias.maskly.test is the default.
     expect(mockState.settings.domains).toHaveLength(3);

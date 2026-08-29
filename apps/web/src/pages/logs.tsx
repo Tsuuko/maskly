@@ -1,7 +1,7 @@
 import type { ReceiveLog } from "@maskly/shared";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, Check } from "lucide-react";
 import { Fragment, useState } from "react";
-import { query } from "../api.js";
+import { api, query } from "../api.js";
 import {
   Badge,
   EmptyState,
@@ -18,8 +18,17 @@ type PageData = { items: ReceiveLog[]; page: number; totalPages: number };
 export function LogsPage() {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  const { data, error } = useApi<PageData>(`/logs${query({ q, page })}`);
+  const { data, error, load } = useApi<PageData>(`/logs${query({ q, page })}`);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<Record<string, true>>({});
+  async function blockRecipient(log: ReceiveLog) {
+    await api("/logs/blocked-recipient", {
+      method: "POST",
+      body: JSON.stringify({ rcptTo: log.rcptTo }),
+    });
+    setBlocked((current) => ({ ...current, [log.id]: true }));
+    await load();
+  }
   return (
     <section className="page">
       <header className="page-header">
@@ -81,16 +90,22 @@ export function LogsPage() {
                       <td>
                         <strong>{log.rcptTo}</strong>
                         {log.aliasStatus === "unregistered" ? (
-                          <button
-                            type="button"
-                            className="mini-action"
-                            onClick={() =>
-                              navigator.clipboard.writeText(log.rcptTo.split("@")[0] ?? "")
-                            }
-                          >
-                            <Plus size={13} />
-                            Copy local part
-                          </button>
+                          blocked[log.id] ? (
+                            <span className="mini-action">
+                              <Check size={13} />
+                              Blocked
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="mini-action"
+                              title="Reject future mail to this address"
+                              onClick={() => void blockRecipient(log)}
+                            >
+                              <Ban size={13} />
+                              Block recipient
+                            </button>
+                          )
                         ) : null}
                       </td>
                       <td>

@@ -10,12 +10,14 @@ import {
   MAX_BLOCKED_SENDERS_PER_TYPE,
   normalizeBlockedSenderAddress,
   normalizeBlockedSenderDomain,
+  normalizeDomain,
   normalizeLocalPart,
   normalizeSubjectPattern,
   randomId,
   validateAliasCreation,
   validateBlockedSenderAddress,
   validateBlockedSenderDomain,
+  validateDomain,
   validateLocalPart,
   validateRandomLength,
   validateSubjectPattern,
@@ -330,7 +332,7 @@ export const handlers = [
   http.delete(`${API}/domains/:id`, ({ params }) => {
     const id = String(params.id);
     const index = mockState.settings.domains.findIndex((entry) => entry.id === id);
-    const entry = index !== -1 ? mockState.settings.domains[index] : undefined;
+    const entry = index === -1 ? undefined : mockState.settings.domains[index];
     if (!entry) return fail(404, "DOMAIN_NOT_FOUND", "Domain not found.");
     if (mockState.settings.domains.length <= 1)
       return fail(400, "LAST_DOMAIN", "At least one domain must remain.");
@@ -377,6 +379,7 @@ export const handlers = [
   }),
 
   http.get(`${API}/aliases/export`, ({ request }) => {
+    // pi-lens-ignore: ast-grep:unchecked-throwing-call
     const url = new URL(request.url);
     const statuses = (url.searchParams.get("status") ?? "active,disabled,deleted")
       .split(",")
@@ -418,6 +421,7 @@ export const handlers = [
   }),
 
   http.get(`${API}/aliases`, ({ request }) => {
+    // pi-lens-ignore: ast-grep:unchecked-throwing-call
     const url = new URL(request.url);
     const statuses = (url.searchParams.get("status") ?? "active")
       .split(",")
@@ -500,9 +504,9 @@ export const handlers = [
         input.mode === "manual"
           ? normalizeLocalPart(input.localPart ?? "")
           : generateLocalPart(input.mode, {
-              ...(input.siteName !== undefined ? { siteName: input.siteName } : {}),
+              ...(input.siteName === undefined ? {} : { siteName: input.siteName }),
               randomLength: input.randomLength ?? 12,
-              ...(sequence !== undefined ? { sequence } : {}),
+              ...(sequence === undefined ? {} : { sequence }),
             });
     } catch (error) {
       const failure = aliasLocalPartError(error);
@@ -634,7 +638,68 @@ export const handlers = [
     return empty();
   }),
 
+  // Block a received recipient: create the address as a deleted alias so the
+  // email worker rejects future mail to it. Mirrors the app worker route.
+  http.post(`${API}/logs/blocked-recipient`, async ({ request }) => {
+    const body = await bodyOf(request);
+    if (!body) return fail(400, "INVALID_BODY", "Request body must be a JSON object.");
+    if (typeof body.rcptTo !== "string" || !body.rcptTo.trim()) {
+      return fail(400, "INVALID_INPUT", "rcptTo is required.");
+    }
+    const normalized = body.rcptTo.trim().toLowerCase();
+    const separator = normalized.lastIndexOf("@");
+    if (separator <= 0 || separator === normalized.length - 1) {
+      return fail(400, "INVALID_INPUT", "rcptTo must be a complete email address.");
+    }
+    const localPart = normalizeLocalPart(normalized.slice(0, separator));
+    const domain = normalizeDomain(normalized.slice(separator + 1));
+    const localPartError = validateLocalPart(localPart);
+    if (localPartError) return fail(400, "INVALID_INPUT", localPartError);
+    const domainError = validateDomain(domain);
+    if (domainError) return fail(400, "INVALID_INPUT", domainError);
+    if (!mockState.settings.domains.some((item) => item.domain.toLowerCase() === domain)) {
+      return fail(409, "DOMAIN_NOT_ACCEPTED", "Domain is not an accepted email domain.");
+    }
+    const existing = mockState.aliases.find(
+      (alias) =>
+        alias.localPart.toLowerCase() === localPart && alias.domain.toLowerCase() === domain,
+    );
+    if (existing) {
+      if (existing.status !== "deleted") {
+        return fail(
+          409,
+          "ALIAS_ACTIVE",
+          "This address is a live alias; manage it on the Aliases page.",
+        );
+      }
+      return empty();
+    }
+    const now = new Date().toISOString();
+    mockState.aliases.unshift({
+      id: randomId("als"),
+      localPart,
+      domain,
+      fullAddress: `${localPart}@${domain}`,
+      label: null,
+      siteUrl: null,
+      siteKey: null,
+      note: null,
+      blockedSubjectPatterns: [],
+      status: "deleted",
+      generationMode: "manual",
+      randomLength: null,
+      destinationIds: [],
+      destinations: [],
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: now,
+      lastReceivedAt: null,
+      receiveCount: 0,
+    });
+    return empty();
+  }),
   http.get(`${API}/logs`, ({ request }) => {
+    // pi-lens-ignore: ast-grep:unchecked-throwing-call
     const url = new URL(request.url);
     const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
     const listFilter = (parameter: string, value: string, allowed: readonly string[]) => {
@@ -684,6 +749,7 @@ export const handlers = [
   }),
 
   http.get(`${API}/failed-inbox`, ({ request }) => {
+    // pi-lens-ignore: ast-grep:unchecked-throwing-call
     const url = new URL(request.url);
     const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
     const status = url.searchParams.get("status");

@@ -274,6 +274,69 @@ describe("DELETE /api/aliases/:id", () => {
   });
 });
 
+describe("POST /api/logs/blocked-recipient", () => {
+  const request = (db: D1Database, body: unknown) =>
+    app.request(
+      "/api/logs/blocked-recipient",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      },
+      makeEnv(db),
+    );
+
+  it("creates a deleted alias for an unregistered recipient", async () => {
+    const { db, queries } = stubD1((query) => {
+      if (query.sql.startsWith("SELECT domain FROM domains")) return { domain: "maskly.example" };
+      if (query.sql.startsWith("SELECT id, status FROM aliases")) return null;
+      return null;
+    });
+    const res = await request(db, { rcptTo: "Spam-Bot@Maskly.Example" });
+    expect(res.status).toBe(204);
+    const insert = queries.find(({ sql }) => sql.startsWith("INSERT INTO aliases"));
+    expect(insert?.sql).toContain("'deleted'");
+    expect(insert?.bindings.slice(1, 3)).toEqual(["spam-bot", "maskly.example"]);
+  });
+
+  it("is idempotent for an already-deleted address", async () => {
+    const { db, queries } = stubD1((query) => {
+      if (query.sql.startsWith("SELECT domain FROM domains")) return { domain: "maskly.example" };
+      if (query.sql.startsWith("SELECT id, status FROM aliases"))
+        return { id: "als_1", status: "deleted" };
+      return null;
+    });
+    const res = await request(db, { rcptTo: "spam-bot@maskly.example" });
+    expect(res.status).toBe(204);
+    expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO aliases"))).toBe(false);
+  });
+
+  it("refuses a live alias with 409", async () => {
+    const { db } = stubD1((query) => {
+      if (query.sql.startsWith("SELECT domain FROM domains")) return { domain: "maskly.example" };
+      if (query.sql.startsWith("SELECT id, status FROM aliases"))
+        return { id: "als_1", status: "active" };
+      return null;
+    });
+    const res = await request(db, { rcptTo: "spam-bot@maskly.example" });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ error: { code: "ALIAS_ACTIVE" } });
+  });
+
+  it("refuses an unaccepted domain with 409", async () => {
+    const { db } = stubD1(() => null);
+    const res = await request(db, { rcptTo: "spam-bot@elsewhere.example" });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ error: { code: "DOMAIN_NOT_ACCEPTED" } });
+  });
+
+  it("rejects a malformed address with 400", async () => {
+    const { db } = stubD1(() => null);
+    const res = await request(db, { rcptTo: "not-an-address" });
+    expect(res.status).toBe(400);
+    expect(await json(res)).toMatchObject({ error: { code: "INVALID_INPUT" } });
+  });
+});
 describe("unknown API paths", () => {
   it("returns the NOT_FOUND envelope", async () => {
     const { db } = stubD1(() => null);
