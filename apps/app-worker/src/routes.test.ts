@@ -120,9 +120,9 @@ describe("GET /api/logs", () => {
     ...over,
   });
 
-  it("overlays alias_status with the alias's current status", async () => {
+  it("attaches currentAliasStatus without touching the historical alias_status", async () => {
     const { db } = stubD1(({ sql }) => {
-      if (sql.startsWith("SELECT status, local_part"))
+      if (sql.startsWith("SELECT status, lower"))
         return [
           { status: "disabled", address: "blocked@maskly.example" },
           { status: "active", address: "created@maskly.example" },
@@ -133,26 +133,30 @@ describe("GET /api/logs", () => {
 
     const res = await app.request("/api/logs", {}, makeEnv(db));
     expect(res.status).toBe(200);
-    const { data } = (await json(res)) as { data: { items: Array<{ aliasStatus: string }> } };
-    expect(data.items.map((log: { aliasStatus: string }) => log.aliasStatus)).toEqual([
-      "disabled",
-      "registered",
-    ]);
+    const { data } = (await json(res)) as {
+      data: { items: Array<{ aliasStatus: string; currentAliasStatus: string | null }> };
+    };
+    expect(data.items.map((log) => log.aliasStatus)).toEqual(["unregistered", "unregistered"]);
+    expect(data.items.map((log) => log.currentAliasStatus)).toEqual(["disabled", "active"]);
   });
 
-  it("keeps the historical status when no live alias exists", async () => {
+  it("keeps currentAliasStatus null when no live alias exists", async () => {
     const { db } = stubD1(({ sql }) => {
-      if (sql.startsWith("SELECT status, local_part")) return [];
+      if (sql.startsWith("SELECT status, lower")) return [];
       if (sql.includes("SELECT COUNT(*)")) return { count: 1 };
       return [logRow()];
     });
 
     const res = await app.request("/api/logs", {}, makeEnv(db));
     expect(res.status).toBe(200);
-    const { data } = (await json(res)) as { data: { items: Array<{ aliasStatus: string }> } };
+    const { data } = (await json(res)) as {
+      data: { items: Array<{ aliasStatus: string; currentAliasStatus: string | null }> };
+    };
     expect(data.items[0]?.aliasStatus).toBe("unregistered");
+    expect(data.items[0]?.currentAliasStatus).toBeNull();
   });
 });
+
 describe("POST /api/aliases", () => {
   const body = {
     generationMode: "manual",

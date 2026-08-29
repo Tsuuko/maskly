@@ -71,6 +71,7 @@ export function mapLog(row: LogRow): ReceiveLog {
     aliasId: row.alias_id,
     rcptTo: row.rcpt_to,
     aliasStatus: row.alias_status,
+    currentAliasStatus: null,
     routeType: row.route_type,
     result: row.result,
     mailFrom: row.mail_from,

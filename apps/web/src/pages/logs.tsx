@@ -85,7 +85,7 @@ export function LogsPage() {
                         <td>{formatDate(log.receivedAt)}</td>
                         <td>
                           <strong>{log.rcptTo}</strong>
-                          {log.aliasStatus === "unregistered" && !blocked[log.id] ? (
+                          {log.aliasStatus === "unregistered" && log.currentAliasStatus === null ? (
                             <button
                               type="button"
                               className="mini-action"
@@ -96,7 +96,7 @@ export function LogsPage() {
                               Create alias
                             </button>
                           ) : null}
-                          {log.aliasStatus === "unregistered" ? (
+                          {log.aliasStatus === "unregistered" && log.currentAliasStatus === null ? (
                             blocked[log.id] ? (
                               <span className="mini-action">
                                 <Check size={13} />

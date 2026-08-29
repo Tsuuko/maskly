@@ -79,6 +79,9 @@ export type ReceiveLog = {
   aliasId: string | null;
   rcptTo: string;
   aliasStatus: AliasLogStatus;
+  /** The alias's current status at read time, or null when the address has no
+   * live alias. Display-only; drives create/block action visibility. */
+  currentAliasStatus: AliasStatus | null;
   routeType: RouteType;
   result: LogResult;
   mailFrom: string | null;
@@ -331,9 +334,8 @@ export function validateAliasCreation(
     const value = body[name];
     if (value === undefined) continue;
     if (value === null || value === "") text[name] = null;
-    else if (typeof value !== "string")
-      return err(400, "INVALID_INPUT", `${name} must be a string or null.`);
-    else text[name] = value.trim();
+    else if (typeof value === "string") text[name] = value.trim();
+    else return err(400, "INVALID_INPUT", `${name} must be a string or null.`);
   }
 
   const randomLength =

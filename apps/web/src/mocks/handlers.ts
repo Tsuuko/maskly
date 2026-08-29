@@ -721,8 +721,8 @@ export const handlers = [
         ? value >= new Date(raw).toISOString()
         : value <= new Date(raw).toISOString();
     };
-    // Overlay alias_status with the alias's current status so create/block
-    // actions disappear right after use, including after a reload.
+    // Attach each address's current alias status (display-only); the historical
+    // alias_status stays untouched.
     const aliasStatuses = new Map(
       mockState.aliases.map((alias) => [alias.fullAddress.toLowerCase(), alias.status] as const),
     );
@@ -755,14 +755,10 @@ export const handlers = [
       .filter((log) => dateFilter("from", log.receivedAt, "from"))
       .filter((log) => dateFilter("to", log.receivedAt, "to"))
       .sort((left, right) => right.receivedAt.localeCompare(left.receivedAt))
-      .map((log) => {
-        const status = aliasStatuses.get(log.rcptTo.toLowerCase());
-        return status === "active"
-          ? { ...log, aliasStatus: "registered" as const }
-          : status === "disabled" || status === "deleted"
-            ? { ...log, aliasStatus: status }
-            : log;
-      });
+      .map((log) => ({
+        ...log,
+        currentAliasStatus: aliasStatuses.get(log.rcptTo.toLowerCase()) ?? null,
+      }));
     return ok(paged(logs, url));
   }),
 

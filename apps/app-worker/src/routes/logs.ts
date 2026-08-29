@@ -51,21 +51,22 @@ logRoutes.get("/logs", async (c) => {
       .first<{ count: number }>(),
   ]);
   const logs = rows.results.map(mapLog);
-  // Overlay each row's alias status with the alias's current status so the
-  // create/block actions disappear right after use, including after a reload.
+  // Attach each address's current alias status (display-only; the create/block
+  // actions hide when the address already has a live alias). The historical
+  // alias_status stays untouched.
   const keys = [...new Set(logs.map((log) => log.rcptTo.toLowerCase()))];
   if (keys.length) {
     const placeholders = keys.map(() => "?").join(",");
     const current = await c.env.DB.prepare(
-      `SELECT status, local_part || '@' || domain AS address FROM aliases WHERE lower(local_part || '@' || domain) IN (${placeholders})`,
+      `SELECT status, lower(local_part || '@' || domain) AS address FROM aliases WHERE lower(local_part || '@' || domain) IN (${placeholders})`,
     )
       .bind(...keys)
       .all<{ status: string; address: string }>();
     const statuses = new Map(current.results.map((row) => [row.address, row.status]));
     for (const log of logs) {
       const status = statuses.get(log.rcptTo.toLowerCase());
-      if (status === "active") log.aliasStatus = "registered";
-      else if (status === "disabled" || status === "deleted") log.aliasStatus = status;
+      log.currentAliasStatus =
+        status === "active" || status === "disabled" || status === "deleted" ? status : null;
     }
   }
   return ok(c, paged(logs, page, limit, count?.count ?? 0));
