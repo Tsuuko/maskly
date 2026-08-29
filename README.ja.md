@@ -6,7 +6,7 @@ Cloudflare Workers、D1、R2、Email Routingで構築する、個人向けの受
 
 ## 開発
 
-Node.js 24以降とpnpm 11.5.1が必要です。
+Node.js 24以降とpnpm 12が必要です。
 
 ```sh
 corepack enable

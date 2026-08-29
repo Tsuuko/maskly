@@ -6,7 +6,7 @@ Personal inbound-only email aliases built on Cloudflare Workers, D1, R2, and Ema
 
 ## Development
 
-Requirements: Node.js 24 or later and pnpm 11.5.1.
+Requirements: Node.js 24 or later and pnpm 12.
 
 ```sh
 corepack enable
