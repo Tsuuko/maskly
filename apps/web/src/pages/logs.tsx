@@ -194,6 +194,7 @@ export function LogsPage() {
           alias={null}
           initialMode="manual"
           initialLocalPart={creating.rcptTo.split("@")[0] ?? ""}
+          initialDomain={creating.rcptTo.split("@")[1] ?? ""}
           onClose={() => setCreating(null)}
           onSaved={async () => {
             setCreating(null);

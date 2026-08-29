@@ -421,13 +421,15 @@ export function AliasDialog({
   onSaved,
   initialMode = null,
   initialLocalPart = "",
+  initialDomain = "",
 }: {
   alias: Alias | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
-  /** Optional pre-seed for a fresh create dialog (e.g. blocking a log recipient). */
+  /** Optional pre-seed for a fresh create dialog (e.g. from a receive log row). */
   initialMode?: GenerationMode | null;
   initialLocalPart?: string;
+  initialDomain?: string;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -445,7 +447,7 @@ export function AliasDialog({
   const [blockedSubjectPatterns, setBlockedSubjectPatterns] = useState<string[]>(
     alias?.blockedSubjectPatterns ?? [],
   );
-  const [domain, setDomain] = useState(alias?.domain ?? "");
+  const [domain, setDomain] = useState(alias?.domain ?? initialDomain);
   const [useNextNumber, setUseNextNumber] = useState(false);
   const [siteNameTouched, setSiteNameTouched] = useState(false);
   const [labelTouched, setLabelTouched] = useState(!!alias?.label);
@@ -464,12 +466,14 @@ export function AliasDialog({
           );
           setUseNextNumber(value.defaultIncrementalPrefix);
           if (value.defaultDestinationId) setDestinationIds([value.defaultDestinationId]);
-          const defaultDomain = value.domains.find((item) => item.isDefault) ?? value.domains[0];
-          if (defaultDomain && !alias) setDomain(defaultDomain.domain);
+          if (!initialDomain) {
+            const defaultDomain = value.domains.find((item) => item.isDefault) ?? value.domains[0];
+            if (defaultDomain) setDomain(defaultDomain.domain);
+          }
         }
       })
       .catch(setError);
-  }, [alias, initialLocalPart, initialMode]);
+  }, [alias, initialDomain, initialLocalPart, initialMode]);
   function handleSiteUrlChange(nextUrl: string) {
     setSiteUrl(nextUrl);
     // When Site name / Label have not been manually edited, derive sensible
