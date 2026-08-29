@@ -107,7 +107,10 @@ export function LogsPage() {
                                 type="button"
                                 className="mini-action"
                                 title="Reject future mail to this address"
-                                onClick={() => void blockRecipient(log)}
+                                onClick={() => {
+                                  if (!confirm(`Block future mail to ${log.rcptTo}?`)) return;
+                                  void blockRecipient(log);
+                                }}
                               >
                                 <Ban size={13} />
                                 Block recipient
