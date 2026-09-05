@@ -25,15 +25,17 @@ export function FailedInboxPage() {
   const [status, setStatus] = useState("unread");
   const [page, setPage] = useState(1);
   const [loadExternalImages, setLoadExternalImages] = useState(false);
-  const [detail, setDetail] = useState<Detail | null>(null);
+  const {
+    data: detail,
+    setData: setDetail,
+    error: detailError,
+  } = useApi<Detail>(id ? `/failed-inbox/${id}` : null);
   const { data, error, setError, load } = useApi<PageData>(
     `/failed-inbox${query({ q, status, page })}`,
   );
   useEffect(() => {
     setLoadExternalImages(false);
-    if (id) api<Detail>(`/failed-inbox/${id}`).then(setDetail).catch(setError);
-    else setDetail(null);
-  }, [id, setError]);
+  }, [id]);
   async function update(item: FailedInboxItem, next: "unread" | "read" | "archived") {
     try {
       await api(`/failed-inbox/${item.id}`, {
@@ -41,7 +43,7 @@ export function FailedInboxPage() {
         body: JSON.stringify({ status: next }),
       });
       await load();
-      if (detail?.id === item.id) setDetail({ ...detail, status: next });
+      setDetail((current) => (current?.id === item.id ? { ...current, status: next } : current));
     } catch (value) {
       setError(value);
     }
@@ -90,7 +92,7 @@ export function FailedInboxPage() {
           placeholder="Search failed messages"
         />
       </div>
-      {error ? <ErrorNotice error={error} /> : null}
+      {error || detailError ? <ErrorNotice error={error || detailError} /> : null}
       {!data ? (
         <Loading />
       ) : !data.items.length ? (
