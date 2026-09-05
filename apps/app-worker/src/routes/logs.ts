@@ -56,13 +56,20 @@ logRoutes.get("/logs", async (c) => {
   // alias_status stays untouched.
   const keys = [...new Set(logs.map((log) => log.rcptTo.toLowerCase()))];
   if (keys.length) {
-    const placeholders = keys.map(() => "?").join(",");
-    const current = await c.env.DB.prepare(
-      `SELECT status, lower(local_part || '@' || domain) AS address FROM aliases WHERE lower(local_part || '@' || domain) IN (${placeholders})`,
-    )
-      .bind(...keys)
-      .all<{ status: string; address: string }>();
-    const statuses = new Map(current.results.map((row) => [row.address, row.status]));
+    const addresses = keys
+      .map(parseAddress)
+      .filter((address): address is { localPart: string; domain: string } => address !== null);
+    const conditions = addresses
+      .map(() => "(local_part = ? COLLATE NOCASE AND domain = ? COLLATE NOCASE)")
+      .join(" OR ");
+    const current = addresses.length
+      ? await c.env.DB.prepare(`SELECT status, local_part, domain FROM aliases WHERE ${conditions}`)
+          .bind(...addresses.flatMap(({ localPart, domain }) => [localPart, domain]))
+          .all<{ status: string; local_part: string; domain: string }>()
+      : { results: [] };
+    const statuses = new Map(
+      current.results.map((row) => [`${row.local_part}@${row.domain}`.toLowerCase(), row.status]),
+    );
     for (const log of logs) {
       const status = statuses.get(log.rcptTo.toLowerCase());
       log.currentAliasStatus =
@@ -133,6 +140,11 @@ logRoutes.post("/logs/blocked-recipient", async (c) => {
     });
   return empty(c);
 });
+function parseAddress(value: string): { localPart: string; domain: string } | null {
+  const separator = value.lastIndexOf("@");
+  if (separator <= 0 || separator === value.length - 1) return null;
+  return { localPart: value.slice(0, separator), domain: value.slice(separator + 1) };
+}
 
 function isUnique(error: unknown) {
   return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);

@@ -122,10 +122,10 @@ describe("GET /api/logs", () => {
 
   it("attaches currentAliasStatus without touching the historical alias_status", async () => {
     const { db } = stubD1(({ sql }) => {
-      if (sql.startsWith("SELECT status, lower"))
+      if (sql.startsWith("SELECT status, local_part, domain"))
         return [
-          { status: "disabled", address: "blocked@maskly.example" },
-          { status: "active", address: "created@maskly.example" },
+          { status: "disabled", local_part: "blocked", domain: "maskly.example" },
+          { status: "active", local_part: "created", domain: "maskly.example" },
         ];
       if (sql.includes("SELECT COUNT(*)")) return { count: 2 };
       return [logRow(), logRow({ id: "log_2", rcpt_to: "created@maskly.example" })];
@@ -142,7 +142,7 @@ describe("GET /api/logs", () => {
 
   it("keeps currentAliasStatus null when no live alias exists", async () => {
     const { db } = stubD1(({ sql }) => {
-      if (sql.startsWith("SELECT status, lower")) return [];
+      if (sql.startsWith("SELECT status, local_part, domain")) return [];
       if (sql.includes("SELECT COUNT(*)")) return { count: 1 };
       return [logRow()];
     });
