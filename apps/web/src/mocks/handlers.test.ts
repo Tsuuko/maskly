@@ -55,16 +55,19 @@ describe("Web API mocks", () => {
     const initial = await request("/api/blocking");
     const data = (await initial.json()).data;
     expect(data.blockedSubjectPatterns).toEqual(["newsletter", "unsubscribe"]);
+    expect(data.allBlockedSubjectPatterns).toEqual(["credential reset"]);
 
     const update = await request("/api/blocking", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         blockedSubjectPatterns: [" SPAM ", "Newsletter", "spam"],
+        allBlockedSubjectPatterns: [" Reset ", "reset"],
       }),
     });
     expect(update.ok).toBe(true);
     expect(mockState.settings.blockedSubjectPatterns).toEqual(["newsletter", "spam"]);
+    expect(mockState.settings.allBlockedSubjectPatterns).toEqual(["reset"]);
   });
 
   it("blocks an unregistered recipient as a disabled alias", async () => {

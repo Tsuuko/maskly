@@ -23,6 +23,7 @@ it("lets users remove unavailable forwarding defaults before saving", async () =
     blockedSenderAddresses: [],
     blockedSenderDomains: [],
     blockedSubjectPatterns: [],
+    allBlockedSubjectPatterns: [],
     lastDestinationSyncAt: null,
     destinations: [{ id: "gone", email: "gone@example.com", status: "unavailable" }],
   };

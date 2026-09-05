@@ -1,5 +1,7 @@
 import {
   MAX_BLOCKED_SENDERS_PER_TYPE,
+  type Alias,
+  type BlockingSettings,
   normalizeBlockedSenderAddress,
   normalizeBlockedSenderDomain,
   normalizeSubjectPattern,
@@ -7,76 +9,214 @@ import {
   validateBlockedSenderDomain,
   validateSubjectPattern,
 } from "@maskly/shared";
-import { Check, Save } from "lucide-react";
-import { useState } from "react";
-import type { BlockingSettings } from "@maskly/shared";
+import { Check, Plus, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { type FormEvent, useRef, useState } from "react";
 import { api } from "../api.js";
 import { useApi } from "../use-api.js";
-import { ErrorNotice, Field, Loading } from "../components.js";
+import { Badge, ErrorNotice, IconButton, Loading } from "../components.js";
+
+type Scope = "all" | "unregistered" | "alias";
+type RuleType = "subject" | "sender-address" | "sender-domain";
+type Rule = { type: RuleType; pattern: string };
+type AliasPage = { items: Alias[]; totalPages: number };
+
+const RULE_TYPES: Array<{ value: RuleType; label: string; placeholder: string }> = [
+  { value: "subject", label: "Subject", placeholder: "newsletter" },
+  { value: "sender-address", label: "Sender address", placeholder: "sender@example.com" },
+  { value: "sender-domain", label: "Sender domain", placeholder: "mail.example.com" },
+];
+
+const RULE_LABELS: Record<RuleType, string> = {
+  subject: "Subject",
+  "sender-address": "Sender address",
+  "sender-domain": "Sender domain",
+};
+
+const SCOPE_LABELS: Record<Scope, string> = {
+  all: "All mail",
+  unregistered: "Unregistered",
+  alias: "Per alias",
+};
 
 export function BlockingPage() {
-  const {
-    data: settings,
-    setData: setSettings,
-    error,
-    setError,
-  } = useApi<BlockingSettings>("/blocking");
-  const [fieldError, setFieldError] = useState<"address" | "domain" | "subject" | null>(null);
+  const blocking = useApi<BlockingSettings>("/blocking");
+  const aliases = useApi<AliasPage>("/aliases?status=active,disabled&limit=100");
+  const [scope, setScope] = useState<Scope>("all");
+  const [selectedAliasId, setSelectedAliasId] = useState<string | null>(null);
+  const [aliasQuery, setAliasQuery] = useState("");
+  const [aliasDrafts, setAliasDrafts] = useState<Record<string, string[]>>({});
+  const [ruleType, setRuleType] = useState<RuleType>("subject");
+  const [pattern, setPattern] = useState("");
+  const [error, setError] = useState<unknown>();
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  async function save(event: React.FormEvent) {
+  const addingRule = useRef(false);
+
+  const settings = blocking.data;
+  const aliasItems = aliases.data?.items ?? [];
+  const selectedAlias =
+    aliasItems.find((alias) => alias.id === selectedAliasId) ?? aliasItems[0] ?? null;
+  const query = aliasQuery.trim().toLowerCase();
+  const matchingAliases = query
+    ? aliasItems.filter((alias) => alias.fullAddress.toLowerCase().includes(query))
+    : aliasItems;
+  const aliasCount = aliasItems.reduce(
+    (total, alias) => total + (aliasDrafts[alias.id] ?? alias.blockedSubjectPatterns).length,
+    0,
+  );
+
+  if (!settings) {
+    return (
+      <section className="page">
+        <Loading />
+        {(blocking.error ?? aliases.error) ? (
+          <ErrorNotice error={(blocking.error ?? aliases.error) as unknown} />
+        ) : null}
+      </section>
+    );
+  }
+  const currentSettings = settings;
+  const allCount =
+    currentSettings.blockedSenderAddresses.length +
+    currentSettings.blockedSenderDomains.length +
+    currentSettings.allBlockedSubjectPatterns.length;
+  const currentRules = getCurrentRules(scope, currentSettings, selectedAlias, aliasDrafts);
+
+  async function addRule(event: FormEvent) {
     event.preventDefault();
-    if (!settings) return;
-    const invalidLine = async (
-      values: string[],
-      validate: (value: string) => string | null | Promise<string | null>,
-      field: "address" | "domain" | "subject",
-    ) => {
-      for (let index = 0; index < values.length; index++) {
-        const value = values[index];
-        if (value === undefined) continue;
-        const error = value.trim() ? await validate(value) : null;
-        if (error) {
-          setSaved(false);
-          setFieldError(field);
-          setError(new Error(`Line ${index + 1}: ${error}`));
-          return true;
-        }
-      }
-      return false;
-    };
-    if (
-      (await invalidLine(
-        settings.blockedSenderAddresses,
-        validateBlockedSenderAddress,
-        "address",
-      )) ||
-      (await invalidLine(settings.blockedSenderDomains, validateBlockedSenderDomain, "domain")) ||
-      (await invalidLine(settings.blockedSubjectPatterns, validateSubjectPattern, "subject"))
-    ) {
-      return;
-    }
+    const value = pattern.trim();
+    if (!value || busy || addingRule.current) return;
+    addingRule.current = true;
     setBusy(true);
     setError(undefined);
-    setFieldError(null);
     setSaved(false);
     try {
-      await api("/blocking", { method: "PATCH", body: JSON.stringify(settings) });
-      setSettings(await api<BlockingSettings>("/blocking"));
+      if (scope === "alias") {
+        if (!selectedAlias) throw new Error("Select an alias first.");
+        const next = await addValue(
+          aliasDrafts[selectedAlias.id] ?? selectedAlias.blockedSubjectPatterns,
+          value,
+          normalizeSubjectPattern,
+          validateSubjectPattern,
+        );
+        setAliasDrafts((current) => ({ ...current, [selectedAlias.id]: next }));
+      } else if (scope === "unregistered") {
+        const next = await addValue(
+          currentSettings.blockedSubjectPatterns,
+          value,
+          normalizeSubjectPattern,
+          validateSubjectPattern,
+        );
+        blocking.setData({ ...currentSettings, blockedSubjectPatterns: next });
+      } else if (ruleType === "subject") {
+        const next = await addValue(
+          currentSettings.allBlockedSubjectPatterns,
+          value,
+          normalizeSubjectPattern,
+          validateSubjectPattern,
+        );
+        blocking.setData({ ...currentSettings, allBlockedSubjectPatterns: next });
+      } else if (ruleType === "sender-address") {
+        const next = await addValue(
+          currentSettings.blockedSenderAddresses,
+          value,
+          normalizeBlockedSenderAddress,
+          validateBlockedSenderAddress,
+        );
+        blocking.setData({ ...currentSettings, blockedSenderAddresses: next });
+      } else {
+        const next = await addValue(
+          currentSettings.blockedSenderDomains,
+          value,
+          normalizeBlockedSenderDomain,
+          validateBlockedSenderDomain,
+        );
+        blocking.setData({ ...currentSettings, blockedSenderDomains: next });
+      }
+      setPattern("");
+    } catch (valueError) {
+      setError(valueError);
+    } finally {
+      addingRule.current = false;
+      setBusy(false);
+    }
+  }
+
+  function removeRule(rule: Rule) {
+    setSaved(false);
+    if (scope === "alias") {
+      if (!selectedAlias) return;
+      setAliasDrafts((current) => ({
+        ...current,
+        [selectedAlias.id]: (
+          current[selectedAlias.id] ?? selectedAlias.blockedSubjectPatterns
+        ).filter((value) => value !== rule.pattern),
+      }));
+      return;
+    }
+    const field:
+      | "blockedSubjectPatterns"
+      | "allBlockedSubjectPatterns"
+      | "blockedSenderAddresses"
+      | "blockedSenderDomains" =
+      scope === "unregistered"
+        ? "blockedSubjectPatterns"
+        : rule.type === "subject"
+          ? "allBlockedSubjectPatterns"
+          : rule.type === "sender-address"
+            ? "blockedSenderAddresses"
+            : "blockedSenderDomains";
+    const nextSettings: BlockingSettings = {
+      ...currentSettings,
+      [field]: currentSettings[field].filter((value: string) => value !== rule.pattern),
+    };
+    blocking.setData(nextSettings);
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (addingRule.current || busy) return;
+    setBusy(true);
+    setError(undefined);
+    setSaved(false);
+    try {
+      if (scope === "alias") {
+        if (!selectedAlias) throw new Error("Select an alias first.");
+        const patterns = aliasDrafts[selectedAlias.id] ?? selectedAlias.blockedSubjectPatterns;
+        const updated = await api<Alias>(`/aliases/${selectedAlias.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ blockedSubjectPatterns: patterns }),
+        });
+        aliases.setData({
+          ...(aliases.data ?? { items: [], totalPages: 1 }),
+          items: aliasItems.map((alias) => (alias.id === updated.id ? updated : alias)),
+        });
+        setAliasDrafts((current) => ({ ...current, [updated.id]: updated.blockedSubjectPatterns }));
+      } else {
+        await api("/blocking", {
+          method: "PATCH",
+          body: JSON.stringify(currentSettings),
+        });
+        await blocking.load();
+      }
       setSaved(true);
-    } catch (value) {
-      setError(value);
+    } catch (valueError) {
+      setError(valueError);
     } finally {
       setBusy(false);
     }
   }
-  if (!settings)
-    return (
-      <section className="page">
-        <Loading />
-        {error ? <ErrorNotice error={error} /> : null}
-      </section>
-    );
+
+  const globalRuleCount =
+    currentSettings.blockedSenderAddresses.length +
+    currentSettings.blockedSenderDomains.length +
+    currentSettings.allBlockedSubjectPatterns.length;
+  let description = "Reject matching mail only for the selected alias.";
+  if (scope === "all")
+    description = "Reject matching mail for every alias and every unregistered recipient.";
+  else if (scope === "unregistered")
+    description = "Reject matching mail only when the recipient has no registered alias.";
+
   return (
     <section className="page">
       <header className="page-header">
@@ -85,96 +225,105 @@ export function BlockingPage() {
           <h1>Blocking</h1>
         </div>
       </header>
-      <form className="settings-layout" onSubmit={save}>
-        <section className="settings-section">
-          <div className="section-heading">
-            <div>
-              <h2>Blocked senders</h2>
-              <p>
-                Reject matching SMTP envelope or From addresses before forwarding. Domain rules
-                include subdomains.
-              </p>
-            </div>
+      <section className="blocking-shell">
+        <div className="blocking-intro">
+          <div>
+            <h2>Apply scope</h2>
+            <p>Global rules are inherited by every message. Narrower scopes add more blocks.</p>
           </div>
-          <div className="form-grid">
-            <Field
-              label="Email addresses"
-              hint={`One complete email address per line. ${blockedCount(settings.blockedSenderAddresses, normalizeBlockedSenderAddress)} / ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
+          <ShieldCheck size={22} aria-hidden="true" />
+        </div>
+        <div className="segmented blocking-scope-tabs" role="tablist" aria-label="Blocking scope">
+          {(Object.keys(SCOPE_LABELS) as Scope[]).map((value) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scope === value}
+              className={scope === value ? "active" : ""}
+              key={value}
+              onClick={() => {
+                setScope(value);
+                setPattern("");
+                setSaved(false);
+                setError(undefined);
+              }}
             >
-              <textarea
-                className={fieldError === "address" ? "input-error" : undefined}
-                rows={6}
-                placeholder={"sender@example.com\nnewsletter@example.org"}
-                value={settings.blockedSenderAddresses.join("\n")}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    blockedSenderAddresses: event.target.value.split(/\r?\n/),
-                  })
-                }
-                onInput={() => {
-                  setFieldError(null);
-                  setError(undefined);
-                }}
+              <span>{SCOPE_LABELS[value]}</span>
+              <small>
+                {value === "all"
+                  ? allCount
+                  : value === "unregistered"
+                    ? settings.blockedSubjectPatterns.length
+                    : aliasCount}
+              </small>
+            </button>
+          ))}
+        </div>
+        {scope === "alias" ? (
+          <div className="blocking-alias-layout">
+            <aside className="blocking-alias-picker" aria-label="Aliases">
+              <label htmlFor="blocking-alias-search">Choose an alias</label>
+              <input
+                id="blocking-alias-search"
+                type="search"
+                value={aliasQuery}
+                onChange={(event) => setAliasQuery(event.target.value)}
+                placeholder="Search aliases"
               />
-            </Field>
-            <Field
-              label="Domains"
-              hint={`One domain per line. Subdomains are also blocked. ${blockedCount(settings.blockedSenderDomains, normalizeBlockedSenderDomain)} / ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
-            >
-              <textarea
-                className={fieldError === "domain" ? "input-error" : undefined}
-                rows={6}
-                placeholder={"example.com\nmail.example.org"}
-                value={settings.blockedSenderDomains.join("\n")}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    blockedSenderDomains: event.target.value.split(/\r?\n/),
-                  })
-                }
-                onInput={() => {
-                  setFieldError(null);
-                  setError(undefined);
-                }}
-              />
-            </Field>
+              <div className="blocking-alias-list" role="listbox" aria-label="Alias list">
+                {matchingAliases.map((alias) => (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={selectedAlias?.id === alias.id}
+                    className={selectedAlias?.id === alias.id ? "selected" : ""}
+                    key={alias.id}
+                    onClick={() => {
+                      setSelectedAliasId(alias.id);
+                      setSaved(false);
+                    }}
+                  >
+                    <strong>{alias.fullAddress}</strong>
+                    <small>
+                      {(aliasDrafts[alias.id] ?? alias.blockedSubjectPatterns).length} subject rules
+                    </small>
+                  </button>
+                ))}
+              </div>
+            </aside>
+            <RulePane
+              title={selectedAlias?.fullAddress ?? "No alias selected"}
+              description={description}
+              rules={currentRules}
+              ruleType="subject"
+              pattern={pattern}
+              allowedTypes={["subject"]}
+              onRuleTypeChange={setRuleType}
+              onPatternChange={setPattern}
+              onAdd={addRule}
+              onRemove={removeRule}
+              busy={busy}
+              effectiveRuleCount={globalRuleCount + currentRules.length}
+            />
           </div>
-        </section>
-        <section className="settings-section">
-          <div className="section-heading">
-            <div>
-              <h2>Blocked subjects</h2>
-              <p>
-                Reject catch-all emails whose decoded subject contains any pattern. Matching is
-                case-insensitive and partial.
-              </p>
-            </div>
-          </div>
-          <div className="form-grid">
-            <Field
-              label="Subject patterns"
-              hint={`One pattern per line. ${blockedCount(settings.blockedSubjectPatterns, normalizeSubjectPattern)} / ${MAX_BLOCKED_SENDERS_PER_TYPE}.`}
-            >
-              <textarea
-                className={fieldError === "subject" ? "input-error" : undefined}
-                rows={6}
-                placeholder={"newsletter\nunsubscribe\n【重要】"}
-                value={settings.blockedSubjectPatterns.join("\n")}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    blockedSubjectPatterns: event.target.value.split(/\r?\n/),
-                  })
-                }
-                onInput={() => {
-                  setFieldError(null);
-                  setError(undefined);
-                }}
-              />
-            </Field>
-          </div>
-        </section>
+        ) : (
+          <RulePane
+            title={SCOPE_LABELS[scope]}
+            description={description}
+            rules={currentRules}
+            ruleType={scope === "all" ? ruleType : "subject"}
+            pattern={pattern}
+            allowedTypes={scope === "all" ? RULE_TYPES.map((type) => type.value) : ["subject"]}
+            onRuleTypeChange={setRuleType}
+            onPatternChange={setPattern}
+            onAdd={addRule}
+            onRemove={removeRule}
+            busy={busy}
+            {...(scope === "unregistered"
+              ? { effectiveRuleCount: globalRuleCount + currentRules.length }
+              : {})}
+          />
+        )}
         <div className="settings-save">
           {error ? <ErrorNotice error={error} /> : null}
           {saved ? (
@@ -182,16 +331,160 @@ export function BlockingPage() {
               <Check size={18} /> Blocking settings saved.
             </output>
           ) : null}
-          <button type="submit" className="button primary" disabled={busy}>
+          <button type="button" className="button primary" disabled={busy} onClick={save}>
             <Save size={17} />
             {busy ? "Saving…" : "Save blocking settings"}
           </button>
         </div>
-      </form>
+      </section>
+      {aliases.data && aliases.data.totalPages > 1 ? (
+        <p className="muted">Search to find aliases beyond the first 100 results.</p>
+      ) : null}
+      <p className="muted">{globalRuleCount} global rules apply before narrower scope rules.</p>
     </section>
   );
 }
 
-function blockedCount(values: string[], normalize: (value: string) => string): number {
-  return new Set(values.map(normalize).filter(Boolean)).size;
+function getCurrentRules(
+  scope: Scope,
+  settings: BlockingSettings,
+  alias: Alias | null,
+  drafts: Record<string, string[]>,
+): Rule[] {
+  if (scope === "all") return rulesFromSettings(settings);
+  if (scope === "unregistered") return subjectRules(settings.blockedSubjectPatterns);
+  return alias ? subjectRules(drafts[alias.id] ?? alias.blockedSubjectPatterns) : [];
+}
+
+function RulePane({
+  title,
+  description,
+  rules,
+  ruleType,
+  pattern,
+  allowedTypes,
+  onRuleTypeChange,
+  onPatternChange,
+  onAdd,
+  onRemove,
+  busy,
+  effectiveRuleCount,
+}: {
+  title: string;
+  description: string;
+  rules: Rule[];
+  ruleType: RuleType;
+  pattern: string;
+  allowedTypes: RuleType[];
+  onRuleTypeChange: (value: RuleType) => void;
+  onPatternChange: (value: string) => void;
+  onAdd: (event: FormEvent) => void;
+  onRemove: (rule: Rule) => void;
+  busy: boolean;
+  effectiveRuleCount?: number;
+}) {
+  const selectedType = RULE_TYPES.find((type) => type.value === ruleType) ?? RULE_TYPES[0]!;
+  return (
+    <div className="blocking-rule-pane">
+      <div className="blocking-rule-heading">
+        <div>
+          <p className="eyebrow">Current scope</p>
+          <h2>{title}</h2>
+          <p>{description}</p>
+        </div>
+        <Badge tone={rules.length ? "danger" : "neutral"}>{rules.length} rules</Badge>
+      </div>
+      <form
+        className={`blocking-add-rule${allowedTypes.length === 1 ? " single" : ""}`}
+        onSubmit={onAdd}
+      >
+        {allowedTypes.length > 1 ? (
+          <label>
+            <span>Rule type</span>
+            <select
+              aria-label="Rule type"
+              value={ruleType}
+              onChange={(event) => onRuleTypeChange(event.target.value as RuleType)}
+            >
+              {RULE_TYPES.filter((type) => allowedTypes.includes(type.value)).map((type) => (
+                <option value={type.value} key={type.value}>
+                  {type.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <label>
+          <span>{allowedTypes.length > 1 ? "Pattern" : selectedType.label}</span>
+          <input
+            aria-label="Pattern"
+            value={pattern}
+            onChange={(event) => onPatternChange(event.target.value)}
+            placeholder={selectedType.placeholder}
+          />
+        </label>
+        <button type="submit" className="button primary" disabled={busy}>
+          <Plus size={17} />
+          Add block
+        </button>
+      </form>
+      <div className="blocking-rule-list">
+        {rules.length ? (
+          rules.map((rule) => (
+            <div className="blocking-rule-row" key={`${rule.type}:${rule.pattern}`}>
+              <Badge tone="neutral">{RULE_LABELS[rule.type]}</Badge>
+              <strong>{rule.pattern}</strong>
+              <IconButton
+                label={`Remove ${rule.pattern}`}
+                disabled={busy}
+                onClick={() => onRemove(rule)}
+              >
+                <Trash2 size={16} />
+              </IconButton>
+            </div>
+          ))
+        ) : (
+          <div className="blocking-empty">No rules in this scope.</div>
+        )}
+      </div>
+      {effectiveRuleCount === undefined ? null : (
+        <div className="blocking-inheritance">
+          <strong>Effective blocks</strong>
+          <span>{effectiveRuleCount} rules including global rules</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function rulesFromSettings(settings: BlockingSettings): Rule[] {
+  return [
+    ...settings.blockedSenderAddresses.map((pattern): Rule => ({
+      type: "sender-address",
+      pattern,
+    })),
+    ...settings.blockedSenderDomains.map((pattern): Rule => ({ type: "sender-domain", pattern })),
+    ...settings.allBlockedSubjectPatterns.map((pattern): Rule => ({ type: "subject", pattern })),
+  ];
+}
+
+function subjectRules(patterns: string[]): Rule[] {
+  return patterns.map((pattern): Rule => ({ type: "subject", pattern }));
+}
+
+async function addValue(
+  values: string[],
+  value: string,
+  normalize: (value: string) => string,
+  validate: (value: string) => string | null | Promise<string | null>,
+): Promise<string[]> {
+  const normalized = normalize(value);
+  if (!normalized) return values;
+  if (values.some((item) => normalize(item) === normalized)) return values;
+  const validationError = await validate(normalized);
+  if (validationError) throw new Error(validationError);
+  if (values.length >= MAX_BLOCKED_SENDERS_PER_TYPE) {
+    throw new Error(`At most ${MAX_BLOCKED_SENDERS_PER_TYPE} blocking rules are allowed.`);
+  }
+  return [...values, normalized].sort();
 }

@@ -135,6 +135,7 @@ export type Settings = {
   blockedSenderAddresses: string[];
   blockedSenderDomains: string[];
   blockedSubjectPatterns: string[];
+  allBlockedSubjectPatterns: string[];
   lastDestinationSyncAt: string | null;
   destinations: Pick<Destination, "id" | "email" | "status">[];
 };
@@ -155,6 +156,7 @@ export type BlockingSettings = {
   blockedSenderAddresses: string[];
   blockedSenderDomains: string[];
   blockedSubjectPatterns: string[];
+  allBlockedSubjectPatterns: string[];
 };
 
 export type FailedInboxDetail = FailedInboxItem & {

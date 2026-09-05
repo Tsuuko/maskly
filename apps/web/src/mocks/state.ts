@@ -362,6 +362,7 @@ function createInitialState(): MockState {
       blockedSenderAddresses: ["spam@example.com"],
       blockedSenderDomains: ["tracking.example.org"],
       blockedSubjectPatterns: ["newsletter", "unsubscribe"],
+      allBlockedSubjectPatterns: ["credential reset"],
       lastDestinationSyncAt: "2026-07-27T12:00:00.000Z",
       destinations: structuredClone(destinations),
     },

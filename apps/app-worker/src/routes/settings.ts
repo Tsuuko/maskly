@@ -20,6 +20,7 @@ type SettingsRow = {
   blocked_sender_addresses: string;
   blocked_sender_domains: string;
   blocked_subject_patterns: string;
+  all_blocked_subject_patterns: string;
   updated_at: string;
 };
 type DomainRow = {
@@ -75,6 +76,7 @@ settingsRoutes.get("/settings", async (c) => {
     blockedSenderAddresses: parseJsonArray(settings.blocked_sender_addresses),
     blockedSenderDomains: parseJsonArray(settings.blocked_sender_domains),
     blockedSubjectPatterns: parseJsonArray(settings.blocked_subject_patterns),
+    allBlockedSubjectPatterns: parseJsonArray(settings.all_blocked_subject_patterns),
     lastDestinationSyncAt: destinations.results[0]?.last_synced_at ?? null,
     destinations: destinations.results.map(({ id, email, status }) => ({ id, email, status })),
   });

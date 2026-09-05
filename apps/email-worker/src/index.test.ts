@@ -200,6 +200,21 @@ describe("email routing", () => {
     });
     expect(decoded).toBe(1);
   });
+  it("blocks a registered alias by an all-mail subject pattern", async () => {
+    const db = mockRoutingDb({
+      alias: { id: "als_active", local_part: "orders", status: "active" },
+      catchAllIds: ["dst_main"],
+      allSubjects: ["newsletter"],
+    });
+    await expect(
+      decideRoute(db, "orders", "example.com", [], () => "Weekly Newsletter"),
+    ).resolves.toMatchObject({
+      aliasId: "als_active",
+      aliasStatus: "registered",
+      routeType: "reject",
+      rejectReason: "SUBJECT_BLOCKED",
+    });
+  });
   it("does not decode the subject for a registered alias without patterns", async () => {
     let decoded = 0;
     const readSubject = () => {
@@ -386,6 +401,7 @@ function mockRoutingDb(options: {
   blockedAddresses?: string[];
   blockedDomains?: string[];
   blockedSubjects?: string[];
+  allSubjects?: string[];
   aliasSubjects?: string[];
   domainAccepted?: boolean;
 }) {
@@ -402,6 +418,7 @@ function mockRoutingDb(options: {
               blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
               blocked_sender_domains: JSON.stringify(options.blockedDomains ?? []),
               blocked_subject_patterns: JSON.stringify(options.blockedSubjects ?? []),
+              all_blocked_subject_patterns: JSON.stringify(options.allSubjects ?? []),
               alias_blocked_subject_patterns: JSON.stringify(options.aliasSubjects ?? []),
             };
           }
@@ -444,6 +461,7 @@ describe("email() pipeline", () => {
             blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
             blocked_sender_domains: "[]",
             blocked_subject_patterns: JSON.stringify(options.blockedSubjects ?? []),
+            all_blocked_subject_patterns: "[]",
             alias_blocked_subject_patterns: "[]",
           };
         }

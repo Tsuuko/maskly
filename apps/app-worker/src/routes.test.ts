@@ -101,6 +101,35 @@ describe("GET /api/aliases", () => {
   });
 });
 
+describe("PATCH /api/blocking", () => {
+  it("persists all-mail subject patterns separately from unregistered patterns", async () => {
+    const { db, queries } = stubD1(({ sql }) => {
+      if (sql.includes("FROM settings WHERE id = 1")) {
+        return {
+          blocked_sender_addresses: "[]",
+          blocked_sender_domains: "[]",
+          blocked_subject_patterns: '["catch-all"]',
+          all_blocked_subject_patterns: "[]",
+        };
+      }
+      return null;
+    });
+    const res = await app.request(
+      "/api/blocking",
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ allBlockedSubjectPatterns: [" Newsletter ", "newsletter"] }),
+      },
+      makeEnv(db),
+    );
+    expect(res.status).toBe(200);
+    const update = queries.find(({ sql }) => sql.startsWith("UPDATE settings SET"));
+    expect(update?.bindings).toContain('["newsletter"]');
+    expect(update?.bindings).toContain('["catch-all"]');
+  });
+});
+
 describe("GET /api/logs", () => {
   const logRow = (over: Partial<LogRow> = {}): LogRow => ({
     id: "log_1",

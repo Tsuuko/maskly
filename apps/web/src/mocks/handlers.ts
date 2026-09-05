@@ -269,9 +269,18 @@ export const handlers = [
   }),
 
   http.get(`${API}/blocking`, () => {
-    const { blockedSenderAddresses, blockedSenderDomains, blockedSubjectPatterns } =
-      mockState.settings;
-    return ok({ blockedSenderAddresses, blockedSenderDomains, blockedSubjectPatterns });
+    const {
+      blockedSenderAddresses,
+      blockedSenderDomains,
+      blockedSubjectPatterns,
+      allBlockedSubjectPatterns,
+    } = mockState.settings;
+    return ok({
+      blockedSenderAddresses,
+      blockedSenderDomains,
+      blockedSubjectPatterns,
+      allBlockedSubjectPatterns,
+    });
   }),
 
   http.patch(`${API}/blocking`, async ({ request }) => {
@@ -289,7 +298,16 @@ export const handlers = [
       body.blockedSubjectPatterns === undefined
         ? mockState.settings.blockedSubjectPatterns
         : subjectPatternArray(body.blockedSubjectPatterns);
-    if (!blockedSenderAddresses || !blockedSenderDomains || !blockedSubjectPatterns) {
+    const allBlockedSubjectPatterns =
+      body.allBlockedSubjectPatterns === undefined
+        ? mockState.settings.allBlockedSubjectPatterns
+        : subjectPatternArray(body.allBlockedSubjectPatterns);
+    if (
+      !blockedSenderAddresses ||
+      !blockedSenderDomains ||
+      !blockedSubjectPatterns ||
+      !allBlockedSubjectPatterns
+    ) {
       return fail(400, "INVALID_BLOCKED_SENDER", "Invalid blocking list.");
     }
     mockState.settings = {
@@ -297,6 +315,7 @@ export const handlers = [
       blockedSenderAddresses,
       blockedSenderDomains,
       blockedSubjectPatterns,
+      allBlockedSubjectPatterns,
     };
     return ok({ updated: true });
   }),

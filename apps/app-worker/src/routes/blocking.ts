@@ -16,28 +16,31 @@ export const blockingRoutes = new Hono<AppBindings>();
 
 blockingRoutes.get("/blocking", async (c) => {
   const settings = await c.env.DB.prepare(
-    "SELECT blocked_sender_addresses, blocked_sender_domains, blocked_subject_patterns FROM settings WHERE id = 1",
+    "SELECT blocked_sender_addresses, blocked_sender_domains, blocked_subject_patterns, all_blocked_subject_patterns FROM settings WHERE id = 1",
   ).first<{
     blocked_sender_addresses: string;
     blocked_sender_domains: string;
     blocked_subject_patterns: string;
+    all_blocked_subject_patterns: string;
   }>();
   if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
   return ok(c, {
     blockedSenderAddresses: parseJsonArray(settings.blocked_sender_addresses),
     blockedSenderDomains: parseJsonArray(settings.blocked_sender_domains),
     blockedSubjectPatterns: parseJsonArray(settings.blocked_subject_patterns),
+    allBlockedSubjectPatterns: parseJsonArray(settings.all_blocked_subject_patterns),
   });
 });
 
 blockingRoutes.patch("/blocking", async (c) => {
   const body = asRecord(await c.req.json<unknown>());
   const current = await c.env.DB.prepare(
-    "SELECT blocked_sender_addresses, blocked_sender_domains, blocked_subject_patterns FROM settings WHERE id = 1",
+    "SELECT blocked_sender_addresses, blocked_sender_domains, blocked_subject_patterns, all_blocked_subject_patterns FROM settings WHERE id = 1",
   ).first<{
     blocked_sender_addresses: string;
     blocked_sender_domains: string;
     blocked_subject_patterns: string;
+    all_blocked_subject_patterns: string;
   }>();
   if (!current) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
 
@@ -54,14 +57,20 @@ blockingRoutes.patch("/blocking", async (c) => {
       ? parseJsonArray(current.blocked_subject_patterns)
       : subjectPatternInput(body.blockedSubjectPatterns),
   );
+  const allBlockedSubjectPatterns = subjectPatternList(
+    body.allBlockedSubjectPatterns === undefined
+      ? parseJsonArray(current.all_blocked_subject_patterns)
+      : subjectPatternInput(body.allBlockedSubjectPatterns),
+  );
 
   await c.env.DB.prepare(
-    `UPDATE settings SET blocked_sender_addresses = ?, blocked_sender_domains = ?, blocked_subject_patterns = ?, updated_at = ? WHERE id = 1`,
+    `UPDATE settings SET blocked_sender_addresses = ?, blocked_sender_domains = ?, blocked_subject_patterns = ?, all_blocked_subject_patterns = ?, updated_at = ? WHERE id = 1`,
   )
     .bind(
       JSON.stringify(blockedSenderAddresses),
       JSON.stringify(blockedSenderDomains),
       JSON.stringify(blockedSubjectPatterns),
+      JSON.stringify(allBlockedSubjectPatterns),
       new Date().toISOString(),
     )
     .run();
