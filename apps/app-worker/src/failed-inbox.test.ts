@@ -17,10 +17,57 @@ function attachmentEnv(mimeType: string): Env {
   return {
     DB: { prepare: () => statement },
     FAILED_MAILS: {
-      get: async () => ({ arrayBuffer: async () => new TextEncoder().encode(raw).buffer }),
+      get: async (key: string) =>
+        key.includes(".attachments/")
+          ? null
+          : { arrayBuffer: async () => new TextEncoder().encode(raw).buffer },
+      put: async () => {},
     },
   } as unknown as Env;
 }
+
+it("serves cached attachments without reparsing the raw message", async () => {
+  const raw = [
+    "MIME-Version: 1.0",
+    "Content-Type: image/png",
+    'Content-Disposition: attachment; filename="image.png"',
+    "",
+    "image bytes",
+  ].join("\r\n");
+  let rawGets = 0;
+  let cached = false;
+  let puts = 0;
+  const statement = {
+    bind: () => statement,
+    first: async () => ({ id: "f", r2_key: "f.eml", failed_destinations: "[]" }),
+  };
+  const bucket = {
+    get: async (key: string) => {
+      if (cached && key === "f.eml.attachments/0") {
+        return {
+          body: new Response("cached image").body,
+          size: 12,
+          httpMetadata: { contentType: "image/png" },
+          customMetadata: { filename: "image.png" },
+        };
+      }
+      if (key.includes(".attachments/")) return null;
+      rawGets++;
+      return { arrayBuffer: async () => new TextEncoder().encode(raw).buffer };
+    },
+    put: async () => {
+      cached = true;
+      puts++;
+    },
+  } as unknown as R2Bucket;
+  const env = { DB: { prepare: () => statement }, FAILED_MAILS: bucket } as unknown as Env;
+  const first = await app.request("/api/failed-inbox/f/attachments/0?inline=1", {}, env);
+  const second = await app.request("/api/failed-inbox/f/attachments/0?inline=1", {}, env);
+  expect(first.headers.get("Content-Disposition")).toMatch(/^inline;/);
+  expect(second.headers.get("Content-Disposition")).toMatch(/^inline;/);
+  expect(rawGets).toBe(1);
+  expect(puts).toBe(1);
+});
 
 describe("attachment security", () => {
   it.each(["image/svg+xml", "text/html"])(

@@ -9,7 +9,12 @@ export const failedInboxRoutes = new Hono<AppBindings>();
 const STATUSES = ["unread", "read", "archived"] as const;
 
 failedInboxRoutes.get("/failed-inbox", async (c) => {
-  const url = new URL(c.req.url);
+  let url: URL;
+  try {
+    url = new URL(c.req.url);
+  } catch {
+    throw new ApiError(400, "INVALID_QUERY", "Invalid request URL.");
+  }
   const { page, limit, offset } = pageParams(url);
   const clauses: string[] = [];
   const bindings: unknown[] = [];
@@ -60,28 +65,33 @@ failedInboxRoutes.get("/failed-inbox/:id/attachments/:index", async (c) => {
   if (!Number.isSafeInteger(index) || index < 0) {
     throw new ApiError(400, "INVALID_ATTACHMENT", "Invalid attachment index.");
   }
+  const cacheKey = attachmentCacheKey(item.r2Key, index);
+  const cached = await c.env.FAILED_MAILS.get(cacheKey);
+  if (cached) {
+    return attachmentResponse(
+      cached.body,
+      cached.httpMetadata?.contentType ?? "application/octet-stream",
+      cached.customMetadata?.filename ?? `attachment-${index + 1}`,
+      c.req.query("inline") === "1" &&
+        isInlineImage(cached.httpMetadata?.contentType ?? "application/octet-stream"),
+      cached.size,
+    );
+  }
   const object = await c.env.FAILED_MAILS.get(item.r2Key);
   if (!object) throw new ApiError(404, "RAW_MAIL_NOT_FOUND", "Raw message was not found.");
   const parsed = await PostalMime.parse(await object.arrayBuffer());
   const attachment = parsed.attachments[index];
   if (!attachment) throw new ApiError(404, "ATTACHMENT_NOT_FOUND", "Attachment was not found.");
-
-  return new Response(attachmentBody(attachment.content), {
-    headers: {
-      "Content-Type": attachment.mimeType || "application/octet-stream",
-      "Content-Disposition": contentDisposition(
-        attachment.filename ?? `attachment-${index + 1}`,
-        c.req.query("inline") === "1" &&
-          ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"].includes(
-            attachment.mimeType,
-          ),
-      ),
-      "Content-Length": String(contentLength(attachment.content)),
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "sandbox; default-src 'none'",
-    },
-  });
+  const filename = attachment.filename ?? `attachment-${index + 1}`;
+  const mimeType = attachment.mimeType || "application/octet-stream";
+  await cacheAttachment(c.env.FAILED_MAILS, cacheKey, attachment, filename, mimeType);
+  return attachmentResponse(
+    attachmentBody(attachment.content),
+    mimeType,
+    filename,
+    c.req.query("inline") === "1" && isInlineImage(mimeType),
+    contentLength(attachment.content),
+  );
 });
 
 failedInboxRoutes.get("/failed-inbox/:id", async (c) => {
@@ -92,6 +102,11 @@ failedInboxRoutes.get("/failed-inbox/:id", async (c) => {
   const { html: sanitized, hasExternalImages } = parsed.html
     ? sanitizeEmailHtml(parsed.html, parsed.attachments, item.id)
     : { html: null, hasExternalImages: false };
+  try {
+    c.executionCtx.waitUntil(cacheAttachments(c.env.FAILED_MAILS, item.r2Key, parsed.attachments));
+  } catch {
+    // Hono unit tests may not provide an execution context.
+  }
   if (item.status === "unread")
     await c.env.DB.prepare(
       "UPDATE failed_inbox_items SET status = 'read', updated_at = ? WHERE id = ?",
@@ -135,6 +150,11 @@ failedInboxRoutes.patch("/failed-inbox/:id", async (c) => {
 failedInboxRoutes.delete("/failed-inbox/:id", async (c) => {
   const item = await getItem(c.env.DB, c.req.param("id"));
   await c.env.FAILED_MAILS.delete(item.r2Key);
+  try {
+    await deleteAttachmentCache(c.env.FAILED_MAILS, item.r2Key);
+  } catch (error) {
+    console.error("Failed to delete cached attachments", error);
+  }
   await c.env.DB.prepare("DELETE FROM failed_inbox_items WHERE id = ?").bind(item.id).run();
   return empty(c);
 });
@@ -148,9 +168,86 @@ async function getItem(db: D1Database, id: string) {
   return mapFailed(row);
 }
 
-function attachmentBody(content: Attachment["content"]): BodyInit {
-  if (content instanceof ArrayBuffer || typeof content === "string") return content;
-  return new Uint8Array(content).buffer as ArrayBuffer;
+function attachmentCacheKey(r2Key: string, index: number): string {
+  return `${r2Key}.attachments/${index}`;
+}
+
+function isInlineImage(mimeType: string): boolean {
+  return ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"].includes(
+    mimeType.toLowerCase(),
+  );
+}
+
+function attachmentResponse(
+  content: BodyInit,
+  mimeType: string,
+  filename: string,
+  inline: boolean,
+  size: number,
+): Response {
+  return new Response(content, {
+    headers: {
+      "Content-Type": mimeType,
+      "Content-Disposition": contentDisposition(filename, inline),
+      "Content-Length": String(size),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+    },
+  });
+}
+
+async function cacheAttachment(
+  bucket: R2Bucket,
+  key: string,
+  attachment: Attachment,
+  filename: string,
+  mimeType: string,
+): Promise<void> {
+  try {
+    await bucket.put(key, attachmentBody(attachment.content), {
+      httpMetadata: { contentType: mimeType },
+      customMetadata: { filename },
+    });
+  } catch (error) {
+    console.error("Failed to cache parsed attachment", error);
+  }
+}
+
+async function cacheAttachments(
+  bucket: R2Bucket,
+  r2Key: string,
+  attachments: Attachment[],
+): Promise<void> {
+  await Promise.all(
+    attachments.map((attachment, index) =>
+      cacheAttachment(
+        bucket,
+        attachmentCacheKey(r2Key, index),
+        attachment,
+        attachment.filename ?? `attachment-${index + 1}`,
+        attachment.mimeType || "application/octet-stream",
+      ),
+    ),
+  );
+}
+
+async function deleteAttachmentCache(bucket: R2Bucket, r2Key: string): Promise<void> {
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({
+      prefix: `${r2Key}.attachments/`,
+      ...(cursor ? { cursor } : {}),
+    });
+    if (page.objects.length) await bucket.delete(page.objects.map((object) => object.key));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+}
+
+function attachmentBody(content: Attachment["content"]): ArrayBuffer {
+  if (content instanceof ArrayBuffer) return content;
+  if (typeof content === "string") return new TextEncoder().encode(content).buffer;
+  return new Uint8Array(content).buffer;
 }
 
 function contentLength(content: Attachment["content"]): number {
