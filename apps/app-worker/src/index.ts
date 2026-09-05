@@ -42,9 +42,9 @@ export default {
   fetch: app.fetch,
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(
-      env.DB.prepare(
-        "DELETE FROM receive_logs WHERE received_at < datetime('now', '-60 days')",
-      ).run(),
+      env.DB.prepare("DELETE FROM receive_logs WHERE received_at < ?")
+        .bind(new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString())
+        .run(),
     );
   },
 };

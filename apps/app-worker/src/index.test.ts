@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it, vi } from "vitest";
 import { paged, pageParams } from "./http.js";
 import { mergeNumberingSites, resolveAliasDomain } from "./routes/aliases.js";
 import { sanitizeEmailHtml } from "./sanitize.js";
@@ -8,6 +9,8 @@ import {
   fetchRoutingDomains,
 } from "./routes/cloudflare.js";
 
+import worker from "./index.js";
+import type { Env } from "./types.js";
 describe("API paging", () => {
   it("clamps invalid values to defaults", () => {
     expect(pageParams(new URL("https://example.test/?page=-1&limit=500"))).toEqual({
@@ -18,6 +21,43 @@ describe("API paging", () => {
   });
   it("reports total pages", () => {
     expect(paged([1, 2], 2, 2, 5)).toMatchObject({ page: 2, totalPages: 3 });
+  });
+});
+
+describe("scheduled cleanup", () => {
+  it("deletes logs older than 60 days using the same ISO timestamp format", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-05T12:00:00.000Z"));
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec("CREATE TABLE receive_logs (received_at TEXT NOT NULL)");
+    sqlite.exec(
+      "INSERT INTO receive_logs VALUES ('2026-07-07T11:59:59.999Z'), ('2026-07-07T12:00:00.000Z'), ('2026-07-08T00:00:00.000Z')",
+    );
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...values: string[]) {
+            return { run: async () => sqlite.prepare(sql).run(...values) };
+          },
+        };
+      },
+    } as unknown as Env["DB"];
+    let cleanup: Promise<unknown> | undefined;
+    const ctx = {
+      waitUntil: (promise: Promise<unknown>) => {
+        cleanup = promise;
+      },
+    } as unknown as ExecutionContext;
+    await worker.scheduled({} as ScheduledController, { DB: db } as Env, ctx);
+    await cleanup;
+    expect(
+      sqlite.prepare("SELECT received_at FROM receive_logs ORDER BY received_at").all(),
+    ).toEqual([
+      { received_at: "2026-07-07T12:00:00.000Z" },
+      { received_at: "2026-07-08T00:00:00.000Z" },
+    ]);
+    sqlite.close();
+    vi.useRealTimers();
   });
 });
 
