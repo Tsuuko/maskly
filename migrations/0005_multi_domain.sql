@@ -12,9 +12,9 @@
 -- first shipped (production cutover complete); fresh installs start with empty
 -- aliases and add domains via the app.
 --
--- FK references from alias_destinations / receive_logs / failed_inbox_items
--- point at aliases(id) by name; the dropped table is immediately recreated with
--- the same name, so those references resolve again without disabling FKs.
+-- DROP TABLE fires ON DELETE CASCADE / SET NULL even when the table is
+-- recreated under the same name. Preserve and restore the referencing data
+-- within the migration transaction; foreign key enforcement stays enabled.
 
 CREATE TABLE IF NOT EXISTS domains (
   id TEXT PRIMARY KEY,
@@ -53,9 +53,25 @@ SELECT
   deleted_at, last_received_at, receive_count
 FROM aliases;
 
+CREATE TABLE migration_0005_alias_destinations AS SELECT * FROM alias_destinations;
+CREATE TABLE migration_0005_log_aliases AS
+  SELECT id, alias_id FROM receive_logs WHERE alias_id IS NOT NULL;
+CREATE TABLE migration_0005_failed_aliases AS
+  SELECT id, alias_id FROM failed_inbox_items WHERE alias_id IS NOT NULL;
+
 DROP TABLE aliases;
 
 ALTER TABLE aliases_new RENAME TO aliases;
+
+INSERT INTO alias_destinations SELECT * FROM migration_0005_alias_destinations;
+UPDATE receive_logs SET alias_id = backup.alias_id
+  FROM migration_0005_log_aliases AS backup WHERE receive_logs.id = backup.id;
+UPDATE failed_inbox_items SET alias_id = backup.alias_id
+  FROM migration_0005_failed_aliases AS backup WHERE failed_inbox_items.id = backup.id;
+
+DROP TABLE migration_0005_alias_destinations;
+DROP TABLE migration_0005_log_aliases;
+DROP TABLE migration_0005_failed_aliases;
 
 CREATE UNIQUE INDEX idx_aliases_local_part_domain ON aliases(local_part, domain);
 CREATE INDEX IF NOT EXISTS idx_aliases_status_created_at ON aliases(status, created_at DESC);
