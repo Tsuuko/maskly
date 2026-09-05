@@ -199,6 +199,22 @@ describe("POST /api/aliases", () => {
     expect(links[0]?.bindings).toEqual([expect.stringMatching(/^als_/), "dst_1"]);
   });
 
+  it("creates a manual alias containing plus", async () => {
+    const { db, queries } = stubD1(resolve);
+    const res = await app.request(
+      "/api/aliases",
+      {
+        method: "POST",
+        body: JSON.stringify({ ...body, localPart: "manual+orders" }),
+        headers: { "Content-Type": "application/json" },
+      },
+      makeEnv(db),
+    );
+    expect(res.status).toBe(201);
+    const insert = queries.find(({ sql }) => sql.startsWith("INSERT INTO aliases"));
+    expect(insert?.bindings[1]).toBe("manual+orders");
+  });
+
   it("maps a UNIQUE violation to 409", async () => {
     const { db } = stubD1((query) => {
       if (query.sql.startsWith("INSERT INTO aliases"))

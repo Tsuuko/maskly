@@ -22,6 +22,7 @@ describe("shared alias rules", () => {
     expect(normalizeLocalPart("  Job-Hunting ")).toBe("job-hunting");
     expect(validateLocalPart("foo..bar")).toContain("consecutive");
     expect(validateLocalPart("foo.bar")).toBeNull();
+    expect(validateLocalPart("foo+orders")).toBeNull();
   });
 
   it("generates configured aliases", () => {

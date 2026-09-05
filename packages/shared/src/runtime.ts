@@ -28,7 +28,7 @@ export function normalizeSubjectPattern(value: string): string {
     .replace(/[\s\u3000]+/g, " ");
 }
 
-const LOCAL_PART_PATTERN = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
+const LOCAL_PART_PATTERN = /^[a-z0-9](?:[a-z0-9+._-]*[a-z0-9])?$/;
 
 export function normalizeLocalPart(value: string): string {
   return value.trim().toLowerCase();
