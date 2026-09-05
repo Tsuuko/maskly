@@ -208,10 +208,11 @@ export function SettingsPage() {
               >
                 <option value="">Not configured</option>
                 {settings.destinations
-                  .filter((d) => d.status === "verified")
+                  .filter((d) => d.status === "verified" || d.id === settings.defaultDestinationId)
                   .map((destination) => (
                     <option key={destination.id} value={destination.id}>
                       {destination.email}
+                      {destination.status !== "verified" ? ` (${destination.status})` : ""}
                     </option>
                   ))}
               </select>
@@ -219,7 +220,10 @@ export function SettingsPage() {
             <Field label="Catch-all destinations">
               <div className="check-list">
                 {settings.destinations
-                  .filter((d) => d.status === "verified")
+                  .filter(
+                    (d) =>
+                      d.status === "verified" || settings.catchAllDestinationIds.includes(d.id),
+                  )
                   .map((destination) => (
                     <label key={destination.id}>
                       <input
@@ -237,6 +241,7 @@ export function SettingsPage() {
                         }
                       />
                       {destination.email}
+                      {destination.status !== "verified" ? ` (${destination.status})` : ""}
                     </label>
                   ))}
               </div>
