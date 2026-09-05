@@ -71,11 +71,15 @@ failedInboxRoutes.get("/failed-inbox/:id/attachments/:index", async (c) => {
       "Content-Type": attachment.mimeType || "application/octet-stream",
       "Content-Disposition": contentDisposition(
         attachment.filename ?? `attachment-${index + 1}`,
-        c.req.query("inline") === "1" && attachment.mimeType.startsWith("image/"),
+        c.req.query("inline") === "1" &&
+          ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"].includes(
+            attachment.mimeType,
+          ),
       ),
       "Content-Length": String(contentLength(attachment.content)),
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox; default-src 'none'",
     },
   });
 });
