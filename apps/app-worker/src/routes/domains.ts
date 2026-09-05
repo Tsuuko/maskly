@@ -105,7 +105,12 @@ domainRoutes.post("/domains/sync", async (c) => {
       ).bind(randomId("dom"), domain, syncedAt, syncedAt),
     );
   }
-  if (statements.length) await c.env.DB.batch(statements);
+  statements.push(
+    c.env.DB.prepare(
+      "UPDATE domains SET is_default = 1, updated_at = ? WHERE id = (SELECT id FROM domains ORDER BY created_at, id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM domains WHERE is_default = 1)",
+    ).bind(syncedAt),
+  );
+  await c.env.DB.batch(statements);
   return ok(c, {
     syncedAt,
     count: verifiedDomains.length,
