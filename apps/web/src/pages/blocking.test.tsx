@@ -35,6 +35,99 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("shows an alias load error after blocking settings load", async () => {
+  const settings: BlockingSettings = {
+    blockedSenderAddresses: [],
+    blockedSenderDomains: [],
+    blockedSubjectPatterns: [],
+    allBlockedSubjectPatterns: [],
+  };
+  let rejectAliases!: (error: Error) => void;
+  const aliases = new Promise<never>((_, reject) => {
+    rejectAliases = reject;
+  });
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === "/blocking") return settings;
+    if (path.startsWith("/aliases?")) return aliases;
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  render(<BlockingPage />);
+  await screen.findByRole("heading", { name: "Blocking" });
+  rejectAliases(new Error("Could not load aliases."));
+
+  await screen.findByText("Could not load aliases.");
+});
+
+it("shows an alias load error after changing pages", async () => {
+  const settings: BlockingSettings = {
+    blockedSenderAddresses: [],
+    blockedSenderDomains: [],
+    blockedSubjectPatterns: [],
+    allBlockedSubjectPatterns: [],
+  };
+  const firstAlias = makeAlias("als_first", "first");
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === "/blocking") return settings;
+    if (path.startsWith("/aliases?")) {
+      if (new URL(path, "https://maskly.test").searchParams.get("page") === "2") {
+        throw new Error("Could not load aliases page 2.");
+      }
+      return { items: [firstAlias], page: 1, totalPages: 2 };
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  render(<BlockingPage />);
+  await screen.findByRole("tab", { name: /Per alias/ });
+  fireEvent.click(screen.getByRole("tab", { name: /Per alias/ }));
+  await screen.findByRole("option", { name: new RegExp(firstAlias.fullAddress) });
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+  await screen.findByText("Could not load aliases page 2.");
+});
+
+it("keeps global drafts when refresh fails and succeeds on retry", async () => {
+  let settings: BlockingSettings = {
+    blockedSenderAddresses: [],
+    blockedSenderDomains: [],
+    blockedSubjectPatterns: [],
+    allBlockedSubjectPatterns: [],
+  };
+  const alias = makeAlias("als_example", "mail");
+  let blockingGets = 0;
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (path.startsWith("/aliases?")) return { items: [alias], page: 1, totalPages: 1 };
+    if (path === "/blocking" && init?.method === "PATCH" && typeof init.body === "string") {
+      settings = JSON.parse(init.body) as BlockingSettings;
+      return { updated: true } as never;
+    }
+    if (path === "/blocking") {
+      blockingGets += 1;
+      if (blockingGets === 2) throw new Error("Could not refresh blocking settings.");
+      return settings;
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  render(<BlockingPage />);
+  await screen.findByRole("tab", { name: /All mail/ });
+  fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "Newsletter" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add block" }));
+  await screen.findByText("newsletter");
+  fireEvent.click(screen.getByRole("button", { name: "Save blocking settings" }));
+
+  await screen.findByText("Blocking settings were saved, but could not be refreshed.");
+  expect(screen.queryByText("Blocking settings saved.")).toBeNull();
+  expect(screen.getByText("newsletter")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Save blocking settings" }));
+  await screen.findByText("Blocking settings saved.");
+  expect(
+    screen.queryByText("Blocking settings were saved, but could not be refreshed."),
+  ).toBeNull();
+});
+
 it("saves an unregistered-recipient subject rule", async () => {
   let settings: BlockingSettings = {
     blockedSenderAddresses: [],

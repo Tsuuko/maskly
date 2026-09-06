@@ -54,6 +54,7 @@ export function BlockingPage() {
   const addingRule = useRef(false);
 
   const settings = blocking.data;
+  const loadError = blocking.error ?? aliases.error;
   const aliasItems = aliases.data?.items ?? [];
   const selectedAlias =
     aliasItems.find((alias) => alias.id === selectedAliasId) ?? aliasItems[0] ?? null;
@@ -70,9 +71,7 @@ export function BlockingPage() {
     return (
       <section className="page">
         <Loading />
-        {(blocking.error ?? aliases.error) ? (
-          <ErrorNotice error={(blocking.error ?? aliases.error) as unknown} />
-        ) : null}
+        {loadError ? <ErrorNotice error={loadError} /> : null}
       </section>
     );
   }
@@ -198,7 +197,11 @@ export function BlockingPage() {
           method: "PATCH",
           body: JSON.stringify(currentSettings),
         });
-        await blocking.load();
+        try {
+          blocking.setData(await api<BlockingSettings>("/blocking"));
+        } catch {
+          throw new Error("Blocking settings were saved, but could not be refreshed.");
+        }
       }
       setSaved(true);
     } catch (valueError) {
@@ -226,6 +229,7 @@ export function BlockingPage() {
           <h1>Blocking</h1>
         </div>
       </header>
+      {loadError ? <ErrorNotice error={loadError} /> : null}
       <section className="blocking-shell">
         <div className="blocking-intro">
           <div>
