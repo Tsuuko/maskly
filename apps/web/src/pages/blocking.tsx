@@ -13,12 +13,12 @@ import { Check, Plus, Save, ShieldCheck, Trash2 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { api } from "../api.js";
 import { useApi } from "../use-api.js";
-import { Badge, ErrorNotice, IconButton, Loading } from "../components.js";
+import { Badge, ErrorNotice, IconButton, Loading, Pagination } from "../components.js";
 
 type Scope = "all" | "unregistered" | "alias";
 type RuleType = "subject" | "sender-address" | "sender-domain";
 type Rule = { type: RuleType; pattern: string };
-type AliasPage = { items: Alias[]; totalPages: number };
+type AliasPage = { items: Alias[]; page: number; totalPages: number };
 
 const RULE_TYPES: Array<{ value: RuleType; label: string; placeholder: string }> = [
   { value: "subject", label: "Subject", placeholder: "newsletter" },
@@ -40,7 +40,8 @@ const SCOPE_LABELS: Record<Scope, string> = {
 
 export function BlockingPage() {
   const blocking = useApi<BlockingSettings>("/blocking");
-  const aliases = useApi<AliasPage>("/aliases?status=active,disabled&limit=100");
+  const [aliasPage, setAliasPage] = useState(1);
+  const aliases = useApi<AliasPage>(`/aliases?status=active,disabled&limit=100&page=${aliasPage}`);
   const [scope, setScope] = useState<Scope>("all");
   const [selectedAliasId, setSelectedAliasId] = useState<string | null>(null);
   const [aliasQuery, setAliasQuery] = useState("");
@@ -188,7 +189,7 @@ export function BlockingPage() {
           body: JSON.stringify({ blockedSubjectPatterns: patterns }),
         });
         aliases.setData({
-          ...(aliases.data ?? { items: [], totalPages: 1 }),
+          ...(aliases.data ?? { items: [], page: aliasPage, totalPages: 1 }),
           items: aliasItems.map((alias) => (alias.id === updated.id ? updated : alias)),
         });
         setAliasDrafts((current) => ({ ...current, [updated.id]: updated.blockedSubjectPatterns }));
@@ -268,7 +269,7 @@ export function BlockingPage() {
                 type="search"
                 value={aliasQuery}
                 onChange={(event) => setAliasQuery(event.target.value)}
-                placeholder="Search aliases"
+                placeholder="Search aliases on this page"
               />
               <div className="blocking-alias-list" role="listbox" aria-label="Alias list">
                 {matchingAliases.map((alias) => (
@@ -290,6 +291,19 @@ export function BlockingPage() {
                   </button>
                 ))}
               </div>
+              {aliases.data ? (
+                <Pagination
+                  page={aliases.data.page}
+                  totalPages={aliases.data.totalPages}
+                  onPage={(page) => {
+                    if (busy || addingRule.current) return;
+                    setAliasPage(page);
+                    setAliasQuery("");
+                    setSelectedAliasId(null);
+                    setSaved(false);
+                  }}
+                />
+              ) : null}
             </aside>
             <RulePane
               title={selectedAlias?.fullAddress ?? "No alias selected"}
@@ -338,7 +352,9 @@ export function BlockingPage() {
         </div>
       </section>
       {aliases.data && aliases.data.totalPages > 1 ? (
-        <p className="muted">Search to find aliases beyond the first 100 results.</p>
+        <p className="muted">
+          Choose Per alias, then use page controls to select aliases beyond 100 results.
+        </p>
       ) : null}
       <p className="muted">{globalRuleCount} global rules apply before narrower scope rules.</p>
     </section>
