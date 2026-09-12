@@ -59,6 +59,44 @@ it("shows an alias load error after blocking settings load", async () => {
   await screen.findByText("Could not load aliases.");
 });
 
+it("shows only active aliases ordered by rule count", async () => {
+  const settings: BlockingSettings = {
+    blockedSenderAddresses: [],
+    blockedSenderDomains: [],
+    blockedSubjectPatterns: [],
+    allBlockedSubjectPatterns: [],
+  };
+  const mostRules = {
+    ...makeAlias("als_many", "many"),
+    blockedSubjectPatterns: ["one", "two"],
+  };
+  const disabled = {
+    ...makeAlias("als_disabled", "disabled"),
+    status: "disabled" as const,
+    blockedSubjectPatterns: ["one", "two", "three"],
+  };
+  const fewRules = {
+    ...makeAlias("als_few", "few"),
+    blockedSubjectPatterns: ["one"],
+  };
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === "/blocking") return settings;
+    if (path.startsWith("/aliases?")) {
+      return { items: [fewRules, disabled, mostRules], page: 1, totalPages: 1 };
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  render(<BlockingPage />);
+  fireEvent.click(await screen.findByRole("tab", { name: /Per alias/ }));
+
+  const options = await screen.findAllByRole("option");
+  expect(options.map((option) => option.textContent)).toEqual([
+    expect.stringContaining(mostRules.fullAddress),
+    expect.stringContaining(fewRules.fullAddress),
+  ]);
+});
+
 it("shows an alias load error after changing pages", async () => {
   const settings: BlockingSettings = {
     blockedSenderAddresses: [],

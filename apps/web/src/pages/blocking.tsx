@@ -41,7 +41,7 @@ const SCOPE_LABELS: Record<Scope, string> = {
 export function BlockingPage() {
   const blocking = useApi<BlockingSettings>("/blocking");
   const [aliasPage, setAliasPage] = useState(1);
-  const aliases = useApi<AliasPage>(`/aliases?status=active,disabled&limit=100&page=${aliasPage}`);
+  const aliases = useApi<AliasPage>(`/aliases?status=active&limit=100&page=${aliasPage}`);
   const [scope, setScope] = useState<Scope>("all");
   const [selectedAliasId, setSelectedAliasId] = useState<string | null>(null);
   const [aliasQuery, setAliasQuery] = useState("");
@@ -55,18 +55,22 @@ export function BlockingPage() {
 
   const settings = blocking.data;
   const loadError = blocking.error ?? aliases.error;
-  const aliasItems = aliases.data?.items ?? [];
+  const aliasItems = (aliases.data?.items ?? []).filter((alias) => alias.status === "active");
+  const sortedAliasItems = [...aliasItems].sort(
+    (left, right) =>
+      (aliasDrafts[right.id] ?? right.blockedSubjectPatterns).length -
+      (aliasDrafts[left.id] ?? left.blockedSubjectPatterns).length,
+  );
   const selectedAlias =
-    aliasItems.find((alias) => alias.id === selectedAliasId) ?? aliasItems[0] ?? null;
+    sortedAliasItems.find((alias) => alias.id === selectedAliasId) ?? sortedAliasItems[0] ?? null;
   const query = aliasQuery.trim().toLowerCase();
   const matchingAliases = query
-    ? aliasItems.filter((alias) => alias.fullAddress.toLowerCase().includes(query))
-    : aliasItems;
-  const aliasCount = aliasItems.reduce(
+    ? sortedAliasItems.filter((alias) => alias.fullAddress.toLowerCase().includes(query))
+    : sortedAliasItems;
+  const aliasCount = sortedAliasItems.reduce(
     (total, alias) => total + (aliasDrafts[alias.id] ?? alias.blockedSubjectPatterns).length,
     0,
   );
-
   if (!settings) {
     return (
       <section className="page">
