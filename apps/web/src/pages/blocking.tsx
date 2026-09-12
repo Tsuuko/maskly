@@ -56,7 +56,7 @@ export function BlockingPage() {
   const settings = blocking.data;
   const loadError = blocking.error ?? aliases.error;
   const aliasItems = (aliases.data?.items ?? []).filter((alias) => alias.status === "active");
-  const sortedAliasItems = [...aliasItems].sort(
+  const sortedAliasItems = aliasItems.sort(
     (left, right) =>
       (aliasDrafts[right.id] ?? right.blockedSubjectPatterns).length -
       (aliasDrafts[left.id] ?? left.blockedSubjectPatterns).length,
