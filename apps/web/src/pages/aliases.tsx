@@ -1,7 +1,7 @@
 import { siteLabelFromKey } from "@maskly/shared";
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
 import { ArchiveRestore, Download, Filter, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, download, query } from "../api.js";
 import { useApi } from "../use-api.js";
@@ -17,58 +17,10 @@ import {
   Pagination,
   SearchBox,
 } from "../components.js";
-import { useRubberBandSelect } from "../rubber-band.js";
+import { useTableSelection } from "../rubber-band.js";
 
 type PageData = { items: Alias[]; page: number; total: number; totalPages: number };
 
-/** Selection model for the alias table: plain toggles plus rubber-band drags
- * driven by useRubberBandSelect. */
-function useAliasSelection(wrap: React.RefObject<HTMLDivElement | null>) {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  // Drag start snapshot: the drag writes selections on top of it.
-  const base = useRef<Set<string>>(new Set());
-  function toggle(id: string) {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-  const band = useRubberBandSelect({
-    wrap,
-    rects: () =>
-      [...(wrap.current?.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]") ?? [])]
-        .map((checkbox) => ({
-          id: checkbox.closest("tr")?.dataset.aliasId,
-          rect: checkbox.getBoundingClientRect(),
-        }))
-        .filter((row): row is { id: string; rect: DOMRect } => !!row.id),
-    commit: (ids, checking) =>
-      setSelected(() => {
-        const next = new Set(base.current);
-        for (const id of ids) {
-          if (checking) next.add(id);
-          else next.delete(id);
-        }
-        return next;
-      }),
-  });
-  const arm = useCallback(
-    (event: React.MouseEvent, id: string) => {
-      base.current = new Set(selected);
-      band.arm(event, selected.has(id));
-    },
-    [band, selected],
-  );
-  const click = useCallback(
-    (id: string) => {
-      band.click(id, toggle);
-    },
-    [band],
-  );
-  return { selected, setSelected, arm, click, band: band.band, armed: band.armed };
-}
 const tabs: Array<{ value: AliasStatus; label: string }> = [
   { value: "active", label: "Active" },
   { value: "disabled", label: "Disabled" },
@@ -83,7 +35,10 @@ export function AliasesPage() {
   const toastTimer = useRef<number | null>(null);
   const [editing, setEditing] = useState<Alias | "new" | null>(null);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
-  const { selected, setSelected, arm, click, band, armed } = useAliasSelection(tableWrapRef);
+  const { selected, setSelected, arm, click, band, armed } = useTableSelection(
+    tableWrapRef,
+    "aliasId",
+  );
   const { data, error, setError, load } = useApi<PageData>(`/aliases${query({ status, q, page })}`);
   useEffect(
     () => () => {

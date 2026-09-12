@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
 /**
  * Rubber-band selection for a table of checkboxes.
  *
@@ -49,7 +48,9 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
 
   // Latest callbacks without rebinding listeners.
   const refs = useRef({ wrap, rects, commit });
-  refs.current = { wrap, rects, commit };
+  useEffect(() => {
+    refs.current = { wrap, rects, commit };
+  }, [wrap, rects, commit]);
   const arm = useCallback((event: React.MouseEvent, isSelected: boolean) => {
     session.current.origin = { x: event.clientX, y: event.clientY, checking: !isSelected };
     session.current.ended = false;
@@ -155,4 +156,54 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
   }, [armed]);
 
   return { band, armed, arm, click };
+}
+
+/** Shared table selection state for checkbox toggles and rubber-band drags. */
+export function useTableSelection(
+  wrap: React.RefObject<HTMLElement | null>,
+  rowIdAttribute: string,
+) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const base = useRef<Set<string>>(new Set());
+  function toggle(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  const band = useRubberBandSelect({
+    wrap,
+    rects: () =>
+      [...(wrap.current?.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]") ?? [])]
+        .map((checkbox) => ({
+          id: checkbox.closest("tr")?.dataset[rowIdAttribute],
+          rect: checkbox.getBoundingClientRect(),
+        }))
+        .filter((row): row is { id: string; rect: DOMRect } => !!row.id),
+    commit: (ids, checking) =>
+      setSelected(() => {
+        const next = new Set(base.current);
+        for (const id of ids) {
+          if (checking) next.add(id);
+          else next.delete(id);
+        }
+        return next;
+      }),
+  });
+  const arm = useCallback(
+    (event: React.MouseEvent, id: string) => {
+      base.current = new Set(selected);
+      band.arm(event, selected.has(id));
+    },
+    [band, selected],
+  );
+  const click = useCallback(
+    (id: string) => {
+      band.click(id, toggle);
+    },
+    [band],
+  );
+  return { selected, setSelected, arm, click, band: band.band, armed: band.armed };
 }

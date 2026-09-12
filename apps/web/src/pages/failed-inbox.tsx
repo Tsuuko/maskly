@@ -1,6 +1,15 @@
 import type { FailedInboxDetail as Detail, FailedInboxItem } from "@maskly/shared";
-import { Archive, Download, Image, Mail, MailOpen, Paperclip, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  Archive,
+  ArchiveRestore,
+  Download,
+  Image,
+  Mail,
+  MailOpen,
+  Paperclip,
+  Trash2,
+} from "lucide-react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, download, query } from "../api.js";
 import { useApi } from "../use-api.js";
@@ -16,6 +25,7 @@ import {
   Pagination,
   SearchBox,
 } from "../components.js";
+import { useTableSelection } from "../rubber-band.js";
 
 type PageData = { items: FailedInboxItem[]; page: number; totalPages: number };
 export function FailedInboxPage() {
@@ -25,6 +35,11 @@ export function FailedInboxPage() {
   const [status, setStatus] = useState("unread");
   const [page, setPage] = useState(1);
   const [loadExternalImages, setLoadExternalImages] = useState(false);
+  const tableWrapRef = useRef<HTMLDivElement | null>(null);
+  const { selected, setSelected, arm, click, band, armed } = useTableSelection(
+    tableWrapRef,
+    "failedId",
+  );
   const {
     data: detail,
     setData: setDetail,
@@ -33,14 +48,16 @@ export function FailedInboxPage() {
   const { data, error, setError, load } = useApi<PageData>(
     `/failed-inbox${query({ q, status, page })}`,
   );
-  useEffect(() => {
-    setLoadExternalImages(false);
-  }, [id]);
   async function update(item: FailedInboxItem, next: "unread" | "read" | "archived") {
     try {
       await api(`/failed-inbox/${item.id}`, {
         method: "PATCH",
         body: JSON.stringify({ status: next }),
+      });
+      setSelected((current) => {
+        const nextSelection = new Set(current);
+        nextSelection.delete(item.id);
+        return nextSelection;
       });
       await load();
       setDetail((current) => (current?.id === item.id ? { ...current, status: next } : current));
@@ -52,7 +69,46 @@ export function FailedInboxPage() {
     if (!confirm(`Permanently delete failed message to ${item.rcptTo}?`)) return;
     try {
       await api(`/failed-inbox/${item.id}`, { method: "DELETE" });
+      setSelected((current) => {
+        const next = new Set(current);
+        next.delete(item.id);
+        return next;
+      });
       if (id === item.id) void navigate("/failed-inbox");
+      await load();
+    } catch (value) {
+      setError(value);
+    }
+  }
+  function toggleAll() {
+    if (!data) return;
+    const allSelected = data.items.every((item) => selected.has(item.id));
+    setSelected(allSelected ? new Set() : new Set(data.items.map((item) => item.id)));
+  }
+  async function bulkUpdate(next: "unread" | "read" | "archived") {
+    const ids = [...selected];
+    if (!ids.length) return;
+    try {
+      await Promise.all(
+        ids.map((itemId) =>
+          api(`/failed-inbox/${itemId}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: next }),
+          }),
+        ),
+      );
+      setSelected(new Set());
+      await load();
+    } catch (value) {
+      setError(value);
+    }
+  }
+  async function bulkDelete() {
+    const ids = [...selected];
+    if (!ids.length || !confirm(`Permanently delete ${ids.length} failed messages?`)) return;
+    try {
+      await Promise.all(ids.map((itemId) => api(`/failed-inbox/${itemId}`, { method: "DELETE" })));
+      setSelected(new Set());
       await load();
     } catch (value) {
       setError(value);
@@ -76,6 +132,7 @@ export function FailedInboxPage() {
               onClick={() => {
                 setStatus(value);
                 setPage(1);
+                setSelected(new Set());
               }}
             >
               {value[0]?.toUpperCase()}
@@ -83,29 +140,89 @@ export function FailedInboxPage() {
             </button>
           ))}
         </div>
+        {selected.size > 0 ? (
+          <div className="bulk-actions">
+            <span className="bulk-count">{selected.size} selected</span>
+            {status === "archived" ? (
+              <button
+                type="button"
+                className="button ghost"
+                onClick={() => void bulkUpdate("read")}
+              >
+                <ArchiveRestore size={16} />
+                Restore
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="button ghost"
+                onClick={() => void bulkUpdate("archived")}
+              >
+                <Archive size={16} />
+                Archive
+              </button>
+            )}
+            <button
+              type="button"
+              className="button ghost"
+              onClick={() => void bulkUpdate(status === "unread" ? "read" : "unread")}
+            >
+              {status === "unread" ? <MailOpen size={16} /> : <Mail size={16} />}
+              Mark {status === "unread" ? "read" : "unread"}
+            </button>
+            <button
+              type="button"
+              className="button ghost danger-text"
+              onClick={() => void bulkDelete()}
+            >
+              <Trash2 size={16} />
+              Delete permanently
+            </button>
+          </div>
+        ) : null}
         <SearchBox
           value={q}
           onChange={(value) => {
             setQ(value);
             setPage(1);
+            setSelected(new Set());
           }}
           placeholder="Search failed messages"
         />
       </div>
       {error || detailError ? <ErrorNotice error={error || detailError} /> : null}
-      {!data ? (
-        <Loading />
-      ) : !data.items.length ? (
+      {data ? null : <Loading />}
+      {data && data.items.length === 0 ? (
         <EmptyState
           title="No failed messages"
           detail={`There are no ${status} delivery failures.`}
         />
-      ) : (
+      ) : null}
+      {data && data.items.length > 0 ? (
         <>
-          <div className="table-wrap">
+          <div className={`table-wrap${armed ? " selecting" : ""}`} ref={tableWrapRef}>
+            <div
+              className="rubber-band"
+              aria-hidden="true"
+              style={
+                band
+                  ? { left: band.left, top: band.top, width: band.width, height: band.height }
+                  : undefined
+              }
+            />
             <table>
               <thead>
                 <tr>
+                  <th className="select-cell">
+                    <input
+                      type="checkbox"
+                      checked={
+                        !!data.items.length && data.items.every((item) => selected.has(item.id))
+                      }
+                      onChange={toggleAll}
+                      aria-label="Select all"
+                    />
+                  </th>
                   <th>Received</th>
                   <th>Recipient</th>
                   <th>From / subject</th>
@@ -117,13 +234,29 @@ export function FailedInboxPage() {
               </thead>
               <tbody>
                 {data.items.map((item) => (
-                  <tr key={item.id} className={item.status === "unread" ? "unread-row" : ""}>
+                  <tr
+                    key={item.id}
+                    data-failed-id={item.id}
+                    className={`${item.status === "unread" ? "unread-row " : ""}${selected.has(item.id) ? "selected" : ""}`}
+                  >
+                    <td className="select-cell">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(item.id)}
+                        onChange={() => click(item.id)}
+                        onMouseDown={(event) => arm(event, item.id)}
+                        aria-label={`Select ${item.rcptTo}`}
+                      />
+                    </td>
                     <td>{formatDate(item.receivedAt)}</td>
                     <td>
                       <button
                         type="button"
                         className="link"
-                        onClick={() => navigate(`/failed-inbox/${item.id}`)}
+                        onClick={() => {
+                          setLoadExternalImages(false);
+                          void navigate(`/failed-inbox/${item.id}`);
+                        }}
                       >
                         {item.rcptTo}
                       </button>
@@ -147,12 +280,23 @@ export function FailedInboxPage() {
                       <div className="row-actions">
                         <IconButton
                           label={item.status === "unread" ? "Mark read" : "Mark unread"}
-                          onClick={() => update(item, item.status === "unread" ? "read" : "unread")}
+                          onClick={() =>
+                            void update(item, item.status === "unread" ? "read" : "unread")
+                          }
                         >
                           {item.status === "unread" ? <MailOpen size={16} /> : <Mail size={16} />}
                         </IconButton>
-                        <IconButton label="Archive" onClick={() => update(item, "archived")}>
-                          <Archive size={16} />
+                        <IconButton
+                          label={item.status === "archived" ? "Restore" : "Archive"}
+                          onClick={() =>
+                            void update(item, item.status === "archived" ? "read" : "archived")
+                          }
+                        >
+                          {item.status === "archived" ? (
+                            <ArchiveRestore size={16} />
+                          ) : (
+                            <Archive size={16} />
+                          )}
                         </IconButton>
                         <IconButton label="Delete permanently" onClick={() => remove(item)}>
                           <Trash2 size={16} />
@@ -164,14 +308,26 @@ export function FailedInboxPage() {
               </tbody>
             </table>
           </div>
-          <Pagination page={data.page} totalPages={data.totalPages} onPage={setPage} />
+          <Pagination
+            page={data.page}
+            totalPages={data.totalPages}
+            onPage={(nextPage) => {
+              setPage(nextPage);
+              setSelected(new Set());
+            }}
+          />
         </>
-      )}
+      ) : null}
       {id ? (
-        <Dialog title="Failed message" wide onClose={() => navigate("/failed-inbox")}>
-          {!detail ? (
-            <Loading />
-          ) : (
+        <Dialog
+          title="Failed message"
+          wide
+          onClose={() => {
+            setLoadExternalImages(false);
+            void navigate("/failed-inbox");
+          }}
+        >
+          {detail ? (
             <div className="message-detail">
               <div className="message-detail-actions">
                 {detail.body.hasExternalImages ? (
@@ -222,22 +378,7 @@ export function FailedInboxPage() {
                   </div>
                 ))}
               </div>
-              <div className="message-body">
-                {detail.body.html ? (
-                  <iframe
-                    title="Sanitized email body"
-                    sandbox="allow-popups allow-popups-to-escape-sandbox"
-                    srcDoc={emailPreviewDocument(detail.body.html, loadExternalImages)}
-                  />
-                ) : detail.body.text ? (
-                  <pre>{detail.body.text}</pre>
-                ) : (
-                  <EmptyState
-                    title="No readable body"
-                    detail="Download the raw message to inspect it."
-                  />
-                )}
-              </div>
+              <div className="message-body">{renderMessageBody(detail, loadExternalImages)}</div>
               {detail.body.attachments.length ? (
                 <section className="attachments" aria-label="Attachments">
                   <div className="attachments-heading">
@@ -291,11 +432,26 @@ export function FailedInboxPage() {
                 </button>
               </footer>
             </div>
+          ) : (
+            <Loading />
           )}
         </Dialog>
       ) : null}
     </section>
   );
+}
+function renderMessageBody(detail: Detail, loadExternalImages: boolean) {
+  if (detail.body.html) {
+    return (
+      <iframe
+        title="Sanitized email body"
+        sandbox="allow-popups allow-popups-to-escape-sandbox"
+        srcDoc={emailPreviewDocument(detail.body.html, loadExternalImages)}
+      />
+    );
+  }
+  if (detail.body.text) return <pre>{detail.body.text}</pre>;
+  return <EmptyState title="No readable body" detail="Download the raw message to inspect it." />;
 }
 
 function emailPreviewDocument(body: string, loadExternalImages: boolean): string {

@@ -280,6 +280,43 @@ const initialFailedItems: FailedInboxItem[] = [
     createdAt: "2026-07-26T06:15:01.000Z",
     updatedAt: "2026-07-26T09:00:00.000Z",
   },
+  // Bulk fixtures keep pagination, filtering, and multi-selection useful in the dev mock.
+  ...Array.from({ length: 148 }, (_, index): FailedInboxItem => {
+    const number = index + 1;
+    const site = BULK_SITES[index % BULK_SITES.length]!;
+    const day = String((index % 27) + 1).padStart(2, "0");
+    const stamp = `2026-07-${day}T${String(index % 24).padStart(2, "0")}:30:00.000Z`;
+    const status = index % 5 === 0 ? "archived" : index % 2 === 0 ? "unread" : "read";
+    const destinationId = index % 2 === 0 ? "dst_archive" : "dst_main";
+    const destinationEmail = index % 2 === 0 ? "archive@example.com" : "main@example.com";
+    return {
+      id: `fin_bulk_${String(number).padStart(3, "0")}`,
+      receiveLogId: null,
+      aliasId: `als_bulk_${String(number).padStart(3, "0")}`,
+      receivedAt: stamp,
+      rcptTo: `${site.prefix}-${String(number).padStart(3, "0")}@${emailDomain}`,
+      aliasStatus: "registered",
+      routeType: "alias",
+      mailFrom: `notifications@${site.domain}`,
+      headerFrom: `${site.label} Notifications`,
+      subject: `${site.label} delivery failed #${number}`,
+      messageId: `<mock-failed-${number}@${site.domain}>`,
+      rawSize: 12000 + number * 317,
+      failedDestinations: [
+        {
+          destinationId,
+          email: destinationEmail,
+          errorCode: "FORWARD_FAILED",
+          errorMessage: index % 3 === 0 ? "Mailbox temporarily unavailable" : "Policy rejected",
+        },
+      ],
+      errorSummary: "Forward failed",
+      r2Key: `failed-mails/2026/07/${day}/fin_bulk_${String(number).padStart(3, "0")}.eml`,
+      status,
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
+  }),
 ];
 
 export type MockState = {
