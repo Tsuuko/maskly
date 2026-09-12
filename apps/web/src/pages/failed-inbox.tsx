@@ -36,10 +36,7 @@ export function FailedInboxPage() {
   const [page, setPage] = useState(1);
   const [loadExternalImages, setLoadExternalImages] = useState(false);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
-  const { selected, setSelected, arm, click, band, armed } = useTableSelection(
-    tableWrapRef,
-    "failedId",
-  );
+  const { selected, setSelected, arm, click, band, armed } = useTableSelection(tableWrapRef);
   const {
     data: detail,
     setData: setDetail,
@@ -236,7 +233,7 @@ export function FailedInboxPage() {
                 {data.items.map((item) => (
                   <tr
                     key={item.id}
-                    data-failed-id={item.id}
+                    data-id={item.id}
                     className={`${item.status === "unread" ? "unread-row " : ""}${selected.has(item.id) ? "selected" : ""}`}
                   >
                     <td className="select-cell">

@@ -159,10 +159,7 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
 }
 
 /** Shared table selection state for checkbox toggles and rubber-band drags. */
-export function useTableSelection(
-  wrap: React.RefObject<HTMLElement | null>,
-  rowIdAttribute: string,
-) {
+export function useTableSelection(wrap: React.RefObject<HTMLElement | null>) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const base = useRef<Set<string>>(new Set());
   function toggle(id: string) {
@@ -178,7 +175,7 @@ export function useTableSelection(
     rects: () =>
       [...(wrap.current?.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]") ?? [])]
         .map((checkbox) => ({
-          id: checkbox.closest("tr")?.dataset[rowIdAttribute],
+          id: checkbox.closest("tr")?.dataset.id,
           rect: checkbox.getBoundingClientRect(),
         }))
         .filter((row): row is { id: string; rect: DOMRect } => !!row.id),

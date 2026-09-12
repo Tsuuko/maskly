@@ -35,10 +35,7 @@ export function AliasesPage() {
   const toastTimer = useRef<number | null>(null);
   const [editing, setEditing] = useState<Alias | "new" | null>(null);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
-  const { selected, setSelected, arm, click, band, armed } = useTableSelection(
-    tableWrapRef,
-    "aliasId",
-  );
+  const { selected, setSelected, arm, click, band, armed } = useTableSelection(tableWrapRef);
   const { data, error, setError, load } = useApi<PageData>(`/aliases${query({ status, q, page })}`);
   useEffect(
     () => () => {
@@ -293,7 +290,7 @@ const AliasRow = memo(function AliasRow({
   onEdit: (alias: Alias) => void;
 }) {
   return (
-    <tr data-alias-id={alias.id} className={isSelected ? "selected" : ""}>
+    <tr data-id={alias.id} className={isSelected ? "selected" : ""}>
       <td className="select-cell">
         <input
           type="checkbox"
