@@ -125,7 +125,7 @@ it("shows an alias load error after changing pages", async () => {
   await screen.findByText("Could not load aliases page 2.");
 });
 
-it("keeps global drafts when refresh fails and succeeds on retry", async () => {
+it("shows a refresh error after saving a global rule", async () => {
   let settings: BlockingSettings = {
     blockedSenderAddresses: [],
     blockedSenderDomains: [],
@@ -153,17 +153,10 @@ it("keeps global drafts when refresh fails and succeeds on retry", async () => {
   fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "Newsletter" } });
   fireEvent.click(screen.getByRole("button", { name: "Add block" }));
   await screen.findByText("newsletter");
-  fireEvent.click(screen.getByRole("button", { name: "Save blocking settings" }));
 
   await screen.findByText("Blocking settings were saved, but could not be refreshed.");
   expect(screen.queryByText("Blocking settings saved.")).toBeNull();
   expect(screen.getByText("newsletter")).toBeTruthy();
-
-  fireEvent.click(screen.getByRole("button", { name: "Save blocking settings" }));
-  await screen.findByText("Blocking settings saved.");
-  expect(
-    screen.queryByText("Blocking settings were saved, but could not be refreshed."),
-  ).toBeNull();
 });
 
 it("saves an unregistered-recipient subject rule", async () => {
@@ -185,11 +178,11 @@ it("saves an unregistered-recipient subject rule", async () => {
 
   render(<BlockingPage />);
   await screen.findByRole("tab", { name: /Unregistered/ });
+  expect(screen.queryByRole("button", { name: "Save blocking settings" })).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: /Unregistered/ }));
   fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: " Newsletter " } });
   fireEvent.click(screen.getByRole("button", { name: "Add block" }));
   await screen.findByText("newsletter");
-  fireEvent.click(screen.getByRole("button", { name: "Save blocking settings" }));
 
   await waitFor(() => expect(settings.blockedSubjectPatterns).toEqual(["newsletter"]));
   await screen.findByText("Blocking settings saved.");
@@ -236,7 +229,6 @@ it("saves a subject rule for an alias after the first 100 results", async () => 
   fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "Newsletter" } });
   fireEvent.click(screen.getByRole("button", { name: "Add block" }));
   await screen.findByText("newsletter");
-  fireEvent.click(screen.getByRole("button", { name: "Save blocking settings" }));
 
   await waitFor(() => expect(savedPatterns).toEqual(["newsletter"]));
   await screen.findByText("Blocking settings saved.");
@@ -273,7 +265,6 @@ it("does not change pages while saving an alias rule", async () => {
   fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "Newsletter" } });
   fireEvent.click(screen.getByRole("button", { name: "Add block" }));
   await screen.findByText("newsletter");
-  fireEvent.click(screen.getByRole("button", { name: "Save blocking settings" }));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith(`/aliases/${firstAlias.id}`, expect.anything()),
   );

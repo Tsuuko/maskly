@@ -9,7 +9,7 @@ import {
   validateBlockedSenderDomain,
   validateSubjectPattern,
 } from "@maskly/shared";
-import { Check, Plus, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { api } from "../api.js";
 import { useApi } from "../use-api.js";
@@ -104,40 +104,53 @@ export function BlockingPage() {
           validateSubjectPattern,
         );
         setAliasDrafts((current) => ({ ...current, [selectedAlias.id]: next }));
-      } else if (scope === "unregistered") {
-        const next = await addValue(
-          currentSettings.blockedSubjectPatterns,
-          value,
-          normalizeSubjectPattern,
-          validateSubjectPattern,
-        );
-        blocking.setData({ ...currentSettings, blockedSubjectPatterns: next });
-      } else if (ruleType === "subject") {
-        const next = await addValue(
-          currentSettings.allBlockedSubjectPatterns,
-          value,
-          normalizeSubjectPattern,
-          validateSubjectPattern,
-        );
-        blocking.setData({ ...currentSettings, allBlockedSubjectPatterns: next });
-      } else if (ruleType === "sender-address") {
-        const next = await addValue(
-          currentSettings.blockedSenderAddresses,
-          value,
-          normalizeBlockedSenderAddress,
-          validateBlockedSenderAddress,
-        );
-        blocking.setData({ ...currentSettings, blockedSenderAddresses: next });
+        await saveAliasRule(selectedAlias, next);
       } else {
-        const next = await addValue(
-          currentSettings.blockedSenderDomains,
-          value,
-          normalizeBlockedSenderDomain,
-          validateBlockedSenderDomain,
-        );
-        blocking.setData({ ...currentSettings, blockedSenderDomains: next });
+        const nextSettings: BlockingSettings =
+          scope === "unregistered"
+            ? {
+                ...currentSettings,
+                blockedSubjectPatterns: await addValue(
+                  currentSettings.blockedSubjectPatterns,
+                  value,
+                  normalizeSubjectPattern,
+                  validateSubjectPattern,
+                ),
+              }
+            : ruleType === "subject"
+              ? {
+                  ...currentSettings,
+                  allBlockedSubjectPatterns: await addValue(
+                    currentSettings.allBlockedSubjectPatterns,
+                    value,
+                    normalizeSubjectPattern,
+                    validateSubjectPattern,
+                  ),
+                }
+              : ruleType === "sender-address"
+                ? {
+                    ...currentSettings,
+                    blockedSenderAddresses: await addValue(
+                      currentSettings.blockedSenderAddresses,
+                      value,
+                      normalizeBlockedSenderAddress,
+                      validateBlockedSenderAddress,
+                    ),
+                  }
+                : {
+                    ...currentSettings,
+                    blockedSenderDomains: await addValue(
+                      currentSettings.blockedSenderDomains,
+                      value,
+                      normalizeBlockedSenderDomain,
+                      validateBlockedSenderDomain,
+                    ),
+                  };
+        blocking.setData(nextSettings);
+        await saveBlockingSettings(nextSettings);
       }
       setPattern("");
+      setSaved(true);
     } catch (valueError) {
       setError(valueError);
     } finally {
@@ -146,72 +159,68 @@ export function BlockingPage() {
     }
   }
 
-  function removeRule(rule: Rule) {
-    setSaved(false);
-    if (scope === "alias") {
-      if (!selectedAlias) return;
-      setAliasDrafts((current) => ({
-        ...current,
-        [selectedAlias.id]: (
-          current[selectedAlias.id] ?? selectedAlias.blockedSubjectPatterns
-        ).filter((value) => value !== rule.pattern),
-      }));
-      return;
-    }
-    const field:
-      | "blockedSubjectPatterns"
-      | "allBlockedSubjectPatterns"
-      | "blockedSenderAddresses"
-      | "blockedSenderDomains" =
-      scope === "unregistered"
-        ? "blockedSubjectPatterns"
-        : rule.type === "subject"
-          ? "allBlockedSubjectPatterns"
-          : rule.type === "sender-address"
-            ? "blockedSenderAddresses"
-            : "blockedSenderDomains";
-    const nextSettings: BlockingSettings = {
-      ...currentSettings,
-      [field]: currentSettings[field].filter((value: string) => value !== rule.pattern),
-    };
-    blocking.setData(nextSettings);
-  }
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (addingRule.current || busy) return;
+  async function removeRule(rule: Rule) {
+    if (busy || addingRule.current) return;
     setBusy(true);
     setError(undefined);
     setSaved(false);
     try {
       if (scope === "alias") {
         if (!selectedAlias) throw new Error("Select an alias first.");
-        const patterns = aliasDrafts[selectedAlias.id] ?? selectedAlias.blockedSubjectPatterns;
-        const updated = await api<Alias>(`/aliases/${selectedAlias.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ blockedSubjectPatterns: patterns }),
-        });
-        aliases.setData({
-          ...(aliases.data ?? { items: [], page: aliasPage, totalPages: 1 }),
-          items: aliasItems.map((alias) => (alias.id === updated.id ? updated : alias)),
-        });
-        setAliasDrafts((current) => ({ ...current, [updated.id]: updated.blockedSubjectPatterns }));
+        const next = (aliasDrafts[selectedAlias.id] ?? selectedAlias.blockedSubjectPatterns).filter(
+          (value) => value !== rule.pattern,
+        );
+        setAliasDrafts((current) => ({ ...current, [selectedAlias.id]: next }));
+        await saveAliasRule(selectedAlias, next);
       } else {
-        await api("/blocking", {
-          method: "PATCH",
-          body: JSON.stringify(currentSettings),
-        });
-        try {
-          blocking.setData(await api<BlockingSettings>("/blocking"));
-        } catch {
-          throw new Error("Blocking settings were saved, but could not be refreshed.");
-        }
+        const field:
+          | "blockedSubjectPatterns"
+          | "allBlockedSubjectPatterns"
+          | "blockedSenderAddresses"
+          | "blockedSenderDomains" =
+          scope === "unregistered"
+            ? "blockedSubjectPatterns"
+            : rule.type === "subject"
+              ? "allBlockedSubjectPatterns"
+              : rule.type === "sender-address"
+                ? "blockedSenderAddresses"
+                : "blockedSenderDomains";
+        const nextSettings: BlockingSettings = {
+          ...currentSettings,
+          [field]: currentSettings[field].filter((value: string) => value !== rule.pattern),
+        };
+        blocking.setData(nextSettings);
+        await saveBlockingSettings(nextSettings);
       }
       setSaved(true);
     } catch (valueError) {
       setError(valueError);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveAliasRule(alias: Alias, patterns: string[]) {
+    const updated = await api<Alias>(`/aliases/${alias.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ blockedSubjectPatterns: patterns }),
+    });
+    aliases.setData({
+      ...(aliases.data ?? { items: [], page: aliasPage, totalPages: 1 }),
+      items: (aliases.data?.items ?? []).map((item) => (item.id === updated.id ? updated : item)),
+    });
+    setAliasDrafts((current) => ({ ...current, [updated.id]: updated.blockedSubjectPatterns }));
+  }
+
+  async function saveBlockingSettings(nextSettings: BlockingSettings) {
+    await api("/blocking", {
+      method: "PATCH",
+      body: JSON.stringify(nextSettings),
+    });
+    try {
+      blocking.setData(await api<BlockingSettings>("/blocking"));
+    } catch {
+      throw new Error("Blocking settings were saved, but could not be refreshed.");
     }
   }
 
@@ -346,18 +355,16 @@ export function BlockingPage() {
               : {})}
           />
         )}
-        <div className="settings-save">
-          {error ? <ErrorNotice error={error} /> : null}
-          {saved ? (
-            <output className="notice notice-success">
-              <Check size={18} /> Blocking settings saved.
-            </output>
-          ) : null}
-          <button type="button" className="button primary" disabled={busy} onClick={save}>
-            <Save size={17} />
-            {busy ? "Saving…" : "Save blocking settings"}
-          </button>
-        </div>
+        {error || saved ? (
+          <div className="settings-save">
+            {error ? <ErrorNotice error={error} /> : null}
+            {saved ? (
+              <output className="notice notice-success">
+                <Check size={18} /> Blocking settings saved.
+              </output>
+            ) : null}
+          </div>
+        ) : null}
       </section>
       {aliases.data && aliases.data.totalPages > 1 ? (
         <p className="muted">
