@@ -1172,9 +1172,13 @@ summary {
 
 .blocking-alias-picker {
   min-width: 0;
+  position: static;
+  height: auto;
+  display: block;
   padding: 22px;
   border-right: 1px solid var(--line);
   background: #fafcfb;
+  color: var(--ink);
 }
 
 .blocking-alias-picker > label {
@@ -1236,6 +1240,7 @@ summary {
 
 .blocking-rule-pane {
   min-width: 0;
+  align-self: start;
   padding: 24px;
 }
 
