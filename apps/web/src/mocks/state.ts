@@ -223,6 +223,70 @@ const initialLogs: ReceiveLog[] = [
     ],
     errorReason: null,
   },
+  // 250 logs total gives the infinite-scroll view three 100-item pages in the dev mock.
+  ...Array.from({ length: 247 }, (_, index): ReceiveLog => {
+    const number = index + 1;
+    const site = BULK_SITES[index % BULK_SITES.length]!;
+    const day = String((index % 27) + 1).padStart(2, "0");
+    const hour = String(index % 24).padStart(2, "0");
+    const unregistered = index % 6 === 0;
+    const partialFailure = !unregistered && index % 13 === 0;
+    const result = unregistered
+      ? "catch_all_forwarded"
+      : partialFailure
+        ? "partial_failed"
+        : "forwarded";
+    const routeType = unregistered ? "catch_all" : "alias";
+    const aliasNumber = number <= 140 ? number : null;
+    const localPart = `${site.prefix}-${String(number).padStart(3, "0")}`;
+    const destination = index % 2 === 0 ? archiveDestination : mainDestination;
+    const deliveryResults = partialFailure
+      ? [
+          {
+            destinationId: mainDestination.id,
+            email: mainDestination.email,
+            result: "forwarded" as const,
+            errorCode: null,
+            errorMessage: null,
+          },
+          {
+            destinationId: archiveDestination.id,
+            email: archiveDestination.email,
+            result: "failed" as const,
+            errorCode: "FORWARD_FAILED",
+            errorMessage: "Mailbox temporarily unavailable",
+          },
+        ]
+      : [
+          {
+            destinationId: destination.id,
+            email: destination.email,
+            result: "forwarded" as const,
+            errorCode: null,
+            errorMessage: null,
+          },
+        ];
+    return {
+      id: `log_bulk_${String(number).padStart(3, "0")}`,
+      receivedAt: `2026-07-${day}T${hour}:30:00.000Z`,
+      aliasId:
+        unregistered || aliasNumber === null
+          ? null
+          : `als_bulk_${String(aliasNumber).padStart(3, "0")}`,
+      rcptTo: `${localPart}@${emailDomain}`,
+      aliasStatus: unregistered ? "unregistered" : "registered",
+      currentAliasStatus: null,
+      routeType,
+      result,
+      mailFrom: `notifications@${site.domain}`,
+      headerFrom: `${site.label} Notifications`,
+      subject: `${site.label} delivery #${number}`,
+      messageId: `<mock-bulk-${number}@${site.domain}>`,
+      rawSize: 18000 + number * 211,
+      deliveryResults,
+      errorReason: partialFailure ? "FORWARD_FAILED" : null,
+    };
+  }),
 ];
 
 const initialFailedItems: FailedInboxItem[] = [

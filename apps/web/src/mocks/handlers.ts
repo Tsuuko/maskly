@@ -3,6 +3,7 @@ import {
   ALIAS_STATUSES,
   type Alias,
   type AliasStatus,
+  type ReceiveLog,
   aliasLocalPartError,
   GENERATION_MODES,
   type GenerationMode,
@@ -52,6 +53,14 @@ async function bodyOf(request: Request): Promise<JsonRecord | null> {
   }
 }
 
+function requestUrl(request: Request): URL | null {
+  try {
+    return new URL(request.url);
+  } catch {
+    return null;
+  }
+}
+
 function pageParams(url: URL) {
   const parse = (name: string, fallback: number, max: number) => {
     const value = Number(url.searchParams.get(name));
@@ -72,6 +81,74 @@ function paged<T>(items: T[], url: URL) {
     limit,
     total,
     totalPages: Math.ceil(total / limit),
+  };
+}
+
+type MockLogCursor = { receivedAt: string; id: string };
+
+function isValidLogCursor(cursor: MockLogCursor) {
+  const date = new Date(cursor.receivedAt);
+  return (
+    cursor.receivedAt.length <= 64 &&
+    !Number.isNaN(date.valueOf()) &&
+    date.toISOString() === cursor.receivedAt &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(cursor.id)
+  );
+}
+
+function encodeLogCursor(log: Pick<ReceiveLog, "receivedAt" | "id">) {
+  return btoa(JSON.stringify({ receivedAt: log.receivedAt, id: log.id }))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+}
+
+function decodeLogCursor(value: string | null): MockLogCursor | null | undefined {
+  if (value === null) return null;
+  try {
+    const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    const decoded: unknown = JSON.parse(atob(padded));
+    if (
+      !decoded ||
+      typeof decoded !== "object" ||
+      typeof (decoded as { receivedAt?: unknown }).receivedAt !== "string" ||
+      typeof (decoded as { id?: unknown }).id !== "string" ||
+      !(decoded as { receivedAt: string }).receivedAt ||
+      !(decoded as { id: string }).id
+    ) {
+      return undefined;
+    }
+    const cursor = {
+      receivedAt: (decoded as { receivedAt: string }).receivedAt,
+      id: (decoded as { id: string }).id,
+    };
+    return isValidLogCursor(cursor) ? cursor : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function logPaged(items: ReceiveLog[], url: URL) {
+  const limit = pageParams(url).limit;
+  const cursor = decodeLogCursor(url.searchParams.get("cursor"));
+  if (cursor === undefined) return null;
+  const sorted = [...items].sort(
+    (left, right) =>
+      right.receivedAt.localeCompare(left.receivedAt) || right.id.localeCompare(left.id),
+  );
+  const filtered = cursor
+    ? sorted.filter(
+        (log) =>
+          log.receivedAt < cursor.receivedAt ||
+          (log.receivedAt === cursor.receivedAt && log.id < cursor.id),
+      )
+    : sorted;
+  const page = filtered.slice(0, limit + 1);
+  const visible = page.slice(0, limit);
+  return {
+    items: visible,
+    nextCursor: page.length > limit ? encodeLogCursor(visible.at(-1)!) : null,
   };
 }
 
@@ -398,8 +475,8 @@ export const handlers = [
   }),
 
   http.get(`${API}/aliases/export`, ({ request }) => {
-    // pi-lens-ignore: ast-grep:unchecked-throwing-call
-    const url = new URL(request.url);
+    const url = requestUrl(request);
+    if (!url) return fail(400, "INVALID_URL", "Request URL is invalid.");
     const statuses = (url.searchParams.get("status") ?? "active,disabled,deleted")
       .split(",")
       .filter((status): status is AliasStatus => ALIAS_STATUSES.includes(status as AliasStatus));
@@ -440,8 +517,8 @@ export const handlers = [
   }),
 
   http.get(`${API}/aliases`, ({ request }) => {
-    // pi-lens-ignore: ast-grep:unchecked-throwing-call
-    const url = new URL(request.url);
+    const url = requestUrl(request);
+    if (!url) return fail(400, "INVALID_URL", "Request URL is invalid.");
     const statuses = (url.searchParams.get("status") ?? "active")
       .split(",")
       .filter((status): status is AliasStatus => ALIAS_STATUSES.includes(status as AliasStatus));
@@ -723,8 +800,8 @@ export const handlers = [
     return empty();
   }),
   http.get(`${API}/logs`, ({ request }) => {
-    // pi-lens-ignore: ast-grep:unchecked-throwing-call
-    const url = new URL(request.url);
+    const url = requestUrl(request);
+    if (!url) return fail(400, "INVALID_URL", "Request URL is invalid.");
     const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
     const listFilter = (parameter: string, value: string, allowed: readonly string[]) => {
       const selected = url.searchParams
@@ -773,17 +850,17 @@ export const handlers = [
       .filter((log) => listFilter("route_type", log.routeType, ["alias", "catch_all", "reject"]))
       .filter((log) => dateFilter("from", log.receivedAt, "from"))
       .filter((log) => dateFilter("to", log.receivedAt, "to"))
-      .sort((left, right) => right.receivedAt.localeCompare(left.receivedAt))
       .map((log) => ({
         ...log,
         currentAliasStatus: aliasStatuses.get(log.rcptTo.toLowerCase()) ?? null,
       }));
-    return ok(paged(logs, url));
+    const page = logPaged(logs, url);
+    return page ? ok(page) : fail(400, "INVALID_CURSOR", "cursor is invalid.");
   }),
 
   http.get(`${API}/failed-inbox`, ({ request }) => {
-    // pi-lens-ignore: ast-grep:unchecked-throwing-call
-    const url = new URL(request.url);
+    const url = requestUrl(request);
+    if (!url) return fail(400, "INVALID_URL", "Request URL is invalid.");
     const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
     const status = url.searchParams.get("status");
     const items = mockState.failedItems

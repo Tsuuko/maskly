@@ -315,6 +315,122 @@ h2 {
   border-radius: 7px;
   background: white;
 }
+
+.page.logs-page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  padding-bottom: 16px;
+  overflow: hidden;
+}
+.page.logs-page .page-header,
+.page.logs-page .toolbar {
+  flex: 0 0 auto;
+}
+.page.logs-page .logs-scroll {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+.page.logs-page .button {
+  flex: 0 0 auto;
+}
+@media (max-width: 900px) {
+  .page.logs-page {
+    height: calc(100vh - 48px);
+    height: calc(100dvh - 48px);
+  }
+}
+
+/* Receive Logs uses a fixed viewport so virtual rows can be positioned without growing the page. */
+.logs-scroll {
+  position: relative;
+  height: min(70vh, 760px);
+  min-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+}
+.logs-table {
+  width: 100%;
+  min-width: 1040px;
+  font-size: 13px;
+}
+.logs-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.logs-body {
+  position: relative;
+  width: 100%;
+}
+.logs-virtual-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.logs-grid {
+  display: grid;
+  grid-template-columns: 44px minmax(145px, 1fr) minmax(250px, 1.6fr) minmax(
+      190px,
+      1.25fr
+    ) 100px 110px 150px;
+  min-width: 1040px;
+}
+.logs-header .logs-cell {
+  min-width: 0;
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--line);
+  background: #f7f9f8;
+  color: #69756f;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.logs-row {
+  align-items: center;
+  background: white;
+  border-bottom: 1px solid #e7ebe9;
+}
+.logs-row .logs-cell {
+  min-width: 0;
+  padding: 12px 13px;
+  vertical-align: middle;
+}
+.logs-cell strong,
+.logs-cell small {
+  display: block;
+}
+.logs-cell small {
+  max-width: 260px;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.logs-expand-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.logs-expanded-row {
+  padding: 0 52px 15px;
+  background: #fbfcfb;
+  border-bottom: 1px solid #e7ebe9;
+}
+.logs-load-row {
+  padding: 14px;
+  color: var(--muted);
+  text-align: center;
+}
 .table-wrap.selecting {
   user-select: none;
 }

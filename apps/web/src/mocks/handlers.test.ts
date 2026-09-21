@@ -365,12 +365,45 @@ describe("Web API mocks", () => {
   });
 
   it("matches Worker behavior for invalid list filters", async () => {
-    const logs = await request("/api/logs?result=unknown");
-    expect((await logs.json()).data.total).toBe(mockState.logs.length);
+    const logs = await request("/api/logs?result=unknown&limit=100");
+    const logData = (await logs.json()).data;
+    expect(logData.items).toHaveLength(100);
+    expect(logData.nextCursor).toBeTruthy();
 
     const exported = await request("/api/aliases/export?status=unknown");
     expect(exported.status).toBe(400);
     expect((await exported.json()).error.code).toBe("INVALID_STATUS");
+  });
+
+  it("paginates receive logs with a stable cursor", async () => {
+    const first = await request("/api/logs?limit=1");
+    const firstData = (await first.json()).data;
+    expect(firstData.items).toHaveLength(1);
+    expect(firstData.nextCursor).toBeTruthy();
+
+    const second = await request(
+      `/api/logs?limit=1&cursor=${encodeURIComponent(firstData.nextCursor)}`,
+    );
+    const secondData = (await second.json()).data;
+    expect(secondData.items).toHaveLength(1);
+    expect(secondData.items[0].id).not.toBe(firstData.items[0].id);
+
+    const invalid = await request("/api/logs?cursor=invalid");
+    expect(invalid.status).toBe(400);
+    expect((await invalid.json()).error.code).toBe("INVALID_CURSOR");
+  });
+
+  it.each([
+    ["an invalid timestamp", { receivedAt: "not-a-date", id: "log_1" }],
+    ["an invalid id", { receivedAt: "2026-08-29T00:00:00.000Z", id: "log id" }],
+  ])("rejects a cursor with %s", async (_label, payload) => {
+    const cursor = btoa(JSON.stringify(payload))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replaceAll("=", "");
+    const response = await request(`/api/logs?cursor=${encodeURIComponent(cursor)}`);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe("INVALID_CURSOR");
   });
 
   it("marks a failed inbox item as read when opening details", async () => {

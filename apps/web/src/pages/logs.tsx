@@ -1,6 +1,8 @@
 import type { ReceiveLog } from "@maskly/shared";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Ban, ChevronDown, ChevronRight, Plus } from "lucide-react";
-import { Fragment, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, query } from "../api.js";
 import {
   Badge,
@@ -9,37 +11,82 @@ import {
   formatDate,
   IconButton,
   Loading,
-  Pagination,
   SearchBox,
 } from "../components.js";
 import { AliasDialog } from "./aliases.js";
-import { useApi } from "../use-api.js";
 
-type PageData = { items: ReceiveLog[]; page: number; totalPages: number };
+const PAGE_SIZE = 100;
+type PageData = { items: ReceiveLog[]; nextCursor: string | null };
+
 export function LogsPage() {
   const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const { data, error, setError, load } = useApi<PageData>(`/logs${query({ q, page })}`);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [blocking, setBlocking] = useState<string | null>(null);
   const [creating, setCreating] = useState<ReceiveLog | null>(null);
+  const [actionError, setActionError] = useState<unknown>();
+  const queryClient = useQueryClient();
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const logsQuery = useInfiniteQuery({
+    queryKey: ["receive-logs", q],
+    queryFn: ({ pageParam, signal }) =>
+      api<PageData>(`/logs${query({ q, cursor: pageParam, limit: PAGE_SIZE })}`, { signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
+  const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = logsQuery;
+  const logs = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data]);
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual manages measured DOM state.
+  const virtualizer = useVirtualizer({
+    count: hasNextPage ? logs.length + 1 : logs.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 84,
+    getItemKey: (index) => logs[index]?.id ?? `loading-${index}`,
+    overscan: 8,
+  });
+  const virtualItems = virtualizer.getVirtualItems();
+
+  useEffect(() => {
+    setExpanded(null);
+    setActionError(undefined);
+  }, [q]);
+
+  useEffect(() => {
+    virtualizer.measure();
+  }, [expanded, virtualizer]);
+
+  useEffect(() => {
+    const lastItem = virtualItems.at(-1);
+    if (
+      !lastItem ||
+      error ||
+      !hasNextPage ||
+      isFetchingNextPage ||
+      logs.length === 0 ||
+      lastItem.index < logs.length - 8
+    ) {
+      return;
+    }
+    void fetchNextPage();
+  }, [error, fetchNextPage, hasNextPage, isFetchingNextPage, logs.length, virtualItems]);
 
   async function blockRecipient(log: ReceiveLog) {
     setBlocking(log.id);
+    setActionError(undefined);
     try {
       await api("/logs/blocked-recipient", {
         method: "POST",
         body: JSON.stringify({ rcptTo: log.rcptTo }),
       });
-      await load();
+      await queryClient.invalidateQueries({ queryKey: ["receive-logs"] });
     } catch (value) {
-      setError(value);
+      setActionError(value);
     } finally {
       setBlocking(null);
     }
   }
+
   return (
-    <section className="page">
+    <section className="page logs-page">
       <header className="page-header">
         <div>
           <p className="eyebrow">Delivery history</p>
@@ -47,37 +94,68 @@ export function LogsPage() {
         </div>
       </header>
       <div className="toolbar">
-        <SearchBox
-          value={q}
-          onChange={(value) => {
-            setQ(value);
-            setPage(1);
-          }}
-          placeholder="Search recipient, sender, subject"
-        />
+        <SearchBox value={q} onChange={setQ} placeholder="Search recipient, sender, subject" />
       </div>
+      {actionError ? <ErrorNotice error={actionError} /> : null}
       {error ? <ErrorNotice error={error} /> : null}
-      {data ? (
-        data.items.length ? (
-          <>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th />
-                    <th>Received</th>
-                    <th>Recipient</th>
-                    <th>From / subject</th>
-                    <th>Alias</th>
-                    <th>Route</th>
-                    <th>Result</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.items.map((log) => (
-                    <Fragment key={log.id}>
-                      <tr>
-                        <td>
+      {isPending ? <Loading /> : null}
+      {!isPending && data ? (
+        logs.length ? (
+          <div className="logs-scroll" ref={scrollRef}>
+            <div className="logs-table" role="table" aria-label="Receive logs">
+              <div className="logs-header logs-grid" role="row">
+                <div className="logs-cell" role="columnheader" aria-label="Expand" />
+                <div className="logs-cell" role="columnheader">
+                  Received
+                </div>
+                <div className="logs-cell" role="columnheader">
+                  Recipient
+                </div>
+                <div className="logs-cell" role="columnheader">
+                  From / subject
+                </div>
+                <div className="logs-cell" role="columnheader">
+                  Alias
+                </div>
+                <div className="logs-cell" role="columnheader">
+                  Route
+                </div>
+                <div className="logs-cell" role="columnheader">
+                  Result
+                </div>
+              </div>
+              <div
+                className="logs-body"
+                role="rowgroup"
+                style={{ height: `${virtualizer.getTotalSize()}px` }}
+              >
+                {virtualItems.map((virtualRow) => {
+                  if (virtualRow.index >= logs.length) {
+                    return (
+                      <div
+                        key={virtualRow.key}
+                        data-index={virtualRow.index}
+                        ref={virtualizer.measureElement}
+                        className="logs-virtual-row logs-load-row"
+                        role="presentation"
+                        style={{ transform: `translateY(${virtualRow.start}px)` }}
+                      >
+                        {isFetchingNextPage ? "Loading more…" : ""}
+                      </div>
+                    );
+                  }
+                  const log = logs[virtualRow.index]!;
+                  return (
+                    <div
+                      key={virtualRow.key}
+                      data-index={virtualRow.index}
+                      ref={virtualizer.measureElement}
+                      className="logs-virtual-row"
+                      role="presentation"
+                      style={{ transform: `translateY(${virtualRow.start}px)` }}
+                    >
+                      <div className="logs-grid logs-row" role="row">
+                        <div className="logs-cell logs-expand-cell" role="cell">
                           <IconButton
                             label="Toggle delivery details"
                             onClick={() => setExpanded(expanded === log.id ? null : log.id)}
@@ -88,9 +166,11 @@ export function LogsPage() {
                               <ChevronRight size={16} />
                             )}
                           </IconButton>
-                        </td>
-                        <td>{formatDate(log.receivedAt)}</td>
-                        <td>
+                        </div>
+                        <div className="logs-cell" role="cell">
+                          {formatDate(log.receivedAt)}
+                        </div>
+                        <div className="logs-cell" role="cell">
                           <strong>{log.rcptTo}</strong>
                           {log.aliasStatus === "unregistered" && log.currentAliasStatus === null ? (
                             <button
@@ -121,12 +201,12 @@ export function LogsPage() {
                               </button>
                             )
                           ) : null}
-                        </td>
-                        <td>
+                        </div>
+                        <div className="logs-cell" role="cell">
                           <strong>{log.headerFrom ?? log.mailFrom ?? "Unknown"}</strong>
                           <small>{log.subject ?? "No subject"}</small>
-                        </td>
-                        <td>
+                        </div>
+                        <div className="logs-cell" role="cell">
                           <Badge
                             tone={
                               log.aliasStatus === "registered"
@@ -138,9 +218,11 @@ export function LogsPage() {
                           >
                             {log.aliasStatus}
                           </Badge>
-                        </td>
-                        <td>{log.routeType}</td>
-                        <td>
+                        </div>
+                        <div className="logs-cell" role="cell">
+                          {log.routeType}
+                        </div>
+                        <div className="logs-cell" role="cell">
                           <Badge
                             tone={
                               log.result.includes("forwarded")
@@ -152,47 +234,47 @@ export function LogsPage() {
                           >
                             {log.result}
                           </Badge>
-                        </td>
-                      </tr>
+                        </div>
+                      </div>
                       {expanded === log.id ? (
-                        <tr className="expanded-row">
-                          <td colSpan={7}>
-                            <div className="delivery-list">
-                              {log.deliveryResults.length ? (
-                                log.deliveryResults.map((delivery) => (
-                                  <div key={delivery.destinationId}>
-                                    <span>{delivery.email}</span>
-                                    <Badge
-                                      tone={delivery.result === "forwarded" ? "success" : "danger"}
-                                    >
-                                      {delivery.result}
-                                    </Badge>
-                                    <small>{delivery.errorMessage}</small>
-                                  </div>
-                                ))
-                              ) : (
-                                <span>No destination attempts. {log.errorReason}</span>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
+                        <div className="logs-expanded-row">
+                          <div className="delivery-list">
+                            {log.deliveryResults.length ? (
+                              log.deliveryResults.map((delivery) => (
+                                <div key={delivery.destinationId}>
+                                  <span>{delivery.email}</span>
+                                  <Badge
+                                    tone={delivery.result === "forwarded" ? "success" : "danger"}
+                                  >
+                                    {delivery.result}
+                                  </Badge>
+                                  <small>{delivery.errorMessage}</small>
+                                </div>
+                              ))
+                            ) : (
+                              <span>No destination attempts. {log.errorReason}</span>
+                            )}
+                          </div>
+                        </div>
                       ) : null}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <Pagination page={data.page} totalPages={data.totalPages} onPage={setPage} />
-          </>
+          </div>
         ) : (
           <EmptyState
             title="No receive logs"
             detail="Messages processed by the email worker will appear here."
           />
         )
-      ) : (
-        <Loading />
-      )}
+      ) : null}
+      {error && data && hasNextPage ? (
+        <button type="button" className="button secondary" onClick={() => void fetchNextPage()}>
+          Retry loading more
+        </button>
+      ) : null}
       {creating ? (
         <AliasDialog
           alias={null}
@@ -202,7 +284,7 @@ export function LogsPage() {
           onClose={() => setCreating(null)}
           onSaved={async () => {
             setCreating(null);
-            await load();
+            await queryClient.invalidateQueries({ queryKey: ["receive-logs"] });
           }}
         />
       ) : null}

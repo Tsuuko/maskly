@@ -184,6 +184,85 @@ describe("GET /api/logs", () => {
     expect(data.items[0]?.aliasStatus).toBe("unregistered");
     expect(data.items[0]?.currentAliasStatus).toBeNull();
   });
+  it("returns a stable cursor for the next receive log page", async () => {
+    const rows = [logRow(), logRow({ id: "log_2", received_at: "2026-08-28T00:00:00.000Z" })];
+    const { db, queries } = stubD1(({ sql }) => {
+      if (sql.startsWith("SELECT status, local_part, domain")) return [];
+      return rows;
+    });
+
+    const first = await app.request("/api/logs?limit=1", {}, makeEnv(db));
+    expect(first.status).toBe(200);
+    const firstData = (await json(first)).data as {
+      items: Array<{ id: string }>;
+      nextCursor: string | null;
+    };
+    expect(firstData.items).toHaveLength(1);
+    expect(firstData.nextCursor).toBeTruthy();
+
+    const next = await app.request(
+      `/api/logs?limit=1&cursor=${encodeURIComponent(firstData.nextCursor ?? "")}`,
+      {},
+      makeEnv(db),
+    );
+    expect(next.status).toBe(200);
+    const receiveQueries = queries.filter(({ sql }) => sql.includes("FROM receive_logs"));
+    expect(receiveQueries[0]?.bindings).toEqual([2]);
+    expect(receiveQueries[1]?.sql).toContain("received_at < ? OR (received_at = ? AND id < ?)");
+    expect(receiveQueries[1]?.bindings).toHaveLength(4);
+  });
+  it("keeps current alias lookup within D1 binding limits", async () => {
+    const rows = Array.from({ length: 101 }, (_, index) =>
+      logRow({
+        id: `log_${index}`,
+        rcpt_to: `recipient-${index}@maskly.example`,
+      }),
+    );
+    const cursor = btoa(
+      JSON.stringify({ receivedAt: "2026-08-30T00:00:00.000Z", id: "log_cursor" }),
+    )
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replaceAll("=", "");
+    const { db, queries } = stubD1(({ sql, bindings }) => {
+      if (sql.startsWith("SELECT status, local_part, domain")) {
+        if (bindings.length > 100) return new Error("too many SQL variables");
+        return [];
+      }
+      return rows;
+    });
+    const response = await app.request(
+      `/api/logs?limit=100&cursor=${encodeURIComponent(cursor)}`,
+      {},
+      makeEnv(db),
+    );
+    expect(response.status).toBe(200);
+    const data = (await json(response)).data as { items: unknown[] };
+    expect(data.items).toHaveLength(100);
+    expect(
+      queries
+        .filter(({ sql }) => sql.startsWith("SELECT status, local_part, domain"))
+        .map(({ bindings }) => bindings.length),
+    ).toEqual([80, 80, 40]);
+  });
+
+  it.each([
+    ["an invalid timestamp", { receivedAt: "not-a-date", id: "log_1" }],
+    ["an invalid id", { receivedAt: "2026-08-29T00:00:00.000Z", id: "log id" }],
+  ])("rejects a cursor with %s", async (_label, payload) => {
+    const cursor = btoa(JSON.stringify(payload))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replaceAll("=", "");
+    const { db } = stubD1(() => []);
+    const res = await app.request(
+      `/api/logs?cursor=${encodeURIComponent(cursor)}`,
+      {},
+      makeEnv(db),
+    );
+    expect(res.status).toBe(400);
+    expect(await json(res)).toMatchObject({ error: { code: "INVALID_CURSOR" } });
+  });
 });
 
 describe("POST /api/aliases", () => {

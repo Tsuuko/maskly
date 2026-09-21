@@ -16,17 +16,67 @@ import {
   addListFilter,
   empty,
   ok,
-  paged,
-  pageParams,
+  positiveInt,
 } from "../http.js";
 import { type LogRow, mapLog } from "../mappers.js";
 import type { AppBindings } from "../types.js";
 export const logRoutes = new Hono<AppBindings>();
 
+type LogCursor = { receivedAt: string; id: string };
+
+function isValidLogCursor(cursor: LogCursor) {
+  const date = new Date(cursor.receivedAt);
+  return (
+    cursor.receivedAt.length <= 64 &&
+    !Number.isNaN(date.valueOf()) &&
+    date.toISOString() === cursor.receivedAt &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(cursor.id)
+  );
+}
+
+function encodeLogCursor(row: Pick<LogRow, "received_at" | "id">) {
+  return btoa(JSON.stringify({ receivedAt: row.received_at, id: row.id }))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+}
+
+function decodeLogCursor(value: string | null): LogCursor | null | undefined {
+  if (value === null) return null;
+  try {
+    const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    const decoded: unknown = JSON.parse(atob(padded));
+    if (
+      !decoded ||
+      typeof decoded !== "object" ||
+      typeof (decoded as { receivedAt?: unknown }).receivedAt !== "string" ||
+      typeof (decoded as { id?: unknown }).id !== "string" ||
+      !(decoded as { receivedAt: string }).receivedAt ||
+      !(decoded as { id: string }).id
+    ) {
+      return undefined;
+    }
+    const cursor = {
+      receivedAt: (decoded as { receivedAt: string }).receivedAt,
+      id: (decoded as { id: string }).id,
+    };
+    return isValidLogCursor(cursor) ? cursor : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 logRoutes.get("/logs", async (c) => {
-  // pi-lens-ignore: ast-grep:unchecked-throwing-call
-  const url = new URL(c.req.url);
-  const { page, limit, offset } = pageParams(url);
+  let url: URL;
+  try {
+    url = new URL(c.req.url);
+  } catch {
+    throw new ApiError(400, "INVALID_URL", "Request URL is invalid.");
+  }
+  const limit = positiveInt(url.searchParams.get("limit"), 50, 1, 100);
+  const cursor = decodeLogCursor(url.searchParams.get("cursor"));
+  if (cursor === undefined) throw new ApiError(400, "INVALID_CURSOR", "cursor is invalid.");
   const clauses: string[] = [];
   const bindings: unknown[] = [];
   const q = url.searchParams.get("q")?.trim();
@@ -39,18 +89,19 @@ logRoutes.get("/logs", async (c) => {
   addListFilter(url, "route_type", "route_type", ROUTE_TYPES, clauses, bindings);
   addDateFilter(url, "from", "received_at >= ?", clauses, bindings);
   addDateFilter(url, "to", "received_at <= ?", clauses, bindings);
+  if (cursor) {
+    clauses.push("(received_at < ? OR (received_at = ? AND id < ?))");
+    bindings.push(cursor.receivedAt, cursor.receivedAt, cursor.id);
+  }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-  const [rows, count] = await Promise.all([
-    c.env.DB.prepare(
-      `SELECT * FROM receive_logs ${where} ORDER BY received_at DESC LIMIT ? OFFSET ?`,
-    )
-      .bind(...bindings, limit, offset)
-      .all<LogRow>(),
-    c.env.DB.prepare(`SELECT COUNT(*) AS count FROM receive_logs ${where}`)
-      .bind(...bindings)
-      .first<{ count: number }>(),
-  ]);
-  const logs = rows.results.map(mapLog);
+  const rows = await c.env.DB.prepare(
+    `SELECT * FROM receive_logs ${where} ORDER BY received_at DESC, id DESC LIMIT ?`,
+  )
+    .bind(...bindings, limit + 1)
+    .all<LogRow>();
+  const hasNext = rows.results.length > limit;
+  const pageRows = hasNext ? rows.results.slice(0, limit) : rows.results;
+  const logs = pageRows.map(mapLog);
   // Attach each address's current alias status (display-only; the create/block
   // actions hide when the address already has a live alias). The historical
   // alias_status stays untouched.
@@ -59,16 +110,22 @@ logRoutes.get("/logs", async (c) => {
     const addresses = keys
       .map(parseAddress)
       .filter((address): address is { localPart: string; domain: string } => address !== null);
-    const conditions = addresses
-      .map(() => "(local_part = ? COLLATE NOCASE AND domain = ? COLLATE NOCASE)")
-      .join(" OR ");
-    const current = addresses.length
-      ? await c.env.DB.prepare(`SELECT status, local_part, domain FROM aliases WHERE ${conditions}`)
-          .bind(...addresses.flatMap(({ localPart, domain }) => [localPart, domain]))
-          .all<{ status: string; local_part: string; domain: string }>()
-      : { results: [] };
+    const currentRows: Array<{ status: string; local_part: string; domain: string }> = [];
+    // D1 allows at most 100 bound parameters; each address uses two.
+    for (let index = 0; index < addresses.length; index += 40) {
+      const batch = addresses.slice(index, index + 40);
+      const conditions = batch
+        .map(() => "(local_part = ? COLLATE NOCASE AND domain = ? COLLATE NOCASE)")
+        .join(" OR ");
+      const current = await c.env.DB.prepare(
+        `SELECT status, local_part, domain FROM aliases WHERE ${conditions}`,
+      )
+        .bind(...batch.flatMap(({ localPart, domain }) => [localPart, domain]))
+        .all<{ status: string; local_part: string; domain: string }>();
+      currentRows.push(...current.results);
+    }
     const statuses = new Map(
-      current.results.map((row) => [`${row.local_part}@${row.domain}`.toLowerCase(), row.status]),
+      currentRows.map((row) => [`${row.local_part}@${row.domain}`.toLowerCase(), row.status]),
     );
     for (const log of logs) {
       const status = statuses.get(log.rcptTo.toLowerCase());
@@ -76,7 +133,11 @@ logRoutes.get("/logs", async (c) => {
         status === "active" || status === "disabled" || status === "deleted" ? status : null;
     }
   }
-  return ok(c, paged(logs, page, limit, count?.count ?? 0));
+  const lastRow = pageRows.at(-1);
+  return ok(c, {
+    items: logs,
+    nextCursor: hasNext && lastRow ? encodeLogCursor(lastRow) : null,
+  });
 });
 
 /** Block a received recipient: register the address as a disabled alias so the
