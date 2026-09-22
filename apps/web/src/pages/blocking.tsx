@@ -9,11 +9,12 @@ import {
   validateBlockedSenderDomain,
   validateSubjectPattern,
 } from "@maskly/shared";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, Plus, ShieldCheck, Trash2 } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
-import { api } from "../api.js";
-import { useApi } from "../use-api.js";
-import { Badge, ErrorNotice, IconButton, Loading, Pagination } from "../components.js";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { api, query } from "../api.js";
+import { Badge, ErrorNotice, IconButton, Loading } from "../components.js";
 
 type Scope = "all" | "unregistered" | "alias";
 type RuleType = "subject" | "sender-address" | "sender-domain";
@@ -39,12 +40,26 @@ const SCOPE_LABELS: Record<Scope, string> = {
 };
 
 export function BlockingPage() {
-  const blocking = useApi<BlockingSettings>("/blocking");
-  const [aliasPage, setAliasPage] = useState(1);
-  const aliases = useApi<AliasPage>(`/aliases?status=active&limit=100&page=${aliasPage}`);
+  const queryClient = useQueryClient();
+  const blockingQuery = useQuery({
+    queryKey: ["blocking"],
+    queryFn: ({ signal }) => api<BlockingSettings>("/blocking", { signal }),
+  });
+  const [aliasQuery, setAliasQuery] = useState("");
+  const aliasesQuery = useInfiniteQuery({
+    queryKey: ["aliases", "active", aliasQuery],
+    queryFn: ({ pageParam, signal }) =>
+      api<AliasPage>(
+        `/aliases${query({ status: "active", limit: 100, page: pageParam, q: aliasQuery })}`,
+        { signal },
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) =>
+      lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined,
+  });
   const [scope, setScope] = useState<Scope>("all");
   const [selectedAliasId, setSelectedAliasId] = useState<string | null>(null);
-  const [aliasQuery, setAliasQuery] = useState("");
+  const aliasListRef = useRef<HTMLDivElement | null>(null);
   const [aliasDrafts, setAliasDrafts] = useState<Record<string, string[]>>({});
   const [ruleType, setRuleType] = useState<RuleType>("subject");
   const [pattern, setPattern] = useState("");
@@ -53,20 +68,41 @@ export function BlockingPage() {
   const [busy, setBusy] = useState(false);
   const addingRule = useRef(false);
 
-  const settings = blocking.data;
-  const loadError = blocking.error ?? aliases.error;
-  const aliasItems = (aliases.data?.items ?? []).filter((alias) => alias.status === "active");
-  const sortedAliasItems = aliasItems.sort(
-    (left, right) =>
-      (aliasDrafts[right.id] ?? right.blockedSubjectPatterns).length -
-      (aliasDrafts[left.id] ?? left.blockedSubjectPatterns).length,
-  );
+  const settings = blockingQuery.data;
+  const loadError = blockingQuery.error ?? aliasesQuery.error;
+  const aliasItems = aliasesQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const sortedAliasItems = [...aliasItems]
+    .filter((alias) => alias.status === "active")
+    .sort(
+      (left, right) =>
+        (aliasDrafts[right.id] ?? right.blockedSubjectPatterns).length -
+        (aliasDrafts[left.id] ?? left.blockedSubjectPatterns).length,
+    );
   const selectedAlias =
     sortedAliasItems.find((alias) => alias.id === selectedAliasId) ?? sortedAliasItems[0] ?? null;
-  const query = aliasQuery.trim().toLowerCase();
-  const matchingAliases = query
-    ? sortedAliasItems.filter((alias) => alias.fullAddress.toLowerCase().includes(query))
-    : sortedAliasItems;
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual manages measured DOM state.
+  const aliasesVirtualizer = useVirtualizer({
+    count: aliasesQuery.hasNextPage ? sortedAliasItems.length + 1 : sortedAliasItems.length,
+    getScrollElement: () => aliasListRef.current,
+    estimateSize: () => 54,
+    getItemKey: (index) => sortedAliasItems[index]?.id ?? `loading-${index}`,
+    overscan: 8,
+  });
+  const virtualAliases = aliasesVirtualizer.getVirtualItems();
+  useEffect(() => {
+    const lastItem = virtualAliases.at(-1);
+    if (
+      !lastItem ||
+      aliasesQuery.error ||
+      !aliasesQuery.hasNextPage ||
+      aliasesQuery.isFetchingNextPage ||
+      sortedAliasItems.length === 0 ||
+      lastItem.index < sortedAliasItems.length - 4
+    ) {
+      return;
+    }
+    void aliasesQuery.fetchNextPage();
+  }, [aliasesQuery, sortedAliasItems.length, virtualAliases]);
   const aliasCount = sortedAliasItems.reduce(
     (total, alias) => total + (aliasDrafts[alias.id] ?? alias.blockedSubjectPatterns).length,
     0,
@@ -146,7 +182,7 @@ export function BlockingPage() {
                       validateBlockedSenderDomain,
                     ),
                   };
-        blocking.setData(nextSettings);
+        queryClient.setQueryData(["blocking"], nextSettings);
         await saveBlockingSettings(nextSettings);
       }
       setPattern("");
@@ -189,7 +225,7 @@ export function BlockingPage() {
           ...currentSettings,
           [field]: currentSettings[field].filter((value: string) => value !== rule.pattern),
         };
-        blocking.setData(nextSettings);
+        queryClient.setQueryData(["blocking"], nextSettings);
         await saveBlockingSettings(nextSettings);
       }
       setSaved(true);
@@ -205,10 +241,7 @@ export function BlockingPage() {
       method: "PATCH",
       body: JSON.stringify({ blockedSubjectPatterns: patterns }),
     });
-    aliases.setData({
-      ...(aliases.data ?? { items: [], page: aliasPage, totalPages: 1 }),
-      items: (aliases.data?.items ?? []).map((item) => (item.id === updated.id ? updated : item)),
-    });
+    await queryClient.invalidateQueries({ queryKey: ["aliases"] });
     setAliasDrafts((current) => ({ ...current, [updated.id]: updated.blockedSubjectPatterns }));
   }
 
@@ -218,7 +251,7 @@ export function BlockingPage() {
       body: JSON.stringify(nextSettings),
     });
     try {
-      blocking.setData(await api<BlockingSettings>("/blocking"));
+      await queryClient.invalidateQueries({ queryKey: ["blocking"] }, { throwOnError: true });
     } catch {
       throw new Error("Blocking settings were saved, but could not be refreshed.");
     }
@@ -235,7 +268,7 @@ export function BlockingPage() {
     description = "Reject matching mail only when the recipient has no registered alias.";
 
   return (
-    <section className="page">
+    <section className="page virtual-list-page">
       <header className="page-header">
         <div>
           <p className="eyebrow">Inbound filtering</p>
@@ -286,40 +319,66 @@ export function BlockingPage() {
                 type="search"
                 value={aliasQuery}
                 onChange={(event) => setAliasQuery(event.target.value)}
-                placeholder="Search aliases on this page"
+                placeholder="Search aliases"
               />
-              <div className="blocking-alias-list" role="listbox" aria-label="Alias list">
-                {matchingAliases.map((alias) => (
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={selectedAlias?.id === alias.id}
-                    className={selectedAlias?.id === alias.id ? "selected" : ""}
-                    key={alias.id}
-                    onClick={() => {
-                      setSelectedAliasId(alias.id);
-                      setSaved(false);
-                    }}
-                  >
-                    <strong>{alias.fullAddress}</strong>
-                    <small>
-                      {(aliasDrafts[alias.id] ?? alias.blockedSubjectPatterns).length} subject rules
-                    </small>
-                  </button>
-                ))}
+              <div
+                className="blocking-alias-list"
+                role="listbox"
+                aria-label="Alias list"
+                ref={aliasListRef}
+              >
+                <div
+                  className="blocking-alias-list-inner"
+                  style={{ height: `${aliasesVirtualizer.getTotalSize()}px` }}
+                >
+                  {virtualAliases.map((virtualRow) => {
+                    if (virtualRow.index >= sortedAliasItems.length) {
+                      return (
+                        <div
+                          key={virtualRow.key}
+                          className="blocking-alias-load-row"
+                          data-index={virtualRow.index}
+                          ref={aliasesVirtualizer.measureElement}
+                          style={{ transform: `translateY(${virtualRow.start}px)` }}
+                        >
+                          {aliasesQuery.isFetchingNextPage ? "Loading more…" : ""}
+                        </div>
+                      );
+                    }
+                    const alias = sortedAliasItems[virtualRow.index]!;
+                    return (
+                      <button
+                        key={virtualRow.key}
+                        type="button"
+                        role="option"
+                        aria-selected={selectedAlias?.id === alias.id}
+                        className={selectedAlias?.id === alias.id ? "selected" : ""}
+                        data-index={virtualRow.index}
+                        style={{ transform: `translateY(${virtualRow.start}px)` }}
+                        ref={aliasesVirtualizer.measureElement}
+                        onClick={() => {
+                          setSelectedAliasId(alias.id);
+                          setSaved(false);
+                        }}
+                      >
+                        <strong>{alias.fullAddress}</strong>
+                        <small>
+                          {(aliasDrafts[alias.id] ?? alias.blockedSubjectPatterns).length} subject
+                          rules
+                        </small>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              {aliases.data ? (
-                <Pagination
-                  page={aliases.data.page}
-                  totalPages={aliases.data.totalPages}
-                  onPage={(page) => {
-                    if (busy || addingRule.current) return;
-                    setAliasPage(page);
-                    setAliasQuery("");
-                    setSelectedAliasId(null);
-                    setSaved(false);
-                  }}
-                />
+              {aliasesQuery.error && aliasesQuery.data ? (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => void aliasesQuery.fetchNextPage()}
+                >
+                  Retry loading more
+                </button>
               ) : null}
             </aside>
             <RulePane
@@ -366,11 +425,6 @@ export function BlockingPage() {
           </div>
         ) : null}
       </section>
-      {aliases.data && aliases.data.totalPages > 1 ? (
-        <p className="muted">
-          Choose Per alias, then use page controls to select aliases beyond 100 results.
-        </p>
-      ) : null}
       <p className="muted">{globalRuleCount} global rules apply before narrower scope rules.</p>
     </section>
   );

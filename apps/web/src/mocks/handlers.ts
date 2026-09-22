@@ -258,10 +258,17 @@ function siteNumberingRows(): NumberingSite[] {
     });
 }
 
+function pagedNumberingRows(request: Request) {
+  const url = requestUrl(request);
+  if (!url) return fail(400, "INVALID_URL", "Request URL is invalid.");
+  const q = url.searchParams.get("q")?.trim().toLocaleLowerCase() ?? "";
+  const all = siteNumberingRows().filter((site) => site.siteKey.toLocaleLowerCase().includes(q));
+  return ok(paged(all, url));
+}
+
 function failedById(id: string) {
   return mockState.failedItems.find((item) => item.id === id);
 }
-
 function csvCell(value: unknown) {
   // eslint-disable-next-line @typescript-eslint/no-base-to-string -- mock state values are scalars or null
   return `"${(value == null ? "" : String(value)).replaceAll('"', '""')}"`;
@@ -544,7 +551,7 @@ export const handlers = [
     return ok(paged(aliases, url));
   }),
 
-  http.get(`${API}/aliases/numbering`, () => ok(siteNumberingRows())),
+  http.get(`${API}/aliases/numbering`, ({ request }) => pagedNumberingRows(request)),
 
   http.patch(`${API}/aliases/numbering/:siteKey`, async ({ params, request }) => {
     const siteKey = String(params.siteKey);

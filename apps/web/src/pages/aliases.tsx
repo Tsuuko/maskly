@@ -1,10 +1,11 @@
 import { siteLabelFromKey } from "@maskly/shared";
 import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/shared";
 import { ArchiveRestore, Download, Filter, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, download, query } from "../api.js";
-import { useApi } from "../use-api.js";
 import {
   Badge,
   Dialog,
@@ -14,12 +15,13 @@ import {
   formatDate,
   IconButton,
   Loading,
-  Pagination,
   SearchBox,
 } from "../components.js";
 import { useTableSelection } from "../rubber-band.js";
 
 type PageData = { items: Alias[]; page: number; total: number; totalPages: number };
+
+const PAGE_SIZE = 100;
 
 const tabs: Array<{ value: AliasStatus; label: string }> = [
   { value: "active", label: "Active" },
@@ -30,13 +32,62 @@ const tabs: Array<{ value: AliasStatus; label: string }> = [
 export function AliasesPage() {
   const [status, setStatus] = useState<AliasStatus>("active");
   const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const [editing, setEditing] = useState<Alias | "new" | null>(null);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const { selected, setSelected, arm, click, band, armed } = useTableSelection(tableWrapRef);
-  const { data, error, setError, load } = useApi<PageData>(`/aliases${query({ status, q, page })}`);
+  const queryClient = useQueryClient();
+  const aliasesQuery = useInfiniteQuery({
+    queryKey: ["aliases", status, q],
+    queryFn: ({ pageParam, signal }) =>
+      api<PageData>(`/aliases${query({ status, q, page: pageParam, limit: PAGE_SIZE })}`, {
+        signal,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) =>
+      lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined,
+  });
+  const {
+    data: queryData,
+    error: queryError,
+    isPending,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = aliasesQuery;
+  const [actionError, setActionError] = useState<unknown>();
+  const error = queryError ?? actionError;
+  const setError = setActionError;
+  const data = useMemo(
+    () => ({
+      items: queryData?.pages.flatMap((page) => page.items) ?? [],
+    }),
+    [queryData],
+  );
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual manages measured DOM state.
+  const virtualizer = useVirtualizer({
+    count: hasNextPage ? data.items.length + 1 : data.items.length,
+    getScrollElement: () => tableWrapRef.current,
+    estimateSize: () => 72,
+    getItemKey: (index) => data.items[index]?.id ?? `loading-${index}`,
+    overscan: 8,
+  });
+  const virtualItems = virtualizer.getVirtualItems();
+  useEffect(() => {
+    const lastItem = virtualItems.at(-1);
+    if (
+      !lastItem ||
+      queryError ||
+      !hasNextPage ||
+      isFetchingNextPage ||
+      data.items.length === 0 ||
+      lastItem.index < data.items.length - 8
+    ) {
+      return;
+    }
+    void fetchNextPage();
+  }, [data.items.length, fetchNextPage, hasNextPage, isFetchingNextPage, queryError, virtualItems]);
   useEffect(
     () => () => {
       if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
@@ -67,14 +118,15 @@ export function AliasesPage() {
           };
     try {
       await api(path, init);
-      await load();
+      await queryClient.invalidateQueries({ queryKey: ["aliases"] });
     } catch (value) {
       setError(value);
     }
   }
   function toggleAll() {
     if (!data) return;
-    const allSelected = data.items.every((alias) => selected.has(alias.id));
+    const allSelected =
+      data.items.length > 0 && data.items.every((alias) => selected.has(alias.id));
     setSelected(allSelected ? new Set() : new Set(data.items.map((alias) => alias.id)));
   }
   async function bulkDelete() {
@@ -89,7 +141,7 @@ export function AliasesPage() {
         ),
       );
       setSelected(new Set());
-      await load();
+      await queryClient.invalidateQueries({ queryKey: ["aliases"] });
     } catch (value) {
       setError(value);
     }
@@ -104,13 +156,13 @@ export function AliasesPage() {
         ),
       );
       setSelected(new Set());
-      await load();
+      await queryClient.invalidateQueries({ queryKey: ["aliases"] });
     } catch (value) {
       setError(value);
     }
   }
   return (
-    <section className="page">
+    <section className="page virtual-list-page virtual-table-page">
       <header className="page-header">
         <div>
           <p className="eyebrow">Address management</p>
@@ -146,7 +198,6 @@ export function AliasesPage() {
               className={status === tab.value ? "active" : ""}
               onClick={() => {
                 setStatus(tab.value);
-                setPage(1);
                 setSelected(new Set());
               }}
             >
@@ -183,79 +234,108 @@ export function AliasesPage() {
           value={q}
           onChange={(value) => {
             setQ(value);
-            setPage(1);
             setSelected(new Set());
           }}
           placeholder="Search aliases, sites, destinations"
         />
       </div>
       {error ? <ErrorNotice error={error} /> : null}
-      {data ? (
-        data.items.length === 0 ? (
-          <EmptyState
-            title="No aliases here"
-            detail={q ? "Try a different search." : `There are no ${status} aliases.`}
-          />
-        ) : (
-          <>
-            <div className={`table-wrap${armed ? " selecting" : ""}`} ref={tableWrapRef}>
-              <div
-                className="rubber-band"
-                aria-hidden="true"
-                style={
-                  band
-                    ? { left: band.left, top: band.top, width: band.width, height: band.height }
-                    : undefined
-                }
-              />
-              <table>
-                <thead>
-                  <tr>
-                    <th className="select-cell">
-                      <input
-                        type="checkbox"
-                        checked={!!data.items.length && data.items.every((a) => selected.has(a.id))}
-                        onChange={toggleAll}
-                        aria-label="Select all"
-                      />
-                    </th>
-                    <th>Alias</th>
-                    <th>Label / site</th>
-                    <th>Destinations</th>
-                    <th>Received</th>
-                    <th>Last received</th>
-                    <th>Created</th>
-                    <th aria-label="Actions" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.items.map((alias) => (
-                    <AliasRow
-                      key={alias.id}
-                      alias={alias}
-                      isSelected={selected.has(alias.id)}
-                      onToggle={() => click(alias.id)}
-                      onStartDrag={(event) => arm(event, alias.id)}
-                      onCopy={copyAlias}
-                      onMutate={mutate}
-                      onEdit={setEditing}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <Pagination
-              page={data.page}
-              totalPages={data.totalPages}
-              onPage={(p) => {
-                setPage(p);
-                setSelected(new Set());
-              }}
-            />
-          </>
-        )
-      ) : (
+      {isPending && !queryData ? (
         <Loading />
+      ) : !queryData ? null : data.items.length === 0 ? (
+        <EmptyState
+          title="No aliases here"
+          detail={q ? "Try a different search." : `There are no ${status} aliases.`}
+        />
+      ) : (
+        <>
+          <div
+            className={`table-wrap virtual-table-wrap${armed ? " selecting" : ""}`}
+            ref={tableWrapRef}
+          >
+            <div
+              className="rubber-band"
+              aria-hidden="true"
+              style={
+                band
+                  ? { left: band.left, top: band.top, width: band.width, height: band.height }
+                  : undefined
+              }
+            />
+            <div className="virtual-table aliases-table" role="table" aria-label="Aliases">
+              <div className="aliases-grid virtual-table-header" role="row">
+                <div className="aliases-cell select-cell" role="columnheader">
+                  <input
+                    type="checkbox"
+                    checked={data.items.length > 0 && data.items.every((a) => selected.has(a.id))}
+                    onChange={toggleAll}
+                    aria-label="Select all"
+                  />
+                </div>
+                {[
+                  "Alias",
+                  "Label / site",
+                  "Destinations",
+                  "Received",
+                  "Last received",
+                  "Created",
+                  "Actions",
+                ].map((label) => (
+                  <div className="aliases-cell" role="columnheader" key={label}>
+                    {label}
+                  </div>
+                ))}
+              </div>
+              <div
+                className="virtual-table-body"
+                role="rowgroup"
+                style={{ height: `${virtualizer.getTotalSize()}px` }}
+              >
+                {virtualItems.map((virtualRow) => {
+                  if (virtualRow.index >= data.items.length) {
+                    return (
+                      <div
+                        className="virtual-table-load-row"
+                        key={virtualRow.key}
+                        data-index={virtualRow.index}
+                        ref={virtualizer.measureElement}
+                        style={{ transform: `translateY(${virtualRow.start}px)` }}
+                        role="row"
+                      >
+                        {isFetchingNextPage ? "Loading more…" : ""}
+                      </div>
+                    );
+                  }
+                  const alias = data.items[virtualRow.index]!;
+                  return (
+                    <div
+                      className="virtual-table-row"
+                      key={virtualRow.key}
+                      data-index={virtualRow.index}
+                      ref={virtualizer.measureElement}
+                      style={{ transform: `translateY(${virtualRow.start}px)` }}
+                    >
+                      <AliasRow
+                        alias={alias}
+                        isSelected={selected.has(alias.id)}
+                        onToggle={() => click(alias.id)}
+                        onStartDrag={(event) => arm(event, alias.id)}
+                        onCopy={copyAlias}
+                        onMutate={mutate}
+                        onEdit={setEditing}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+          {queryError && queryData && hasNextPage ? (
+            <button type="button" className="button secondary" onClick={() => void fetchNextPage()}>
+              Retry loading more
+            </button>
+          ) : null}
+        </>
       )}
       {editing ? (
         <AliasDialog
@@ -263,7 +343,7 @@ export function AliasesPage() {
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
-            await load();
+            await queryClient.invalidateQueries({ queryKey: ["aliases"] });
           }}
         />
       ) : null}
@@ -290,8 +370,12 @@ const AliasRow = memo(function AliasRow({
   onEdit: (alias: Alias) => void;
 }) {
   return (
-    <tr data-id={alias.id} className={isSelected ? "selected" : ""}>
-      <td className="select-cell">
+    <div
+      data-id={alias.id}
+      className={`aliases-grid aliases-row${isSelected ? " selected" : ""}`}
+      role="row"
+    >
+      <div className="aliases-cell select-cell" role="cell">
         <input
           type="checkbox"
           checked={isSelected}
@@ -299,8 +383,8 @@ const AliasRow = memo(function AliasRow({
           onMouseDown={onStartDrag}
           aria-label={`Select ${alias.fullAddress}`}
         />
-      </td>
-      <td>
+      </div>
+      <div className="aliases-cell" role="cell">
         <button
           type="button"
           className="link alias-address"
@@ -309,17 +393,17 @@ const AliasRow = memo(function AliasRow({
           {alias.fullAddress}
         </button>
         {alias.note ? <small className="alias-note">{alias.note}</small> : null}
-      </td>
-      <td>
+      </div>
+      <div className="aliases-cell" role="cell">
         <strong>{alias.label ?? "—"}</strong>
-        <small>{alias.siteKey ?? alias.siteUrl ?? "No site"}</small>
+        <small>{`<${alias.siteKey || alias.siteUrl || "No site"}>`}</small>
         {alias.blockedSubjectPatterns?.length ? (
           <Badge tone="neutral">
             <Filter size={12} /> Subject filter
           </Badge>
         ) : null}
-      </td>
-      <td>
+      </div>
+      <div className="aliases-cell" role="cell">
         <div className="badge-stack">
           {alias.destinations.map((destination) => (
             <Badge
@@ -330,11 +414,17 @@ const AliasRow = memo(function AliasRow({
             </Badge>
           ))}
         </div>
-      </td>
-      <td>{alias.receiveCount.toLocaleString()}</td>
-      <td>{formatDate(alias.lastReceivedAt)}</td>
-      <td>{formatDate(alias.createdAt)}</td>
-      <td>
+      </div>
+      <div className="aliases-cell" role="cell">
+        {alias.receiveCount.toLocaleString()}
+      </div>
+      <div className="aliases-cell" role="cell">
+        {formatDate(alias.lastReceivedAt)}
+      </div>
+      <div className="aliases-cell" role="cell">
+        {formatDate(alias.createdAt)}
+      </div>
+      <div className="aliases-cell" role="cell">
         <div className="row-actions">
           {alias.status === "deleted" ? (
             <>
@@ -362,8 +452,8 @@ const AliasRow = memo(function AliasRow({
             <Pencil size={16} />
           </IconButton>
         </div>
-      </td>
-    </tr>
+      </div>
+    </div>
   );
 });
 
@@ -383,9 +473,15 @@ export function AliasDialog({
   initialLocalPart?: string;
   initialDomain?: string;
 }) {
-  const [settings, setSettings] = useState<Settings | null>(null);
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: ({ signal }) => api<Settings>("/settings", { signal }),
+  });
+  const settings = settingsQuery.data ?? null;
+  const [formError, setFormError] = useState<unknown>();
+  const error = settingsQuery.error ?? formError;
+  const setError = setFormError;
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<unknown>();
   const [mode, setMode] = useState<GenerationMode>(
     alias?.generationMode ?? initialMode ?? "site_random",
   );
@@ -404,28 +500,23 @@ export function AliasDialog({
   const [siteNameTouched, setSiteNameTouched] = useState(false);
   const [labelTouched, setLabelTouched] = useState(!!alias?.label);
   useEffect(() => {
-    api<Settings>("/settings")
-      .then((value) => {
-        setSettings(value);
-        if (!alias) {
-          if (initialMode) setMode(initialMode);
-          else setMode(value.defaultGenerationMode);
-          if (initialLocalPart) setLocalPart(initialLocalPart);
-          setRandomLength(
-            value.defaultGenerationMode === "random"
-              ? value.defaultRandomLength
-              : value.defaultSiteRandomLength,
-          );
-          setUseNextNumber(value.defaultIncrementalPrefix);
-          if (value.defaultDestinationId) setDestinationIds([value.defaultDestinationId]);
-          if (!initialDomain) {
-            const defaultDomain = value.domains.find((item) => item.isDefault) ?? value.domains[0];
-            if (defaultDomain) setDomain(defaultDomain.domain);
-          }
-        }
-      })
-      .catch(setError);
-  }, [alias, initialDomain, initialLocalPart, initialMode]);
+    if (!settings || alias) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize async settings-dependent form defaults
+    if (initialMode) setMode(initialMode);
+    else setMode(settings.defaultGenerationMode);
+    if (initialLocalPart) setLocalPart(initialLocalPart);
+    setRandomLength(
+      settings.defaultGenerationMode === "random"
+        ? settings.defaultRandomLength
+        : settings.defaultSiteRandomLength,
+    );
+    setUseNextNumber(settings.defaultIncrementalPrefix);
+    if (settings.defaultDestinationId) setDestinationIds([settings.defaultDestinationId]);
+    if (!initialDomain) {
+      const defaultDomain = settings.domains.find((item) => item.isDefault) ?? settings.domains[0];
+      if (defaultDomain) setDomain(defaultDomain.domain);
+    }
+  }, [alias, initialDomain, initialLocalPart, initialMode, settings]);
   function handleSiteUrlChange(nextUrl: string) {
     setSiteUrl(nextUrl);
     // When Site name / Label have not been manually edited, derive sensible

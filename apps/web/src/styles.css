@@ -316,7 +316,8 @@ h2 {
   background: white;
 }
 
-.page.logs-page {
+.page.logs-page,
+.page.virtual-table-page {
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -325,11 +326,17 @@ h2 {
   padding-bottom: 16px;
   overflow: hidden;
 }
+.page.virtual-list-page {
+  padding-bottom: 16px;
+}
 .page.logs-page .page-header,
-.page.logs-page .toolbar {
+.page.logs-page .toolbar,
+.page.virtual-table-page .page-header,
+.page.virtual-table-page .toolbar {
   flex: 0 0 auto;
 }
-.page.logs-page .logs-scroll {
+.page.logs-page .logs-scroll,
+.page.virtual-table-page .virtual-table-wrap {
   flex: 1 1 auto;
   height: auto;
   min-height: 0;
@@ -338,7 +345,8 @@ h2 {
   flex: 0 0 auto;
 }
 @media (max-width: 900px) {
-  .page.logs-page {
+  .page.logs-page,
+  .page.virtual-table-page {
     height: calc(100vh - 48px);
     height: calc(100dvh - 48px);
   }
@@ -487,9 +495,6 @@ td small {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.unread-row td:first-child {
-  box-shadow: inset 3px 0 var(--accent);
-}
 .link {
   padding: 0;
   border: 0;
@@ -596,15 +601,6 @@ td small {
   to {
     transform: rotate(360deg);
   }
-}
-.pagination {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 10px;
-  margin-top: 14px;
-  color: var(--muted);
-  font-size: 12px;
 }
 .expanded-row td {
   padding: 0 52px 15px;
@@ -911,11 +907,15 @@ textarea {
   text-align: center;
 }
 .numbering-site-list {
-  display: grid;
-  gap: 6px;
-  max-height: 510px;
+  position: relative;
+  height: min(510px, 60vh);
+  min-height: 240px;
   overflow: auto;
   margin-top: 14px;
+}
+
+.numbering-site-list-inner {
+  position: relative;
 }
 .numbering-site-item {
   width: 100%;
@@ -1309,11 +1309,14 @@ summary {
 }
 
 .blocking-alias-list {
-  display: grid;
-  gap: 4px;
-  max-height: 430px;
+  position: relative;
+  height: 430px;
   margin-top: 14px;
   overflow: auto;
+}
+
+.blocking-alias-list-inner {
+  position: relative;
 }
 
 .blocking-alias-list button {
@@ -1593,4 +1596,118 @@ summary {
   .settings-section {
     padding: 18px;
   }
+}
+
+/* Fixed viewports for virtualized lists. */
+.virtual-table-wrap {
+  height: min(70vh, 760px);
+  min-height: 360px;
+  overflow: auto;
+}
+
+.virtual-table {
+  min-width: 1120px;
+  font-size: 13px;
+}
+
+.aliases-grid {
+  display: grid;
+  grid-template-columns: 44px minmax(220px, 1.3fr) minmax(170px, 1fr) minmax(
+      190px,
+      1.1fr
+    ) 90px 150px 150px 130px;
+  align-items: center;
+}
+
+.virtual-table-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--line);
+  background: #f7f9f8;
+  font-weight: 700;
+}
+
+.aliases-cell {
+  min-width: 0;
+  padding: 12px 10px;
+  overflow-wrap: anywhere;
+}
+
+.aliases-row {
+  min-height: 72px;
+  border-bottom: 1px solid #edf1ef;
+  background: white;
+}
+
+.aliases-row.selected {
+  background: #eef8f3;
+}
+
+.virtual-table-body {
+  position: relative;
+}
+
+.virtual-table-row,
+.virtual-table-load-row {
+  position: absolute;
+  inset-inline: 0;
+  width: 100%;
+}
+
+.virtual-table-load-row {
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.numbering-site-item,
+.numbering-load-row {
+  position: absolute;
+  inset-inline: 0;
+}
+
+.blocking-alias-list-inner > button,
+.blocking-alias-load-row {
+  position: absolute;
+  inset-inline: 0;
+}
+
+/* Virtualized table rows need to leave the native table layout before absolute positioning. */
+.failed-inbox-table {
+  display: block;
+  min-width: 1120px;
+}
+
+.failed-inbox-table thead {
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.failed-inbox-table thead tr,
+.failed-inbox-table tbody tr {
+  display: grid;
+  grid-template-columns: 44px 145px 220px minmax(250px, 1.6fr) minmax(190px, 1.25fr) minmax(
+      190px,
+      1.3fr
+    ) 90px 140px;
+  width: 100%;
+}
+
+.failed-inbox-table tbody {
+  display: block;
+  position: relative;
+  width: 100%;
+}
+
+.failed-inbox-table tbody tr {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.failed-inbox-table tbody tr > td:only-child {
+  grid-column: 1 / -1;
 }

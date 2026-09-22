@@ -10,7 +10,8 @@ import {
   Shield,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Navigate, NavLink, Outlet, Route, Routes } from "react-router-dom";
 import { api } from "./api.js";
 import { AliasesPage } from "./pages/aliases.js";
@@ -29,19 +30,12 @@ const nav = [
 ];
 
 function Layout() {
-  const [metricsUrl, setMetricsUrl] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    void api<Settings>("/settings")
-      .then((settings) => {
-        if (!cancelled) setMetricsUrl(settings.emailWorkerMetricsUrl);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: ({ signal }) => api<Settings>("/settings", { signal }),
+  });
+  const metricsUrl = settingsQuery.data?.emailWorkerMetricsUrl ?? null;
 
   return (
     <div className="app-shell">

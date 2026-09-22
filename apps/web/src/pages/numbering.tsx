@@ -1,9 +1,13 @@
 import { ArrowLeft, Hash, RotateCcw, Save, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api.js";
+import { api, query } from "../api.js";
 import type { NumberingSite } from "@maskly/shared";
 import { EmptyState, ErrorNotice, Field, formatDate, SearchBox } from "../components.js";
+
+type NumberingPage = { items: NumberingSite[]; page: number; totalPages: number };
 
 function parseNextNumber(value: string) {
   if (!value.trim()) return null;
@@ -12,48 +16,59 @@ function parseNextNumber(value: string) {
 }
 
 export function NumberingPage() {
-  const [sites, setSites] = useState<NumberingSite[] | null>(null);
+  const queryClient = useQueryClient();
   const [selectedSiteKey, setSelectedSiteKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>();
   const [toast, setToast] = useState<string | null>(null);
-
+  const sitesQuery = useInfiniteQuery({
+    queryKey: ["numbering", search],
+    queryFn: ({ pageParam, signal }) =>
+      api<NumberingPage>(`/aliases/numbering${query({ q: search, page: pageParam, limit: 100 })}`, {
+        signal,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) =>
+      lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined,
+  });
+  const sites = sitesQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const loadError = sitesQuery.error ?? error;
+  const selectedSite = sites.find((site) => site.siteKey === selectedSiteKey) ?? sites[0] ?? null;
   useEffect(() => {
-    let cancelled = false;
-    api<NumberingSite[]>("/aliases/numbering")
-      .then((value) => {
-        if (cancelled) return;
-        setSites(value);
-        setSelectedSiteKey((current) => current ?? value[0]?.siteKey ?? null);
-      })
-      .catch((value) => {
-        if (!cancelled) setError(value);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const selectedSite = sites?.find((site) => site.siteKey === selectedSiteKey) ?? null;
-  const filteredSites = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    if (!query) return sites ?? [];
-    return (sites ?? []).filter((site) => site.siteKey.toLocaleLowerCase().includes(query));
-  }, [search, sites]);
-
+    if (selectedSite && selectedSite.siteKey !== selectedSiteKey) {
+      setSelectedSiteKey(selectedSite.siteKey);
+      setDraft(String(selectedSite.nextNumber));
+    }
+  }, [selectedSite, selectedSiteKey]);
+  const virtualListRef = useRef<HTMLDivElement | null>(null);
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual manages measured DOM state.
+  const virtualizer = useVirtualizer({
+    count: sitesQuery.hasNextPage ? sites.length + 1 : sites.length,
+    getScrollElement: () => virtualListRef.current,
+    estimateSize: () => 58,
+    getItemKey: (index) => sites[index]?.siteKey ?? `loading-${index}`,
+    overscan: 8,
+  });
+  const virtualItems = virtualizer.getVirtualItems();
   useEffect(() => {
-    if (selectedSite) setDraft(String(selectedSite.nextNumber));
-  }, [selectedSite]);
-
+    const lastItem = virtualItems.at(-1);
+    if (
+      !lastItem ||
+      sitesQuery.error ||
+      !sitesQuery.hasNextPage ||
+      sitesQuery.isFetchingNextPage ||
+      sites.length === 0 ||
+      lastItem.index < sites.length - 4
+    )
+      return;
+    void sitesQuery.fetchNextPage();
+  }, [sites.length, sitesQuery, virtualItems]);
   const parsedDraft = parseNextNumber(draft);
 
   function applyUpdate(updated: NumberingSite) {
-    setSites(
-      (current) =>
-        current?.map((site) => (site.siteKey === updated.siteKey ? updated : site)) ?? current,
-    );
+    void queryClient.invalidateQueries({ queryKey: ["numbering"] });
     setDraft(String(updated.nextNumber));
   }
 
@@ -97,7 +112,7 @@ export function NumberingPage() {
   }
 
   return (
-    <section className="page numbering-page">
+    <section className="page numbering-page virtual-list-page">
       <header className="page-header">
         <div>
           <p className="eyebrow">Alias management</p>
@@ -113,14 +128,18 @@ export function NumberingPage() {
         </Link>
       </header>
 
-      {error ? <ErrorNotice error={error} /> : null}
+      {loadError ? <ErrorNotice error={loadError} /> : null}
 
-      {!sites ? (
+      {sitesQuery.isPending ? (
         <div className="loading">Loading numbering settings…</div>
-      ) : sites.length === 0 ? (
+      ) : !sitesQuery.data ? null : sites.length === 0 ? (
         <EmptyState
-          title="No sites yet"
-          detail="Create a site alias to start tracking a numbering sequence."
+          title={search ? "No matching sites" : "No sites yet"}
+          detail={
+            search
+              ? "Try a different search."
+              : "Create a site alias to start tracking a numbering sequence."
+          }
         />
       ) : (
         <div className="numbering-layout">
@@ -133,32 +152,62 @@ export function NumberingPage() {
               <span className="count-pill">{sites.length}</span>
             </div>
             <SearchBox value={search} onChange={setSearch} placeholder="Search sites" />
-            <div className="numbering-site-list">
-              {filteredSites.length ? (
-                filteredSites.map((site) => (
-                  <button
-                    type="button"
-                    className={`numbering-site-item ${
-                      site.siteKey === selectedSiteKey ? "selected" : ""
-                    }`}
-                    key={site.siteKey}
-                    onClick={() => setSelectedSiteKey(site.siteKey)}
-                  >
-                    <span className="numbering-site-icon">
-                      <Hash size={16} />
-                    </span>
-                    <span className="numbering-site-copy">
-                      <strong>{site.siteKey}</strong>
-                      <small>
-                        {site.aliasCount} {site.aliasCount === 1 ? "alias" : "aliases"}
-                      </small>
-                    </span>
-                    <span className="numbering-site-latest">{`#${site.nextNumber}`}</span>
-                  </button>
-                ))
-              ) : (
-                <p className="numbering-no-results">No sites match your search.</p>
-              )}
+            <div className="numbering-site-list" ref={virtualListRef}>
+              <div
+                className="numbering-site-list-inner"
+                style={{ height: `${virtualizer.getTotalSize()}px` }}
+              >
+                {virtualItems.map((virtualRow) => {
+                  if (virtualRow.index >= sites.length) {
+                    return (
+                      <div
+                        key={virtualRow.key}
+                        className="numbering-load-row"
+                        data-index={virtualRow.index}
+                        ref={virtualizer.measureElement}
+                        style={{ transform: `translateY(${virtualRow.start}px)` }}
+                      >
+                        {sitesQuery.isFetchingNextPage ? "Loading more…" : ""}
+                      </div>
+                    );
+                  }
+                  const site = sites[virtualRow.index]!;
+                  return (
+                    <button
+                      type="button"
+                      className={`numbering-site-item ${site.siteKey === selectedSiteKey ? "selected" : ""}`}
+                      key={virtualRow.key}
+                      data-index={virtualRow.index}
+                      ref={virtualizer.measureElement}
+                      style={{ transform: `translateY(${virtualRow.start}px)` }}
+                      onClick={() => {
+                        setSelectedSiteKey(site.siteKey);
+                        setDraft(String(site.nextNumber));
+                      }}
+                    >
+                      <span className="numbering-site-icon">
+                        <Hash size={16} />
+                      </span>
+                      <span className="numbering-site-copy">
+                        <strong>{site.siteKey}</strong>
+                        <small>
+                          {site.aliasCount} {site.aliasCount === 1 ? "alias" : "aliases"}
+                        </small>
+                      </span>
+                      <span className="numbering-site-latest">{`#${site.nextNumber}`}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {sitesQuery.error && sitesQuery.data ? (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => void sitesQuery.fetchNextPage()}
+                >
+                  Retry loading more
+                </button>
+              ) : null}
             </div>
           </section>
 

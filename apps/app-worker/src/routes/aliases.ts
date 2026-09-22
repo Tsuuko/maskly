@@ -81,7 +81,7 @@ aliasRoutes.get("/aliases/export", async (c) => {
 });
 
 aliasRoutes.get("/aliases", async (c) => {
-  const url = new URL(c.req.url);
+  const url = requestUrl(c);
   const { page, limit, offset } = pageParams(url);
   const clauses: string[] = [];
   const bindings: unknown[] = [];
@@ -225,7 +225,13 @@ aliasRoutes.get("/aliases/numbering", async (c) => {
       latest_alias_updated: string | null;
     }>(),
   ]);
-  return ok(c, mergeNumberingSites(counters.results, aliasCounts.results));
+  const url = requestUrl(c);
+  const { page, limit, offset } = pageParams(url);
+  const search = url.searchParams.get("q")?.trim().toLocaleLowerCase() ?? "";
+  const sites = mergeNumberingSites(counters.results, aliasCounts.results).filter((site) =>
+    site.siteKey.toLocaleLowerCase().includes(search),
+  );
+  return ok(c, paged(sites.slice(offset, offset + limit), page, limit, sites.length));
 });
 
 aliasRoutes.patch("/aliases/numbering/:siteKey", async (c) => {
@@ -444,6 +450,13 @@ export function mergeNumberingSites(
         updatedAt: counter?.updated_at ?? counts?.latest_alias_updated ?? new Date().toISOString(),
       };
     });
+}
+function requestUrl(c: { req: { url: string } }): URL {
+  try {
+    return new URL(c.req.url);
+  } catch {
+    throw new ApiError(400, "INVALID_QUERY", "Invalid request URL.");
+  }
 }
 
 function parseStatuses(value: string): AliasStatus[] {

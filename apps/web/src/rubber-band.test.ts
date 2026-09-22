@@ -112,6 +112,16 @@ describe("useRubberBandSelect", () => {
     expect(clear).toHaveBeenCalledTimes(1);
   });
 
+  it("positions the band in a vertically scrolled wrapper", () => {
+    const { result, arm, wrap } = setup();
+    wrap.scrollTop = 500;
+    arm(10, 5);
+    act(() => {
+      move(50, 8);
+    });
+    expect(result.current.band).toEqual({ left: 10, top: 505, width: 40, height: 3 });
+  });
+
   it("re-commits when the page scrolls mid-drag", () => {
     const { commit, arm } = setup();
     arm(10, 25);

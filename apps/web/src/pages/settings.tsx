@@ -1,17 +1,27 @@
 import type { GenerationMode, Settings } from "@maskly/shared";
 import { AlertTriangle, Check, RefreshCw, Save, Star, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api.js";
-import { useApi } from "../use-api.js";
+import { useEffect, useState } from "react";
 import { Badge, ErrorNotice, Field, formatDate, IconButton, Loading } from "../components.js";
 export function SettingsPage() {
-  const {
-    data: settings,
-    setData: setSettings,
-    error,
-    setError,
-    load,
-  } = useApi<Settings>("/settings");
+  const queryClient = useQueryClient();
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: ({ signal }) => api<Settings>("/settings", { signal }),
+  });
+  const [formSettings, setFormSettings] = useState<Settings | null>(null);
+  useEffect(() => {
+    if (settingsQuery.data) setFormSettings(settingsQuery.data);
+  }, [settingsQuery.data]);
+  const settings = formSettings;
+  const [actionError, setActionError] = useState<unknown>();
+  const error = settingsQuery.error ?? actionError;
+  const setError = setActionError;
+  const setSettings = (next: Settings) => setFormSettings(next);
+  const load = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["settings"] });
+  };
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [newDomain, setNewDomain] = useState("");
@@ -64,8 +74,25 @@ export function SettingsPage() {
     event.preventDefault();
     if (!settings) return;
     void withBusy(async () => {
-      await api("/settings", { method: "PATCH", body: JSON.stringify(settings) });
-      setSettings(await api<Settings>("/settings"));
+      const sanitizedSettings: Settings = {
+        ...settings,
+        defaultDestinationId: settings.destinations.some(
+          (destination) =>
+            destination.id === settings.defaultDestinationId && destination.status === "verified",
+        )
+          ? settings.defaultDestinationId
+          : null,
+        catchAllDestinationIds: settings.catchAllDestinationIds.filter((id) =>
+          settings.destinations.some(
+            (destination) => destination.id === id && destination.status === "verified",
+          ),
+        ),
+      };
+      await api("/settings", {
+        method: "PATCH",
+        body: JSON.stringify(sanitizedSettings),
+      });
+      await load();
       setSaved(true);
     });
   }

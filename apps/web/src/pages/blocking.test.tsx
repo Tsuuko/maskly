@@ -1,10 +1,46 @@
 import type { Alias, BlockingSettings } from "@maskly/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import { BlockingPage } from "./blocking.js";
 
-vi.mock("../api.js", () => ({ api: vi.fn() }));
+vi.mock("../api.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api.js")>();
+  return { ...actual, api: vi.fn() };
+});
+
+vi.mock("@tanstack/react-virtual", () => ({
+  useVirtualizer: ({
+    count,
+    getItemKey,
+  }: {
+    count: number;
+    getItemKey: (index: number) => string;
+  }) => ({
+    getVirtualItems: () =>
+      Array.from({ length: count }, (_, index) => ({
+        index,
+        key: getItemKey(index),
+        start: index * 54,
+        size: 54,
+        end: (index + 1) * 54,
+      })),
+    getTotalSize: () => count * 54,
+    measureElement: () => undefined,
+  }),
+}));
+
+function renderPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <BlockingPage />
+    </QueryClientProvider>,
+  );
+}
 
 function makeAlias(id: string, localPart: string): Alias {
   return {
@@ -52,7 +88,7 @@ it("shows an alias load error after blocking settings load", async () => {
     throw new Error(`Unexpected request: ${path}`);
   });
 
-  render(<BlockingPage />);
+  renderPage();
   await screen.findByRole("heading", { name: "Blocking" });
   rejectAliases(new Error("Could not load aliases."));
 
@@ -87,7 +123,7 @@ it("shows only active aliases ordered by rule count", async () => {
     throw new Error(`Unexpected request: ${path}`);
   });
 
-  render(<BlockingPage />);
+  renderPage();
   fireEvent.click(await screen.findByRole("tab", { name: /Per alias/ }));
 
   const options = await screen.findAllByRole("option");
@@ -97,7 +133,7 @@ it("shows only active aliases ordered by rule count", async () => {
   ]);
 });
 
-it("shows an alias load error after changing pages", async () => {
+it("shows an alias load error when infinite scrolling reaches the next page", async () => {
   const settings: BlockingSettings = {
     blockedSenderAddresses: [],
     blockedSenderDomains: [],
@@ -116,12 +152,10 @@ it("shows an alias load error after changing pages", async () => {
     throw new Error(`Unexpected request: ${path}`);
   });
 
-  render(<BlockingPage />);
+  renderPage();
   await screen.findByRole("tab", { name: /Per alias/ });
   fireEvent.click(screen.getByRole("tab", { name: /Per alias/ }));
   await screen.findByRole("option", { name: new RegExp(firstAlias.fullAddress) });
-  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-
   await screen.findByText("Could not load aliases page 2.");
 });
 
@@ -148,7 +182,7 @@ it("shows a refresh error after saving a global rule", async () => {
     throw new Error(`Unexpected request: ${path}`);
   });
 
-  render(<BlockingPage />);
+  renderPage();
   await screen.findByRole("tab", { name: /All mail/ });
   fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "Newsletter" } });
   fireEvent.click(screen.getByRole("button", { name: "Add block" }));
@@ -176,7 +210,7 @@ it("saves an unregistered-recipient subject rule", async () => {
     return settings;
   });
 
-  render(<BlockingPage />);
+  renderPage();
   await screen.findByRole("tab", { name: /Unregistered/ });
   expect(screen.queryByRole("button", { name: "Save blocking settings" })).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: /Unregistered/ }));
@@ -219,11 +253,10 @@ it("saves a subject rule for an alias after the first 100 results", async () => 
     return settings;
   });
 
-  render(<BlockingPage />);
+  renderPage();
   await screen.findByRole("tab", { name: /Per alias/ });
   fireEvent.click(screen.getByRole("tab", { name: /Per alias/ }));
   await screen.findByRole("option", { name: new RegExp(firstPage[0]!.fullAddress) });
-  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   await screen.findByRole("option", { name: new RegExp(laterAlias.fullAddress) });
   fireEvent.click(screen.getByRole("option", { name: new RegExp(laterAlias.fullAddress) }));
   fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "Newsletter" } });
@@ -234,7 +267,7 @@ it("saves a subject rule for an alias after the first 100 results", async () => 
   await screen.findByText("Blocking settings saved.");
 });
 
-it("does not change pages while saving an alias rule", async () => {
+it("keeps the selected alias while saving an alias rule", async () => {
   const settings: BlockingSettings = {
     blockedSenderAddresses: [],
     blockedSenderDomains: [],
@@ -258,7 +291,7 @@ it("does not change pages while saving an alias rule", async () => {
     return settings;
   });
 
-  render(<BlockingPage />);
+  renderPage();
   await screen.findByRole("tab", { name: /Per alias/ });
   fireEvent.click(screen.getByRole("tab", { name: /Per alias/ }));
   await screen.findByRole("option", { name: new RegExp(firstAlias.fullAddress) });
@@ -269,11 +302,14 @@ it("does not change pages while saving an alias rule", async () => {
     expect(api).toHaveBeenCalledWith(`/aliases/${firstAlias.id}`, expect.anything()),
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-  expect(vi.mocked(api).mock.calls.filter(([path]) => path.includes("page=2"))).toHaveLength(0);
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("option", { name: new RegExp(firstAlias.fullAddress) })
+        .getAttribute("aria-selected"),
+    ).toBe("true"),
+  );
 
   resolvePatch({ ...firstAlias, blockedSubjectPatterns: ["newsletter"] });
   await screen.findByText("Blocking settings saved.");
-  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-  await screen.findByRole("option", { name: new RegExp(secondAlias.fullAddress) });
 });

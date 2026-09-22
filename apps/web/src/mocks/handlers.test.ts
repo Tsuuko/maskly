@@ -246,7 +246,8 @@ describe("Web API mocks", () => {
 
   it("edits the next site number without changing the alias list", async () => {
     const initial = await request("/api/aliases/numbering");
-    const amazon = (await initial.json()).data.find(
+    const initialPage = (await initial.json()).data;
+    const amazon = initialPage.items.find(
       (site: { siteKey: string }) => site.siteKey === "amazon.co.jp",
     );
     expect(amazon).toMatchObject({ nextNumber: 13, aliasCount: 1 });
@@ -278,7 +279,8 @@ describe("Web API mocks", () => {
     const first = (await (await create()).json()).data;
     expect(first.localPart).toMatch(/^example-[a-z][a-z0-9]{5}$/);
     const numbering = await request("/api/aliases/numbering");
-    const example = (await numbering.json()).data.find(
+    const numberingPage = (await numbering.json()).data;
+    const example = numberingPage.items.find(
       (site: { siteKey: string }) => site.siteKey === "example.com",
     );
     expect(example.nextNumber).toBe(1);

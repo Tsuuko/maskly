@@ -1,14 +1,21 @@
 import type { Settings } from "@maskly/shared";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { api } from "../api.js";
 import { SettingsPage } from "./settings.js";
 
 vi.mock("../api.js", () => ({ api: vi.fn() }));
-afterEach(() => {
-  cleanup();
-  vi.resetAllMocks();
-});
+function renderPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <SettingsPage />
+    </QueryClientProvider>,
+  );
+}
 
 it("lets users remove unavailable forwarding defaults before saving", async () => {
   let settings: Settings = {
@@ -32,11 +39,13 @@ it("lets users remove unavailable forwarding defaults before saving", async () =
       settings = JSON.parse(init.body) as Settings;
     return settings;
   });
-  render(<SettingsPage />);
+  renderPage();
   const checkbox = await screen.findByRole("checkbox", { name: "gone@example.com (unavailable)" });
   expect((checkbox as HTMLInputElement).checked).toBe(true);
   fireEvent.click(checkbox);
-  expect(screen.queryByRole("checkbox", { name: "gone@example.com (unavailable)" })).toBeNull();
+  await waitFor(() =>
+    expect(screen.queryByRole("checkbox", { name: "gone@example.com (unavailable)" })).toBeNull(),
+  );
   fireEvent.change(screen.getByDisplayValue("gone@example.com (unavailable)"), {
     target: { value: "" },
   });

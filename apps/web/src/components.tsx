@@ -1,12 +1,4 @@
-import {
-  AlertCircle,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  LoaderCircle,
-  Search,
-  X,
-} from "lucide-react";
+import { AlertCircle, Check, LoaderCircle, Search, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
@@ -110,30 +102,6 @@ export function Dialog({
         </header>
         {children}
       </section>
-    </div>
-  );
-}
-export function Pagination({
-  page,
-  totalPages,
-  onPage,
-}: {
-  page: number;
-  totalPages: number;
-  onPage: (page: number) => void;
-}) {
-  if (totalPages <= 1) return null;
-  return (
-    <div className="pagination">
-      <IconButton label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-        <ChevronLeft size={17} />
-      </IconButton>
-      <span>
-        {page} / {totalPages}
-      </span>
-      <IconButton label="Next page" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>
-        <ChevronRight size={17} />
-      </IconButton>
     </div>
   );
 }

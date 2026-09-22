@@ -9,10 +9,11 @@ import {
   Paperclip,
   Trash2,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, download, query } from "../api.js";
-import { useApi } from "../use-api.js";
 import {
   Badge,
   Dialog,
@@ -22,29 +23,77 @@ import {
   formatDate,
   IconButton,
   Loading,
-  Pagination,
   SearchBox,
 } from "../components.js";
 import { useTableSelection } from "../rubber-band.js";
 
 type PageData = { items: FailedInboxItem[]; page: number; totalPages: number };
+const PAGE_SIZE = 100;
 export function FailedInboxPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("unread");
-  const [page, setPage] = useState(1);
   const [loadExternalImages, setLoadExternalImages] = useState(false);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const { selected, setSelected, arm, click, band, armed } = useTableSelection(tableWrapRef);
+  const queryClient = useQueryClient();
+  const detailQuery = useQuery({
+    queryKey: ["failed-inbox-detail", id],
+    queryFn: ({ signal }) => api<Detail>(`/failed-inbox/${id}`, { signal }),
+    enabled: !!id,
+  });
+  const listQuery = useInfiniteQuery({
+    queryKey: ["failed-inbox", q, status],
+    queryFn: ({ pageParam, signal }) =>
+      api<PageData>(`/failed-inbox${query({ q, status, page: pageParam, limit: PAGE_SIZE })}`, {
+        signal,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) =>
+      lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined,
+  });
   const {
-    data: detail,
-    setData: setDetail,
-    error: detailError,
-  } = useApi<Detail>(id ? `/failed-inbox/${id}` : null);
-  const { data, error, setError, load } = useApi<PageData>(
-    `/failed-inbox${query({ q, status, page })}`,
+    data: queryData,
+    error: queryError,
+    isPending,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = listQuery;
+  const [actionError, setActionError] = useState<unknown>();
+  const error = queryError ?? actionError;
+  const setError = setActionError;
+  const detail = detailQuery.data;
+  const detailError = detailQuery.error;
+  const data = useMemo(
+    () => ({ items: queryData?.pages.flatMap((page) => page.items) ?? [] }),
+    [queryData],
   );
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual manages measured DOM state.
+  const virtualizer = useVirtualizer({
+    count: hasNextPage ? data.items.length + 1 : data.items.length,
+    getScrollElement: () => tableWrapRef.current,
+    estimateSize: () => 84,
+    getItemKey: (index) => data.items[index]?.id ?? `loading-${index}`,
+    overscan: 8,
+  });
+  const virtualItems = virtualizer.getVirtualItems();
+  useEffect(() => {
+    const lastItem = virtualItems.at(-1);
+    if (
+      !lastItem ||
+      queryError ||
+      !hasNextPage ||
+      isFetchingNextPage ||
+      data.items.length === 0 ||
+      lastItem.index < data.items.length - 8
+    ) {
+      return;
+    }
+    void fetchNextPage();
+  }, [data.items.length, fetchNextPage, hasNextPage, isFetchingNextPage, queryError, virtualItems]);
+
   async function update(item: FailedInboxItem, next: "unread" | "read" | "archived") {
     try {
       await api(`/failed-inbox/${item.id}`, {
@@ -56,8 +105,10 @@ export function FailedInboxPage() {
         nextSelection.delete(item.id);
         return nextSelection;
       });
-      await load();
-      setDetail((current) => (current?.id === item.id ? { ...current, status: next } : current));
+      await queryClient.invalidateQueries({ queryKey: ["failed-inbox"] });
+      queryClient.setQueryData<Detail>(["failed-inbox-detail", id], (current) =>
+        current?.id === item.id ? { ...current, status: next } : current,
+      );
     } catch (value) {
       setError(value);
     }
@@ -72,14 +123,14 @@ export function FailedInboxPage() {
         return next;
       });
       if (id === item.id) void navigate("/failed-inbox");
-      await load();
+      await queryClient.invalidateQueries({ queryKey: ["failed-inbox"] });
     } catch (value) {
       setError(value);
     }
   }
   function toggleAll() {
     if (!data) return;
-    const allSelected = data.items.every((item) => selected.has(item.id));
+    const allSelected = data.items.length > 0 && data.items.every((item) => selected.has(item.id));
     setSelected(allSelected ? new Set() : new Set(data.items.map((item) => item.id)));
   }
   async function bulkUpdate(next: "unread" | "read" | "archived") {
@@ -95,7 +146,7 @@ export function FailedInboxPage() {
         ),
       );
       setSelected(new Set());
-      await load();
+      await queryClient.invalidateQueries({ queryKey: ["failed-inbox"] });
     } catch (value) {
       setError(value);
     }
@@ -106,13 +157,13 @@ export function FailedInboxPage() {
     try {
       await Promise.all(ids.map((itemId) => api(`/failed-inbox/${itemId}`, { method: "DELETE" })));
       setSelected(new Set());
-      await load();
+      await queryClient.invalidateQueries({ queryKey: ["failed-inbox"] });
     } catch (value) {
       setError(value);
     }
   }
   return (
-    <section className="page">
+    <section className="page virtual-list-page virtual-table-page">
       <header className="page-header">
         <div>
           <p className="eyebrow">Delivery recovery</p>
@@ -128,7 +179,6 @@ export function FailedInboxPage() {
               className={status === value ? "active" : ""}
               onClick={() => {
                 setStatus(value);
-                setPage(1);
                 setSelected(new Set());
               }}
             >
@@ -181,23 +231,25 @@ export function FailedInboxPage() {
           value={q}
           onChange={(value) => {
             setQ(value);
-            setPage(1);
             setSelected(new Set());
           }}
           placeholder="Search failed messages"
         />
       </div>
       {error || detailError ? <ErrorNotice error={error || detailError} /> : null}
-      {data ? null : <Loading />}
-      {data && data.items.length === 0 ? (
+      {isPending && !queryData ? <Loading /> : null}
+      {queryData && data.items.length === 0 ? (
         <EmptyState
           title="No failed messages"
           detail={`There are no ${status} delivery failures.`}
         />
       ) : null}
-      {data && data.items.length > 0 ? (
+      {queryData && data.items.length > 0 ? (
         <>
-          <div className={`table-wrap${armed ? " selecting" : ""}`} ref={tableWrapRef}>
+          <div
+            className={`table-wrap virtual-table-wrap${armed ? " selecting" : ""}`}
+            ref={tableWrapRef}
+          >
             <div
               className="rubber-band"
               aria-hidden="true"
@@ -207,7 +259,7 @@ export function FailedInboxPage() {
                   : undefined
               }
             />
-            <table>
+            <table className="failed-inbox-table">
               <thead>
                 <tr>
                   <th className="select-cell">
@@ -229,90 +281,107 @@ export function FailedInboxPage() {
                   <th />
                 </tr>
               </thead>
-              <tbody>
-                {data.items.map((item) => (
-                  <tr
-                    key={item.id}
-                    data-id={item.id}
-                    className={`${item.status === "unread" ? "unread-row " : ""}${selected.has(item.id) ? "selected" : ""}`}
-                  >
-                    <td className="select-cell">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(item.id)}
-                        onChange={() => click(item.id)}
-                        onMouseDown={(event) => arm(event, item.id)}
-                        aria-label={`Select ${item.rcptTo}`}
-                      />
-                    </td>
-                    <td>{formatDate(item.receivedAt)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="link"
-                        onClick={() => {
-                          setLoadExternalImages(false);
-                          void navigate(`/failed-inbox/${item.id}`);
-                        }}
+              <tbody style={{ height: `${virtualizer.getTotalSize()}px` }}>
+                {virtualItems.map((virtualRow) => {
+                  if (virtualRow.index >= data.items.length) {
+                    return (
+                      <tr
+                        key={virtualRow.key}
+                        role="row"
+                        data-index={virtualRow.index}
+                        style={{ transform: `translateY(${virtualRow.start}px)` }}
+                        ref={virtualizer.measureElement}
                       >
-                        {item.rcptTo}
-                      </button>
-                    </td>
-                    <td>
-                      <strong>{item.headerFrom ?? item.mailFrom ?? "Unknown"}</strong>
-                      <small>{item.subject ?? "No subject"}</small>
-                    </td>
-                    <td>
-                      <div className="badge-stack">
-                        {item.failedDestinations.map((destination) => (
-                          <Badge key={destination.destinationId} tone="danger">
-                            {destination.email}
-                          </Badge>
-                        ))}
-                      </div>
-                    </td>
-                    <td>{item.errorSummary ?? "Forward failed"}</td>
-                    <td>{formatBytes(item.rawSize)}</td>
-                    <td>
-                      <div className="row-actions">
-                        <IconButton
-                          label={item.status === "unread" ? "Mark read" : "Mark unread"}
-                          onClick={() =>
-                            void update(item, item.status === "unread" ? "read" : "unread")
-                          }
+                        <td colSpan={8}>{isFetchingNextPage ? "Loading more…" : ""}</td>
+                      </tr>
+                    );
+                  }
+                  const item = data.items[virtualRow.index]!;
+                  return (
+                    <tr
+                      key={virtualRow.key}
+                      role="row"
+                      data-index={virtualRow.index}
+                      ref={virtualizer.measureElement}
+                      style={{ transform: `translateY(${virtualRow.start}px)` }}
+                      data-id={item.id}
+                      className={selected.has(item.id) ? "selected" : ""}
+                    >
+                      <td className="select-cell">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(item.id)}
+                          onChange={() => click(item.id)}
+                          onMouseDown={(event) => arm(event, item.id)}
+                          aria-label={`Select ${item.rcptTo}`}
+                        />
+                      </td>
+                      <td>{formatDate(item.receivedAt)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => {
+                            setLoadExternalImages(false);
+                            void navigate(`/failed-inbox/${item.id}`);
+                          }}
                         >
-                          {item.status === "unread" ? <MailOpen size={16} /> : <Mail size={16} />}
-                        </IconButton>
-                        <IconButton
-                          label={item.status === "archived" ? "Restore" : "Archive"}
-                          onClick={() =>
-                            void update(item, item.status === "archived" ? "read" : "archived")
-                          }
-                        >
-                          {item.status === "archived" ? (
-                            <ArchiveRestore size={16} />
-                          ) : (
-                            <Archive size={16} />
-                          )}
-                        </IconButton>
-                        <IconButton label="Delete permanently" onClick={() => remove(item)}>
-                          <Trash2 size={16} />
-                        </IconButton>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          {item.rcptTo}
+                        </button>
+                      </td>
+                      <td>
+                        <strong>{item.headerFrom ?? item.mailFrom ?? "Unknown"}</strong>
+                        <small>{item.subject ?? "No subject"}</small>
+                      </td>
+                      <td>
+                        <div className="badge-stack">
+                          {item.failedDestinations.map((destination) => (
+                            <Badge key={destination.destinationId} tone="danger">
+                              {destination.email}
+                            </Badge>
+                          ))}
+                        </div>
+                      </td>
+                      <td>{item.errorSummary ?? "Forward failed"}</td>
+                      <td>{formatBytes(item.rawSize)}</td>
+                      <td>
+                        <div className="row-actions">
+                          <IconButton
+                            label={item.status === "unread" ? "Mark read" : "Mark unread"}
+                            onClick={() =>
+                              void update(item, item.status === "unread" ? "read" : "unread")
+                            }
+                          >
+                            {item.status === "unread" ? <MailOpen size={16} /> : <Mail size={16} />}
+                          </IconButton>
+                          <IconButton
+                            label={item.status === "archived" ? "Restore" : "Archive"}
+                            onClick={() =>
+                              void update(item, item.status === "archived" ? "read" : "archived")
+                            }
+                          >
+                            {item.status === "archived" ? (
+                              <ArchiveRestore size={16} />
+                            ) : (
+                              <Archive size={16} />
+                            )}
+                          </IconButton>
+                          <IconButton label="Delete permanently" onClick={() => remove(item)}>
+                            <Trash2 size={16} />
+                          </IconButton>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <Pagination
-            page={data.page}
-            totalPages={data.totalPages}
-            onPage={(nextPage) => {
-              setPage(nextPage);
-              setSelected(new Set());
-            }}
-          />
+          {queryError && queryData && hasNextPage ? (
+            <button type="button" className="button secondary" onClick={() => void fetchNextPage()}>
+              Retry loading more
+            </button>
+          ) : null}
         </>
       ) : null}
       {id ? (

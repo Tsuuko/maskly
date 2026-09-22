@@ -29,11 +29,9 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
     origin: { x: number; y: number; checking: boolean } | null; // mousedown point
     drag: { x0: number; y0: number; x: number; y: number } | null; // engaged band corners
     checking: boolean; // direction fixed at engage time
-    // Scroll positions at engage time; anchors the row snapshot and the band
-    // origin in document space so mid-drag scrolling extends the selection.
-    // wrapY is absent: the wrap only scrolls horizontally (.table-wrap is
-    // overflow-x); vertical scrolling lives on the page.
-    baseScroll: { pageY: number; wrapX: number };
+    // Scroll positions at engage time anchor the row snapshot in the wrapper's
+    // scrollable content space.
+    baseScroll: { pageY: number; wrapX: number; wrapY: number };
     rects: Array<{ id: string; rect: DOMRect }>; // row snapshot at engage time
     ended: boolean; // drag finished; swallow its synthetic click
   };
@@ -41,7 +39,7 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
     origin: null,
     drag: null,
     checking: false,
-    baseScroll: { pageY: 0, wrapX: 0 },
+    baseScroll: { pageY: 0, wrapX: 0, wrapY: 0 },
     rects: [],
     ended: false,
   });
@@ -76,12 +74,20 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
     // extends the band (and selection) instead of sliding it.
     const docBand = () => {
       const d = s.drag!;
-      const scrollX = refs.current.wrap.current?.scrollLeft ?? 0;
+      const wrapper = refs.current.wrap.current;
+      const scrollX = wrapper?.scrollLeft ?? 0;
+      const scrollY = wrapper?.scrollTop ?? 0;
       return {
         x0: Math.min(d.x0 + s.baseScroll.wrapX, d.x + scrollX),
         x1: Math.max(d.x0 + s.baseScroll.wrapX, d.x + scrollX),
-        y0: Math.min(d.y0 + s.baseScroll.pageY, d.y + window.scrollY),
-        y1: Math.max(d.y0 + s.baseScroll.pageY, d.y + window.scrollY),
+        y0: Math.min(
+          d.y0 + s.baseScroll.pageY + s.baseScroll.wrapY,
+          d.y + window.scrollY + scrollY,
+        ),
+        y1: Math.max(
+          d.y0 + s.baseScroll.pageY + s.baseScroll.wrapY,
+          d.y + window.scrollY + scrollY,
+        ),
       };
     };
     const hits = () => {
@@ -91,7 +97,7 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
           .filter(({ rect }) => {
             // Snapshot rects were captured at engage time; lift them into
             // document space with the same engage-time scroll anchors.
-            const top = rect.top + s.baseScroll.pageY;
+            const top = rect.top + s.baseScroll.pageY + s.baseScroll.wrapY;
             const left = rect.left + s.baseScroll.wrapX;
             return left < x1 && left + rect.width > x0 && top < y1 && top + rect.height > y0;
           })
@@ -99,16 +105,13 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
       );
     };
     const paint = () => {
-      // Project the document-space band into the wrap's content space so the
-      // overlay lines up with rows as they scroll under it. The wrap is the
-      // band's offset parent (position: relative, no vertical overflow), so
-      // content space == wrap-local minus its own scrollLeft.
+      // Project document/content-space coordinates into the wrapper's content box.
       const { x0, y0, x1, y1 } = docBand();
       const w = refs.current.wrap.current!;
       const box = w.getBoundingClientRect();
       const wrapTopInDoc = box.top + window.scrollY;
       setBand({
-        left: x0 - box.left - w.scrollLeft,
+        left: x0 - box.left,
         top: y0 - wrapTopInDoc,
         width: x1 - x0,
         height: y1 - y0,
@@ -123,7 +126,11 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
         const w = refs.current.wrap.current!;
         s.rects = refs.current.rects();
         s.checking = o.checking;
-        s.baseScroll = { pageY: window.scrollY, wrapX: w.scrollLeft };
+        s.baseScroll = {
+          pageY: window.scrollY,
+          wrapX: w.scrollLeft,
+          wrapY: w.scrollTop,
+        };
         s.drag = { x0: o.x, y0: o.y, x: event.clientX, y: event.clientY };
       }
       s.drag.x = event.clientX;
@@ -173,9 +180,13 @@ export function useTableSelection(wrap: React.RefObject<HTMLElement | null>) {
   const band = useRubberBandSelect({
     wrap,
     rects: () =>
-      [...(wrap.current?.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]") ?? [])]
+      [
+        ...(wrap.current?.querySelectorAll<HTMLInputElement>(
+          '[role="row"] input[type="checkbox"]',
+        ) ?? []),
+      ]
         .map((checkbox) => ({
-          id: checkbox.closest("tr")?.dataset.id,
+          id: checkbox.closest<HTMLElement>("[data-id]")?.dataset.id,
           rect: checkbox.getBoundingClientRect(),
         }))
         .filter((row): row is { id: string; rect: DOMRect } => !!row.id),
