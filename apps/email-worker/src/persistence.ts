@@ -101,7 +101,10 @@ export async function saveResult(
       const date = new Date(message.receivedAt);
       r2Key = `failed-mails/${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, "0")}/${String(date.getUTCDate()).padStart(2, "0")}/${failedId}.eml`;
       try {
-        await env.FAILED_MAILS.put(r2Key, raw, { httpMetadata: { contentType: "message/rfc822" } });
+        const stored = await env.FAILED_MAILS.put(r2Key, raw, {
+          httpMetadata: { contentType: "message/rfc822" },
+        });
+        if (stored === null) throw new Error("R2 did not store raw MIME");
       } catch (error) {
         inboxSaveFailed = true;
         failedId = null;
@@ -164,7 +167,31 @@ export async function saveResult(
     await env.DB.batch(statements);
   } catch (error) {
     logError("D1_WRITE_FAILED after delivery", error);
+    if (r2Key && failedId) {
+      // Keep the only durable body. A sidecar makes it recoverable without D1;
+      // do not replay forwards (or a possibly committed D1 batch).
+      const recoveryKey = `${r2Key}.recovery.json`;
+      try {
+        const stored = await env.FAILED_MAILS.put(
+          recoveryKey,
+          JSON.stringify({ version: 1, logId, failedId, r2Key, route, message, delivery }),
+          { httpMetadata: { contentType: "application/json" } },
+        );
+        if (stored === null) throw new Error("R2 did not store recovery metadata");
+      } catch (recoveryError) {
+        logError(`FAILED_INBOX_RECOVERY_FAILED: ${r2Key}`, recoveryError);
+        throw recoveryError;
+      }
+      logError(`FAILED_INBOX_RECOVERY_REQUIRED: ${recoveryKey}`, error);
+      if (delivery.result === "failed") throw error;
+      return;
+    }
+    if (delivery.failures.length) throw error;
+    // All forwards succeeded: a logging failure must not trigger duplicate mail.
   }
+  // Includes partial failures: prioritise preservation over silent acceptance.
+  // Upstream redelivery is possible, but this Worker never retries a forward.
+  if (inboxSaveFailed) throw new Error("FAILED_INBOX_SAVE_FAILED");
 }
 
 export async function saveRejection(

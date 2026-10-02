@@ -488,6 +488,7 @@ describe("email() pipeline", () => {
     blockedAddresses?: string[];
     blockedSubjects?: string[];
     aliasDestinations?: Array<{ id: string; email: string }>;
+    batchFailure?: Error;
   };
   const queries: Array<{ sql: string; bindings: unknown[] }> = [];
 
@@ -534,6 +535,7 @@ describe("email() pipeline", () => {
     const db = {
       prepare: (sql: string) => statement(sql),
       batch: async (statements: Array<ReturnType<typeof statement>>) => {
+        if (options.batchFailure) throw options.batchFailure;
         for (const s of statements) await s.run();
         return [];
       },
@@ -691,6 +693,168 @@ describe("email() pipeline", () => {
     expect(receiveLogInserts()[0]?.bindings).toContain("failed");
     expect(receiveLogInserts()[0]?.bindings).toContain("NO_AVAILABLE_DESTINATION");
     expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO failed_inbox_items"))).toBe(true);
+  });
+
+  it.each(["none", "all", "partial"])("propagates R2 failure after %s delivery", async (mode) => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const put = vi.fn(async () => {
+      throw new Error("R2 unavailable");
+    });
+    const message = fakeMessage({
+      forward: vi.fn(async (email: string) => {
+        if (mode !== "partial" || email === "sub@example.com") throw new Error("forward failed");
+      }),
+    });
+    await expect(
+      worker.email(message, {
+        DB: stubDb({
+          alias: { id: "als_orders", localPart: "orders", status: "active" },
+          aliasDestinations: mode === "none" ? [] : destinations,
+        }),
+        FAILED_MAILS: r2Stub(put),
+      }),
+    ).rejects.toThrow("FAILED_INBOX_SAVE_FAILED");
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(message.forward).toHaveBeenCalledTimes(mode === "none" ? 0 : 2);
+    expect(receiveLogInserts()[0]?.bindings).toContain(
+      `${mode === "none" ? "NO_AVAILABLE_DESTINATION" : "FORWARD_FAILED"},FAILED_INBOX_SAVE_FAILED`,
+    );
+    consoleError.mockRestore();
+  });
+
+  it("does not accept failed delivery when R2 returns no stored object", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const message = fakeMessage({
+      forward: vi.fn(async () => {
+        throw new Error("forward failed");
+      }),
+    });
+    await expect(
+      worker.email(message, {
+        DB: stubDb({ alias: { id: "als_orders", localPart: "orders", status: "active" } }),
+        FAILED_MAILS: r2Stub(vi.fn(async () => null)),
+      }),
+    ).rejects.toThrow("FAILED_INBOX_SAVE_FAILED");
+    consoleError.mockRestore();
+  });
+
+  it.each(["getter", "stream"])(
+    "propagates raw %s failure instead of accepting lost mail",
+    async (mode) => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const message = fakeMessage({
+        forward: vi.fn(async () => {
+          throw new Error("forward failed");
+        }),
+      });
+      Object.defineProperty(message, "raw", {
+        get() {
+          if (mode === "getter") throw new Error("raw unavailable");
+          return new ReadableStream({
+            start(controller) {
+              controller.error(new Error("read failed"));
+            },
+          });
+        },
+      });
+      const put = vi.fn();
+      await expect(
+        worker.email(message, {
+          DB: stubDb({ alias: { id: "als_orders", localPart: "orders", status: "active" } }),
+          FAILED_MAILS: r2Stub(put),
+        }),
+      ).rejects.toThrow("FAILED_INBOX_SAVE_FAILED");
+      expect(receiveLogInserts()[0]?.bindings).toContain("FORWARD_FAILED,FAILED_INBOX_SAVE_FAILED");
+      expect(put).not.toHaveBeenCalled();
+      expect(message.forward).toHaveBeenCalledTimes(2);
+      consoleError.mockRestore();
+    },
+  );
+
+  it.each(["all", "partial"])(
+    "preserves %s failed mail with recovery metadata when D1 fails",
+    async (mode) => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const message = fakeMessage({
+        forward: vi.fn(async (email: string) => {
+          if (mode === "all" || email === "sub@example.com") throw new Error("forward failed");
+        }),
+      });
+      const db = stubDb({
+        alias: { id: "als_orders", localPart: "orders", status: "active" },
+        batchFailure: new Error("D1 unavailable"),
+      });
+      const batch = vi.spyOn(db, "batch");
+      const put = vi.fn(async (_key: string, _body: ArrayBuffer | string) => undefined);
+      const outcome = worker.email(message, { DB: db, FAILED_MAILS: r2Stub(put) });
+      if (mode === "all") await expect(outcome).rejects.toThrow("D1 unavailable");
+      else await expect(outcome).resolves.toBeUndefined();
+      expect(batch).toHaveBeenCalledTimes(1);
+      expect(put).toHaveBeenCalledTimes(2);
+      const [bodyKey] = put.mock.calls[0]!;
+      const [recoveryKey, recoveryBody] = put.mock.calls[1]!;
+      expect(recoveryKey).toBe(`${bodyKey}.recovery.json`);
+      if (typeof recoveryBody !== "string") throw new Error("Recovery metadata must be JSON text");
+      expect(JSON.parse(recoveryBody)).toMatchObject({
+        version: 1,
+        logId: expect.stringMatching(/^log_/),
+        failedId: expect.stringMatching(/^fin_/),
+        r2Key: bodyKey,
+        route: { aliasId: "als_orders", aliasStatus: "registered" },
+        message: { rcptTo: "orders@example.com", subject: "Order shipped" },
+        delivery: { result: mode === "all" ? "failed" : "partial_failed" },
+      });
+      expect(message.forward).toHaveBeenCalledTimes(2);
+      consoleError.mockRestore();
+    },
+  );
+
+  it("propagates a recovery failure and retains the only stored MIME", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const message = fakeMessage({
+      forward: vi.fn(async () => {
+        throw new Error("forward failed");
+      }),
+    });
+    const put = vi
+      .fn()
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error("recovery unavailable"));
+    const remove = vi.fn();
+    await expect(
+      worker.email(message, {
+        DB: stubDb({
+          alias: { id: "als_orders", localPart: "orders", status: "active" },
+          batchFailure: new Error("D1 unavailable"),
+        }),
+        FAILED_MAILS: { put, delete: remove } as unknown as R2Bucket,
+      }),
+    ).rejects.toThrow("recovery unavailable");
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(remove).not.toHaveBeenCalled();
+    expect(message.forward).toHaveBeenCalledTimes(2);
+    consoleError.mockRestore();
+  });
+
+  it("does not replay successful deliveries after a D1 logging failure", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const message = fakeMessage();
+    Object.defineProperty(message, "raw", {
+      get() {
+        throw new Error("must not read raw");
+      },
+    });
+    const put = vi.fn();
+    await worker.email(message, {
+      DB: stubDb({
+        alias: { id: "als_orders", localPart: "orders", status: "active" },
+        batchFailure: new Error("D1 unavailable"),
+      }),
+      FAILED_MAILS: r2Stub(put),
+    });
+    expect(message.forward).toHaveBeenCalledTimes(2);
+    expect(put).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it("rethrows D1 lookup failures so Cloudflare retries the message", async () => {
