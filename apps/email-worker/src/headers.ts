@@ -59,14 +59,22 @@ export function decodedHeader(value: string | null): string | null {
 }
 
 export function senderFromHeader(value: string | null): string | null {
-  const decoded = decodedHeader(value);
-  if (!decoded) return null;
-  const uncommented = withoutComments(decoded);
-  const angleAddress = uncommented.match(/<([^<>]+)>/);
-  const angleMailbox = angleAddress?.[1]?.trim().match(MAILBOX)?.[0];
-  if (angleMailbox) return angleMailbox;
-  const plainAddress = uncommented.match(MAILBOX);
-  return plainAddress?.[0] ?? decoded;
+  const cleaned = cleanHeader(value);
+  if (!cleaned) return null;
+  // Encoded words are display text, never mailbox syntax. Parse before decoding.
+  const uncommented = withoutComments(cleaned.replace(ENCODED_WORD, " "));
+  const tokens = uncommented.matchAll(/"(?:[^"\\]|\\.)*"|<((?:"(?:[^"\\]|\\.)*"|[^"<>])*)>/g);
+  for (const token of tokens) {
+    if (token[1] === undefined) continue;
+    const address = token[1].trim();
+    const mailbox = address.match(MAILBOX)?.[0];
+    if (mailbox === address) return mailbox;
+  }
+  // Ignore quoted display names, but retain quoted local parts ("foo bar"@host).
+  const plain = uncommented.replace(/"(?:[^"\\]|\\.)*"/g, (token, offset: number) =>
+    uncommented[offset + token.length] === "@" ? token : " ",
+  );
+  return plain.match(MAILBOX)?.[0] ?? cleaned;
 }
 
 export function cleanHeader(value: string | null): string | null {

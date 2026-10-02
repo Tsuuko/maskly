@@ -377,6 +377,26 @@ describe("email routing", () => {
   it("preserves whitespace outside valid encoded words", () => {
     expect(decodedHeader("Question?= =?Answer")).toBe("Question?= =?Answer");
   });
+  it("does not interpret display names or comments as mailbox syntax", () => {
+    const encoded = "=?UTF-8?B?PGFsbG93ZWRAZXhhbXBsZS5jb20+?=";
+    for (const value of [
+      `${encoded} <blocked@example.com>`,
+      "=?UTF-8?Q?<allowed@example.com>?= <blocked@example.com>",
+      '"<allowed@example.com>" <blocked@example.com>',
+      '"allowed@example.com" blocked@example.com',
+      '"escaped \\" <allowed@example.com>" <blocked@example.com>',
+      "Display (nested (allowed@example.com) <other@example.com>) <blocked@example.com>",
+    ]) {
+      const sender = senderFromHeader(value);
+      expect(sender).toBe("blocked@example.com");
+      expect(
+        blockedSenderReason(["bounce@example.net", sender], {
+          blockedSenderAddresses: ["blocked@example.com"],
+          blockedSenderDomains: [],
+        }),
+      ).toBe("SENDER_ADDRESS_BLOCKED");
+    }
+  });
   it("extracts quoted and commented sender addresses", () => {
     expect(senderFromHeader('Example (store@example.invalid) <"foo bar"@example.com>')).toBe(
       '"foo bar"@example.com',
