@@ -581,7 +581,7 @@ export function AliasDialog({
                 </select>
               </Field>
             ) : null}
-            <Field label="Generation mode">
+            <Field group label="Generation mode">
               <div className="segmented">
                 {(["site_random", "random", "manual"] as const).map((value) => (
                   <button
@@ -633,7 +633,11 @@ export function AliasDialog({
                   />
                 </Field>
                 {mode === "site_random" ? (
-                  <Field label="Numbering" hint="Prefix the site's next number, e.g. amazon-4xq.">
+                  <Field
+                    group
+                    label="Numbering"
+                    hint="Prefix the site's next number, e.g. amazon-4xq."
+                  >
                     <div className="check-list">
                       <label>
                         <input
@@ -650,7 +654,7 @@ export function AliasDialog({
             )}
           </>
         )}
-        <Field label="Destinations">
+        <Field group label="Destinations">
           <div className="check-list">
             {settings?.destinations
               .filter((d) => d.status === "verified")

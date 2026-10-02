@@ -247,7 +247,7 @@ export function SettingsPage() {
                   ))}
               </select>
             </Field>
-            <Field label="Catch-all destinations">
+            <Field group label="Catch-all destinations">
               <div className="check-list">
                 {settings.destinations
                   .filter(
@@ -324,6 +324,7 @@ export function SettingsPage() {
               />
             </Field>
             <Field
+              group
               label="Number site aliases"
               hint="Use a site-specific number at the start of the random part."
             >

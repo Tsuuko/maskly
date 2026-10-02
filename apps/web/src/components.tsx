@@ -1,6 +1,6 @@
 import { AlertCircle, Check, LoaderCircle, Search, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useState } from "react";
 
 export function IconButton({
   label,
@@ -109,16 +109,34 @@ export function Field({
   label,
   children,
   hint,
+  group = false,
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
+  group?: boolean;
 }) {
+  const id = useId();
+  const control =
+    !group && isValidElement<React.HTMLAttributes<HTMLElement>>(children) ? children : null;
+  const controlId = control?.props.id ?? id;
+  const hintId = hint ? `${id}-hint` : undefined;
   return (
-    <div className="field">
-      <span>{label}</span>
-      {children}
-      {hint ? <small>{hint}</small> : null}
+    <div
+      className="field"
+      role={group ? "group" : undefined}
+      aria-labelledby={group ? id : undefined}
+      aria-describedby={group ? hintId : undefined}
+    >
+      {group ? <span id={id}>{label}</span> : <label htmlFor={controlId}>{label}</label>}
+      {control
+        ? cloneElement(control, {
+            id: controlId,
+            "aria-describedby":
+              [control.props["aria-describedby"], hintId].filter(Boolean).join(" ") || undefined,
+          })
+        : children}
+      {hint ? <small id={hintId}>{hint}</small> : null}
     </div>
   );
 }
