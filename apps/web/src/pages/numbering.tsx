@@ -130,28 +130,28 @@ export function NumberingPage() {
 
       {loadError ? <ErrorNotice error={loadError} /> : null}
 
-      {sitesQuery.isPending ? (
-        <div className="loading">Loading numbering settings…</div>
-      ) : !sitesQuery.data ? null : sites.length === 0 ? (
-        <EmptyState
-          title={search ? "No matching sites" : "No sites yet"}
-          detail={
-            search
-              ? "Try a different search."
-              : "Create a site alias to start tracking a numbering sequence."
-          }
-        />
-      ) : (
-        <div className="numbering-layout">
-          <section className="numbering-sites" aria-label="Sites">
-            <div className="section-heading numbering-section-heading">
-              <div>
-                <h2>Sites</h2>
-                <p>Select a site to edit its next number.</p>
-              </div>
-              <span className="count-pill">{sites.length}</span>
+      <div className="numbering-layout">
+        <section className="numbering-sites" aria-label="Sites">
+          <div className="section-heading numbering-section-heading">
+            <div>
+              <h2>Sites</h2>
+              <p>Select a site to edit its next number.</p>
             </div>
-            <SearchBox value={search} onChange={setSearch} placeholder="Search sites" />
+            <span className="count-pill">{sites.length}</span>
+          </div>
+          <SearchBox value={search} onChange={setSearch} placeholder="Search sites" />
+          {sitesQuery.isPending ? (
+            <div className="loading">Loading numbering settings…</div>
+          ) : !sitesQuery.data ? null : sites.length === 0 ? (
+            <EmptyState
+              title={search ? "No matching sites" : "No sites yet"}
+              detail={
+                search
+                  ? "Try a different search."
+                  : "Create a site alias to start tracking a numbering sequence."
+              }
+            />
+          ) : (
             <div className="numbering-site-list" ref={virtualListRef}>
               <div
                 className="numbering-site-list-inner"
@@ -209,90 +209,90 @@ export function NumberingPage() {
                 </button>
               ) : null}
             </div>
-          </section>
+          )}
+        </section>
 
-          {selectedSite ? (
-            <section
-              className="numbering-detail"
-              aria-label={`Numbering for ${selectedSite.siteKey}`}
+        {selectedSite ? (
+          <section
+            className="numbering-detail"
+            aria-label={`Numbering for ${selectedSite.siteKey}`}
+          >
+            <div className="numbering-detail-header">
+              <div>
+                <p className="eyebrow">Site sequence</p>
+                <h2>{selectedSite.siteKey}</h2>
+                <p className="muted">
+                  The value is only a guide. Saving a lower or higher number takes effect on the
+                  next generated site alias.
+                </p>
+              </div>
+              <span className="numbering-status">
+                <Hash size={15} />
+                Site based
+              </span>
+            </div>
+
+            <div className="numbering-stats">
+              <div>
+                <span>Next number</span>
+                <strong>{selectedSite.nextNumber}</strong>
+              </div>
+              <div>
+                <span>Aliases</span>
+                <strong>
+                  <Users size={16} />
+                  {selectedSite.aliasCount}
+                </strong>
+              </div>
+              <div>
+                <span>Updated</span>
+                <strong>{formatDate(selectedSite.updatedAt)}</strong>
+              </div>
+            </div>
+
+            <form
+              className="numbering-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
+              }}
             >
-              <div className="numbering-detail-header">
-                <div>
-                  <p className="eyebrow">Site sequence</p>
-                  <h2>{selectedSite.siteKey}</h2>
-                  <p className="muted">
-                    The value is only a guide. Saving a lower or higher number takes effect on the
-                    next generated site alias.
-                  </p>
-                </div>
-                <span className="numbering-status">
-                  <Hash size={15} />
-                  Site based
-                </span>
-              </div>
-
-              <div className="numbering-stats">
-                <div>
-                  <span>Next number</span>
-                  <strong>{selectedSite.nextNumber}</strong>
-                </div>
-                <div>
-                  <span>Aliases</span>
-                  <strong>
-                    <Users size={16} />
-                    {selectedSite.aliasCount}
-                  </strong>
-                </div>
-                <div>
-                  <span>Updated</span>
-                  <strong>{formatDate(selectedSite.updatedAt)}</strong>
-                </div>
-              </div>
-
-              <form
-                className="numbering-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void save();
-                }}
+              <Field
+                label="Next generated number"
+                hint="Set 10 here so the next numbered alias starts at 10."
               >
-                <Field
-                  label="Next generated number"
-                  hint="Set 10 here so the next numbered alias starts at 10."
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  inputMode="numeric"
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                />
+              </Field>
+              <div className="numbering-actions">
+                <button
+                  type="button"
+                  className="button ghost"
+                  disabled={saving || selectedSite.nextNumber === 1}
+                  onClick={() => void resetCounter()}
                 >
-                  <input
-                    type="number"
-                    min={1}
-                    step={1}
-                    inputMode="numeric"
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                  />
-                </Field>
-                <div className="numbering-actions">
-                  <button
-                    type="button"
-                    className="button ghost"
-                    disabled={saving || selectedSite.nextNumber === 1}
-                    onClick={() => void resetCounter()}
-                  >
-                    <RotateCcw size={16} />
-                    Reset
-                  </button>
-                  <button
-                    type="submit"
-                    className="button primary"
-                    disabled={saving || parsedDraft === null}
-                  >
-                    <Save size={16} />
-                    {saving ? "Saving…" : "Save"}
-                  </button>
-                </div>
-              </form>
-            </section>
-          ) : null}
-        </div>
-      )}
+                  <RotateCcw size={16} />
+                  Reset
+                </button>
+                <button
+                  type="submit"
+                  className="button primary"
+                  disabled={saving || parsedDraft === null}
+                >
+                  <Save size={16} />
+                  {saving ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </form>
+          </section>
+        ) : null}
+      </div>
       {toast ? <output className="toast">{toast}</output> : null}
     </section>
   );

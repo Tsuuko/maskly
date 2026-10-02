@@ -241,3 +241,34 @@ it.each([
     ).toEqual([`/${resource}/first`, `/${resource}/second`, `/${resource}/second`]);
   },
 );
+
+it("keeps numbering search available while loading and after no matches", async () => {
+  const site = makeSite("example.test");
+  const page = { items: [site], page: 1, totalPages: 1 };
+  let resolveInitial!: (value: typeof page) => void;
+  let resolveSearch!: (value: typeof page) => void;
+  const initial = new Promise<typeof page>((resolve) => {
+    resolveInitial = resolve;
+  });
+  const searched = new Promise<typeof page>((resolve) => {
+    resolveSearch = resolve;
+  });
+  vi.mocked(api).mockImplementation(async (path) =>
+    new URL(path, "https://maskly.test").searchParams.get("q") ? searched : initial,
+  );
+  renderPage(<NumberingPage />);
+  const input = screen.getByRole("textbox", { name: "Search sites" });
+  expect(screen.getByText("Loading numbering settings…")).toBeTruthy();
+  resolveInitial(page);
+  await screen.findByRole("region", { name: "Numbering for example.test" });
+  fireEvent.change(input, { target: { value: "no-match" } });
+  await screen.findByText("Loading numbering settings…");
+  expect(screen.getByRole("textbox", { name: "Search sites" })).toBe(input);
+  resolveSearch({ ...page, items: [] });
+  await screen.findByText("No matching sites");
+  expect(screen.getByRole("textbox", { name: "Search sites" })).toBe(input);
+  fireEvent.change(input, { target: { value: "" } });
+  await screen.findByRole("region", { name: "Numbering for example.test" });
+  expect(screen.queryByText("No matching sites")).toBeNull();
+  expect(screen.getByRole("spinbutton")).toBeTruthy();
+});
