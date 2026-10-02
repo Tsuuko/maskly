@@ -16,7 +16,7 @@
       "dependsOn": ["^lint"]
     },
     "test": {
-      "dependsOn": []
+      "dependsOn": ["^test"]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"]
