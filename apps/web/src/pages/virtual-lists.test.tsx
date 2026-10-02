@@ -1,6 +1,6 @@
 import type { Alias, FailedInboxItem, NumberingSite } from "@maskly/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -115,6 +115,7 @@ function makeSite(siteKey: string): NumberingSite {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("renders aliases and loads the next page", async () => {
@@ -165,3 +166,78 @@ it("renders numbering sites and loads the next page", async () => {
   expect(await screen.findByText(second.siteKey)).toBeTruthy();
   expect((screen.getByRole("spinbutton") as HTMLInputElement).value).toBe("1");
 });
+
+it.each([
+  ["aliases", "Bulk Delete"],
+  ["aliases", "Bulk Disable"],
+  ["failed-inbox", "Delete permanently"],
+  ["failed-inbox", "Mark read"],
+  ["failed-inbox", "Archive"],
+] as const)(
+  "refreshes %s after mixed bulk %s results and keeps failed and unrelated selections",
+  async (resource, action) => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const items =
+      resource === "aliases"
+        ? [makeAlias("first", "first"), makeAlias("second", "second"), makeAlias("third", "third")]
+        : [makeFailedItem("first"), makeFailedItem("second"), makeFailedItem("third")];
+    let remaining: Array<Alias | FailedInboxItem> = items;
+    let gets = 0;
+    let retry = false;
+    let resolveFirst!: () => void;
+    const first = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+    vi.mocked(api).mockImplementation(async (path, init) => {
+      if (!init?.method) {
+        gets++;
+        return { items: remaining, page: 1, total: remaining.length, totalPages: 1 };
+      }
+      if (path.endsWith("/first")) {
+        await first;
+        remaining = remaining.filter((item) => item.id !== "first");
+        return {};
+      }
+      if (!retry) throw new Error("Could not update second.");
+      remaining = remaining.filter((item) => item.id !== "second");
+      return {};
+    });
+    renderPage(resource === "aliases" ? <AliasesPage /> : <FailedInboxPage />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select first@example.test" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select second@example.test" }));
+    const bulkButton = () => screen.getAllByRole("button", { name: action })[0]!;
+    fireEvent.click(bulkButton());
+    await waitFor(() =>
+      expect(vi.mocked(api).mock.calls.filter(([, init]) => init?.method)).toHaveLength(2),
+    );
+    expect(gets).toBe(1);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select third@example.test" }));
+    resolveFirst();
+    await screen.findByText(/1 of 2 .* could not be updated\. Could not update second\./);
+    expect(gets).toBe(2);
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Select first@example.test" })).toBeNull();
+    expect(
+      (screen.getByRole("checkbox", { name: "Select second@example.test" }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("checkbox", { name: "Select third@example.test" }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select third@example.test" }));
+    retry = true;
+    fireEvent.click(bulkButton());
+    await waitFor(() => expect(gets).toBe(3));
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox", { name: "Select second@example.test" })).toBeNull(),
+    );
+    expect(screen.queryByText(/could not be updated/)).toBeNull();
+    expect(
+      vi
+        .mocked(api)
+        .mock.calls.filter(([, init]) => init?.method)
+        .map(([path]) => path),
+    ).toEqual([`/${resource}/first`, `/${resource}/second`, `/${resource}/second`]);
+  },
+);

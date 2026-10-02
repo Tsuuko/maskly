@@ -129,37 +129,37 @@ export function AliasesPage() {
       data.items.length > 0 && data.items.every((alias) => selected.has(alias.id));
     setSelected(allSelected ? new Set() : new Set(data.items.map((alias) => alias.id)));
   }
+  async function bulkMutate(ids: string[], request: (id: string) => Promise<unknown>) {
+    setError(undefined);
+    const results = await Promise.allSettled(ids.map(request));
+    const succeeded = new Set(ids.filter((_, index) => results[index]?.status === "fulfilled"));
+    setSelected((current) => new Set([...current].filter((id) => !succeeded.has(id))));
+    await queryClient.invalidateQueries({ queryKey: ["aliases"] });
+    const failures = results.filter((result) => result.status === "rejected");
+    if (failures.length) {
+      const reason: unknown = failures[0]!.reason;
+      setError(
+        new Error(
+          `${failures.length} of ${ids.length} aliases could not be updated. ${reason instanceof Error ? reason.message : "Please retry."}`,
+        ),
+      );
+    }
+  }
   async function bulkDelete() {
     const ids = [...selected];
     if (!ids.length) return;
-    try {
-      await Promise.all(
-        ids.map((id) =>
-          api(status === "deleted" ? `/aliases/${id}/permanent` : `/aliases/${id}`, {
-            method: "DELETE",
-          }),
-        ),
-      );
-      setSelected(new Set());
-      await queryClient.invalidateQueries({ queryKey: ["aliases"] });
-    } catch (value) {
-      setError(value);
-    }
+    await bulkMutate(ids, (id) =>
+      api(status === "deleted" ? `/aliases/${id}/permanent` : `/aliases/${id}`, {
+        method: "DELETE",
+      }),
+    );
   }
   async function bulkSetStatus(next: "active" | "disabled") {
     const ids = [...selected];
     if (!ids.length) return;
-    try {
-      await Promise.all(
-        ids.map((id) =>
-          api(`/aliases/${id}`, { method: "PATCH", body: JSON.stringify({ status: next }) }),
-        ),
-      );
-      setSelected(new Set());
-      await queryClient.invalidateQueries({ queryKey: ["aliases"] });
-    } catch (value) {
-      setError(value);
-    }
+    await bulkMutate(ids, (id) =>
+      api(`/aliases/${id}`, { method: "PATCH", body: JSON.stringify({ status: next }) }),
+    );
   }
   return (
     <section className="page virtual-list-page virtual-table-page">

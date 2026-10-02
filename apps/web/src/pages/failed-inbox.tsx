@@ -133,34 +133,36 @@ export function FailedInboxPage() {
     const allSelected = data.items.length > 0 && data.items.every((item) => selected.has(item.id));
     setSelected(allSelected ? new Set() : new Set(data.items.map((item) => item.id)));
   }
+  async function bulkMutate(ids: string[], request: (id: string) => Promise<unknown>) {
+    setError(undefined);
+    const results = await Promise.allSettled(ids.map(request));
+    const succeeded = new Set(ids.filter((_, index) => results[index]?.status === "fulfilled"));
+    setSelected((current) => new Set([...current].filter((itemId) => !succeeded.has(itemId))));
+    await queryClient.invalidateQueries({ queryKey: ["failed-inbox"] });
+    const failures = results.filter((result) => result.status === "rejected");
+    if (failures.length) {
+      const reason: unknown = failures[0]!.reason;
+      setError(
+        new Error(
+          `${failures.length} of ${ids.length} failed messages could not be updated. ${reason instanceof Error ? reason.message : "Please retry."}`,
+        ),
+      );
+    }
+  }
   async function bulkUpdate(next: "unread" | "read" | "archived") {
     const ids = [...selected];
     if (!ids.length) return;
-    try {
-      await Promise.all(
-        ids.map((itemId) =>
-          api(`/failed-inbox/${itemId}`, {
-            method: "PATCH",
-            body: JSON.stringify({ status: next }),
-          }),
-        ),
-      );
-      setSelected(new Set());
-      await queryClient.invalidateQueries({ queryKey: ["failed-inbox"] });
-    } catch (value) {
-      setError(value);
-    }
+    await bulkMutate(ids, (itemId) =>
+      api(`/failed-inbox/${itemId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: next }),
+      }),
+    );
   }
   async function bulkDelete() {
     const ids = [...selected];
     if (!ids.length || !confirm(`Permanently delete ${ids.length} failed messages?`)) return;
-    try {
-      await Promise.all(ids.map((itemId) => api(`/failed-inbox/${itemId}`, { method: "DELETE" })));
-      setSelected(new Set());
-      await queryClient.invalidateQueries({ queryKey: ["failed-inbox"] });
-    } catch (value) {
-      setError(value);
-    }
+    await bulkMutate(ids, (itemId) => api(`/failed-inbox/${itemId}`, { method: "DELETE" }));
   }
   return (
     <section className="page virtual-list-page virtual-table-page">
