@@ -461,6 +461,17 @@ describe("email routing", () => {
       ).toBe("SENDER_ADDRESS_BLOCKED");
     }
   });
+  it("preserves encoded-word-like text inside mailbox local parts", () => {
+    for (const address of [
+      "user+tag=?x?Q?foo?=@example.com",
+      "=?x?Q?foo?=@example.com",
+      '"has =?x?Q?foo?= inside"@example.com',
+    ]) {
+      for (const value of [address, `User <${address}>`, `=?UTF-8?Q?User?= <${address}>`]) {
+        expect(senderFromHeader(value)).toBe(address);
+      }
+    }
+  });
   it("extracts quoted and commented sender addresses", () => {
     expect(senderFromHeader('Example (store@example.invalid) <"foo bar"@example.com>')).toBe(
       '"foo bar"@example.com',
@@ -645,6 +656,23 @@ describe("email() pipeline", () => {
     expect(insert?.bindings).toContain("Order shipped");
     expect(insert?.bindings).toContain("SENDER_ADDRESS_BLOCKED");
     expect(message.forward).not.toHaveBeenCalled();
+  });
+
+  it("blocks an encoded-word-like mailbox when the envelope sender differs", async () => {
+    const address = "user+tag=?x?Q?foo?=@example.com";
+    const message = fakeMessage({ headers: new Headers({ from: `User <${address}>` }) });
+    const put = vi.fn(async () => undefined);
+    await worker.email(message, {
+      DB: stubDb({
+        alias: { id: "als_orders", localPart: "orders", status: "active" },
+        blockedAddresses: [address],
+      }),
+      FAILED_MAILS: r2Stub(put),
+    });
+    expect(message.setReject).toHaveBeenCalledWith("Sender not allowed");
+    expect(receiveLogInserts()[0]?.bindings).toContain("SENDER_ADDRESS_BLOCKED");
+    expect(message.forward).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
   });
 
   it("rejects catch-all mail by blocked subject with saveSenderRejection", async () => {

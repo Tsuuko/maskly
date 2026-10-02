@@ -1,5 +1,7 @@
 const MAX_HEADER_LENGTH = 2048;
 const ENCODED_WORD = /=\?([^?]+)\?([bq])\?([^?]*)\?=/gi;
+const FROM_TOKEN =
+  /"(?:[^"\\]|\\.)*"|<((?:"(?:[^"\\]|\\.)*"|[^"<>])*)>|(?<!\S)=\?[^?]+\?[bq]\?[^?]*\?=(?=\s|<|$)/gi;
 const MAILBOX =
   /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s()<>[\]:;@\\,"]+)@(?:[^\s()<>{}[\]:;@\\,"]+|\[[^\]\r\n]+\])/iu;
 
@@ -61,9 +63,12 @@ export function decodedHeader(value: string | null): string | null {
 export function senderFromHeader(value: string | null): string | null {
   const cleaned = cleanHeader(value);
   if (!cleaned) return null;
-  // Encoded words are display text, never mailbox syntax. Parse before decoding.
-  const uncommented = withoutComments(cleaned.replace(ENCODED_WORD, " "));
-  const tokens = uncommented.matchAll(/"(?:[^"\\]|\\.)*"|<((?:"(?:[^"\\]|\\.)*"|[^"<>])*)>/g);
+  // Only standalone display words are encoded; mailbox text must stay literal.
+  const displayMasked = cleaned.includes("=?")
+    ? cleaned.replace(FROM_TOKEN, (token) => (token.startsWith("=?") ? " " : token))
+    : cleaned;
+  const uncommented = withoutComments(displayMasked);
+  const tokens = uncommented.matchAll(FROM_TOKEN);
   for (const token of tokens) {
     if (token[1] === undefined) continue;
     const address = token[1].trim();
