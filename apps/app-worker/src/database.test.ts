@@ -17,7 +17,7 @@ function database() {
       bind: (...values: Array<string | number | null>) => statement(sql, values),
       first: async () => sqlite.prepare(sql).get(...args) ?? null,
       all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
-      run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...args).changes } }),
+      run: () => ({ meta: { changes: sqlite.prepare(sql).run(...args).changes } }),
     };
   }
   const env = {
@@ -26,8 +26,8 @@ function database() {
       batch: async (statements: ReturnType<typeof statement>[]) => {
         sqlite.exec("BEGIN");
         try {
-          const results = [];
-          for (const query of statements) results.push(await query.run());
+          // D1 batches cannot interleave with other statements or batches.
+          const results = statements.map((query) => query.run());
           sqlite.exec("COMMIT");
           return results;
         } catch (error) {
@@ -44,6 +44,63 @@ function database() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("atomic domain changes", () => {
+  it("retains one domain and one default during concurrent deletes", async () => {
+    const { sqlite, env } = database();
+    try {
+      sqlite.exec(
+        "INSERT INTO domains(id,domain,is_default) VALUES('a','a.example.com',1),('b','b.example.com',0)",
+      );
+      const responses = await Promise.all(
+        ["a", "b"].map(async (id) => app.request(`/api/domains/${id}`, { method: "DELETE" }, env)),
+      );
+      expect(responses.map((response) => response.status).sort((a, b) => a - b)).toEqual([
+        200, 400,
+      ]);
+      expect(
+        sqlite.prepare("SELECT COUNT(*) AS total, SUM(is_default) AS defaults FROM domains").get(),
+      ).toMatchObject({ total: 1, defaults: 1 });
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it.each([
+    ["DELETE", "a", "PATCH", "b"],
+    ["PATCH", "b", "DELETE", "b"],
+    ["DELETE", "b", "PATCH", "b"],
+    ["PATCH", "b", "PATCH", "c"],
+  ])("keeps a single default during %s %s / %s %s", async (method, id, otherMethod, otherId) => {
+    const { sqlite, env } = database();
+    try {
+      sqlite.exec(
+        "INSERT INTO domains(id,domain,is_default) VALUES('a','a.example.com',1),('b','b.example.com',0),('c','c.example.com',0)",
+      );
+      const request = (method: string, id: string) =>
+        app.request(
+          `/api/domains/${id}`,
+          {
+            method,
+            headers: { "Content-Type": "application/json" },
+            ...(method === "PATCH" ? { body: JSON.stringify({ isDefault: true }) } : {}),
+          },
+          env,
+        );
+      const responses = await Promise.all([request(method, id), request(otherMethod, otherId)]);
+      expect(responses.every((response) => [200, 404].includes(response.status))).toBe(true);
+      expect(
+        sqlite.prepare("SELECT SUM(is_default) AS defaults FROM domains").get()?.defaults,
+      ).toBe(1);
+      expect((await request("PATCH", "missing")).status).toBe(404);
+      expect(
+        sqlite.prepare("SELECT SUM(is_default) AS defaults FROM domains").get()?.defaults,
+      ).toBe(1);
+    } finally {
+      sqlite.close();
+    }
+  });
+});
 
 describe("partial settings updates", () => {
   it.each([

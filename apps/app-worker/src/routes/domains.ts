@@ -33,26 +33,21 @@ domainRoutes.post("/domains", async (c) => {
 
 domainRoutes.delete("/domains/:id", async (c) => {
   const id = c.req.param("id");
-  const row = await c.env.DB.prepare("SELECT id, is_default FROM domains WHERE id = ?")
+  const row = await c.env.DB.prepare("SELECT id FROM domains WHERE id = ?")
     .bind(id)
-    .first<{ id: string; is_default: number }>();
+    .first<{ id: string }>();
   if (!row) throw new ApiError(404, "DOMAIN_NOT_FOUND", "Domain not found.");
-  const total = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM domains").first<{
-    count: number;
-  }>();
-  if ((total?.count ?? 0) <= 1)
-    throw new ApiError(400, "LAST_DOMAIN", "At least one domain must remain.");
-  await c.env.DB.batch([
-    c.env.DB.prepare("DELETE FROM domains WHERE id = ?").bind(id),
-    // Promote another domain to default so alias creation always has one.
-    ...(row.is_default === 1
-      ? [
-          c.env.DB.prepare(
-            "UPDATE domains SET is_default = 1, updated_at = ? WHERE id = (SELECT id FROM domains ORDER BY created_at, id LIMIT 1)",
-          ).bind(new Date().toISOString()),
-        ]
-      : []),
+  const [deleted] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      "DELETE FROM domains WHERE id = ? AND (SELECT COUNT(*) FROM domains) > 1",
+    ).bind(id),
+    // Check the default inside the transaction, not against a stale SELECT.
+    c.env.DB.prepare(
+      "UPDATE domains SET is_default = 1, updated_at = ? WHERE id = (SELECT id FROM domains ORDER BY created_at, id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM domains WHERE is_default = 1)",
+    ).bind(new Date().toISOString()),
   ]);
+  if (!deleted?.meta.changes)
+    throw new ApiError(400, "LAST_DOMAIN", "At least one domain must remain.");
   return ok(c, { deleted: true });
 });
 
@@ -61,16 +56,13 @@ domainRoutes.patch("/domains/:id", async (c) => {
   if (body.isDefault !== true)
     throw new ApiError(400, "INVALID_INPUT", "Only { isDefault: true } is supported.");
   const id = c.req.param("id");
-  const exists = await c.env.DB.prepare("SELECT 1 FROM domains WHERE id = ?").bind(id).first();
-  if (!exists) throw new ApiError(404, "DOMAIN_NOT_FOUND", "Domain not found.");
-  const now = new Date().toISOString();
-  await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE domains SET is_default = 0").bind(),
-    c.env.DB.prepare("UPDATE domains SET is_default = 1, updated_at = ? WHERE id = ?").bind(
-      now,
-      id,
-    ),
-  ]);
+  // One guarded statement preserves the old default if the target was deleted.
+  const updated = await c.env.DB.prepare(
+    "UPDATE domains SET is_default = CASE WHEN id = ? THEN 1 ELSE 0 END, updated_at = ? WHERE EXISTS (SELECT 1 FROM domains WHERE id = ?)",
+  )
+    .bind(id, new Date().toISOString(), id)
+    .run();
+  if (!updated.meta.changes) throw new ApiError(404, "DOMAIN_NOT_FOUND", "Domain not found.");
   return ok(c, { updated: true });
 });
 
