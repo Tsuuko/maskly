@@ -118,7 +118,9 @@ export async function blockedSenderList(
       `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} blocked sender ${type === "address" ? "addresses" : "domains"} are allowed.`,
     );
   }
-  for (const value of normalized) {
+  // Validate raw input so the validator and storage each normalize it only once.
+  for (const value of values) {
+    if (!normalize(value)) continue;
     const error = await validate(value);
     if (error) throw new ApiError(400, "INVALID_BLOCKED_SENDER", `${value}: ${error}`);
   }

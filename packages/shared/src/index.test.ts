@@ -67,6 +67,32 @@ describe("shared alias rules", () => {
     await expect(validateBlockedSenderDomain("com")).resolves.toContain("registrable domain");
   });
 
+  it.each([
+    "https://example.com",
+    "example.com/path",
+    "example.com:443",
+    "example.com?x=1",
+    "example.com#fragment",
+    "example.com\\path",
+    "//example.com",
+    "example..com",
+    "-mail.example.com",
+    "mail_.example.com",
+    "example.com..",
+  ])("rejects non-hostname blocked sender domains: %s", async (domain) => {
+    expect(await validateBlockedSenderDomain(domain)).not.toBeNull();
+    expect(await validateBlockedSenderAddress(`sender@${domain}`)).not.toBeNull();
+  });
+
+  it.each([" @Mail.Example.COM. ", "example.com", "xn--bcher-kva.de"])(
+    "keeps hostname normalization: %s",
+    async (domain) => {
+      expect(await validateBlockedSenderDomain(domain)).toBeNull();
+      expect(
+        await validateBlockedSenderAddress(`sender@${normalizeBlockedSenderDomain(domain)}`),
+      ).toBeNull();
+    },
+  );
   it("normalizes and validates subject patterns", () => {
     expect(normalizeSubjectPattern("  Newsletter  ")).toBe("newsletter");
     expect(normalizeSubjectPattern("IMPORTANT\u3000Notice\t!!")).toBe("important notice !!");

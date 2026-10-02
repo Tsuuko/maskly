@@ -47,6 +47,54 @@ function database() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("blocked sender domain persistence", () => {
+  it.each(["/api/blocking", "/api/settings"])(
+    "validates and stores the same canonical domain through %s",
+    async (path) => {
+      const { sqlite, env } = database();
+      const patch = (blockedSenderDomains: string[]) =>
+        app.request(
+          path,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ blockedSenderDomains }),
+          },
+          env,
+        );
+      const stored = () =>
+        sqlite.prepare("SELECT blocked_sender_domains FROM settings WHERE id = 1").get()
+          ?.blocked_sender_domains;
+      try {
+        expect(
+          (await patch([" @Mail.Example.COM. ", "mail.example.com", "", " \t\n "])).status,
+        ).toBe(200);
+        expect(stored()).toBe('["mail.example.com"]');
+        for (const domain of [
+          "example.com..",
+          "@@example.com",
+          " @Example.COM.. ",
+          " @@Example.COM. ",
+        ]) {
+          const response = await patch([domain]);
+          expect(response.status).toBe(400);
+          expect(await response.json()).toMatchObject({
+            error: { code: "INVALID_BLOCKED_SENDER" },
+          });
+          expect(stored()).toBe('["mail.example.com"]');
+        }
+        // Values pre-normalized once by the web UI must still be canonical on disk.
+        expect((await patch(["example.com.", "@EXAMPLE.COM", "example.com", ""])).status).toBe(200);
+        expect(stored()).toBe('["example.com"]');
+        expect((await patch(["", " \t\n "])).status).toBe(200);
+        expect(stored()).toBe("[]");
+      } finally {
+        sqlite.close();
+      }
+    },
+  );
+});
+
 describe("blocked recipient activation", () => {
   it("requires a destination before enabling a recipient blocked from the log", async () => {
     const { sqlite, env } = database();

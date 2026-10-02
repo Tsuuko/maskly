@@ -241,7 +241,7 @@ export async function validateBlockedSenderDomain(value: string): Promise<string
   const normalized = normalizeBlockedSenderDomain(value);
   if (!normalized) return "Blocked sender domain is required.";
   if (normalized.length > 253) return "Blocked sender domain must be 253 characters or fewer.";
-  if (/\s|@/.test(normalized) || !getDomain(normalized)) {
+  if (!DOMAIN_PATTERN.test(normalized) || !getDomain(normalized)) {
     return "Blocked sender domain must be a registrable domain or one of its subdomains.";
   }
   return null;
