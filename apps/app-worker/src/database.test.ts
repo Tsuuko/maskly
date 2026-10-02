@@ -45,6 +45,65 @@ function database() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("partial settings updates", () => {
+  it.each([
+    [
+      "/api/settings",
+      { defaultRandomLength: 15 },
+      "/api/settings",
+      { defaultIncrementalPrefix: true },
+    ],
+    [
+      "/api/blocking",
+      { blockedSenderAddresses: ["a@example.com"] },
+      "/api/blocking",
+      { blockedSenderDomains: ["example.net"] },
+    ],
+    [
+      "/api/settings",
+      { blockedSenderDomains: ["example.net"] },
+      "/api/blocking",
+      { blockedSenderAddresses: ["a@example.com"], allBlockedSubjectPatterns: ["newsletter"] },
+    ],
+  ])(
+    "preserves concurrent PATCH fields across %s and %s",
+    async (path, body, otherPath, otherBody) => {
+      const { sqlite, env } = database();
+      try {
+        const patch = (url: string, value: unknown) =>
+          app.request(
+            url,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(value),
+            },
+            env,
+          );
+        const responses = await Promise.all([patch(path, body), patch(otherPath, otherBody)]);
+        expect(responses.map((response) => response.status)).toEqual([200, 200]);
+        const row = sqlite.prepare("SELECT * FROM settings WHERE id = 1").get();
+        if (path === "/api/settings" && "defaultRandomLength" in body) {
+          expect(row?.default_random_length).toBe(15);
+          expect(row?.default_incremental_prefix).toBe(1);
+        } else {
+          expect(row?.blocked_sender_addresses).toBe('["a@example.com"]');
+          expect(row?.blocked_sender_domains).toBe('["example.net"]');
+        }
+        if ("allBlockedSubjectPatterns" in otherBody)
+          expect(row?.all_blocked_subject_patterns).toBe('["newsletter"]');
+        const before = { ...row };
+        expect((await patch(path, { "unknown_column = 0 --": true })).status).toBe(200);
+        expect(sqlite.prepare("SELECT * FROM settings WHERE id = 1").get()).toMatchObject({
+          ...before,
+          updated_at: expect.any(String),
+        });
+      } finally {
+        sqlite.close();
+      }
+    },
+  );
+});
 describe("domain sync defaults", () => {
   it("sets the first default, preserves an existing default, and repairs a missing default", async () => {
     const { sqlite, env } = database();

@@ -63,16 +63,22 @@ blockingRoutes.patch("/blocking", async (c) => {
       : subjectPatternInput(body.allBlockedSubjectPatterns),
   );
 
-  await c.env.DB.prepare(
-    `UPDATE settings SET blocked_sender_addresses = ?, blocked_sender_domains = ?, blocked_subject_patterns = ?, all_blocked_subject_patterns = ?, updated_at = ? WHERE id = 1`,
-  )
-    .bind(
-      JSON.stringify(blockedSenderAddresses),
-      JSON.stringify(blockedSenderDomains),
-      JSON.stringify(blockedSubjectPatterns),
+  // Column names come only from this allowlist, never from request keys.
+  const fields: Array<[string, string, string]> = [
+    ["blockedSenderAddresses", "blocked_sender_addresses", JSON.stringify(blockedSenderAddresses)],
+    ["blockedSenderDomains", "blocked_sender_domains", JSON.stringify(blockedSenderDomains)],
+    ["blockedSubjectPatterns", "blocked_subject_patterns", JSON.stringify(blockedSubjectPatterns)],
+    [
+      "allBlockedSubjectPatterns",
+      "all_blocked_subject_patterns",
       JSON.stringify(allBlockedSubjectPatterns),
-      new Date().toISOString(),
-    )
+    ],
+  ];
+  const updates = fields.filter(([key]) => body[key] !== undefined);
+  await c.env.DB.prepare(
+    `UPDATE settings SET ${updates.map(([, column]) => `${column} = ?, `).join("")}updated_at = ? WHERE id = 1`,
+  )
+    .bind(...updates.map(([, , value]) => value), new Date().toISOString())
     .run();
   return ok(c, { updated: true });
 });

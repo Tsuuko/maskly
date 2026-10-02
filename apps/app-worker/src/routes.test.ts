@@ -126,7 +126,7 @@ describe("PATCH /api/blocking", () => {
     expect(res.status).toBe(200);
     const update = queries.find(({ sql }) => sql.startsWith("UPDATE settings SET"));
     expect(update?.bindings).toContain('["newsletter"]');
-    expect(update?.bindings).toContain('["catch-all"]');
+    expect(update?.sql).not.toContain(" blocked_subject_patterns =");
   });
 });
 

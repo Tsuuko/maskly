@@ -123,24 +123,31 @@ settingsRoutes.patch("/settings", async (c) => {
     "domain",
   );
   const selectedIds = [
-    ...new Set([...(defaultDestinationId ? [defaultDestinationId] : []), ...catchAllIds]),
+    ...new Set([
+      ...(body.defaultDestinationId !== undefined && defaultDestinationId
+        ? [defaultDestinationId]
+        : []),
+      ...(body.catchAllDestinationIds !== undefined ? catchAllIds : []),
+    ]),
   ];
   await requireVerified(c.env.DB, selectedIds);
 
+  // Column names come only from this allowlist, never from request keys.
+  const fields: Array<[string, string, string | number | null]> = [
+    ["defaultDestinationId", "default_destination_id", defaultDestinationId ?? null],
+    ["catchAllDestinationIds", "catch_all_destination_ids", JSON.stringify(catchAllIds)],
+    ["defaultGenerationMode", "default_generation_mode", mode],
+    ["defaultSiteRandomLength", "default_site_random_length", siteLength],
+    ["defaultRandomLength", "default_random_length", randomLength],
+    ["defaultIncrementalPrefix", "default_incremental_prefix", incrementalPrefix ? 1 : 0],
+    ["blockedSenderAddresses", "blocked_sender_addresses", JSON.stringify(blockedSenderAddresses)],
+    ["blockedSenderDomains", "blocked_sender_domains", JSON.stringify(blockedSenderDomains)],
+  ];
+  const updates = fields.filter(([key]) => body[key] !== undefined);
   await c.env.DB.prepare(
-    `UPDATE settings SET default_destination_id = ?, catch_all_destination_ids = ?, default_generation_mode = ?, default_site_random_length = ?, default_random_length = ?, default_incremental_prefix = ?, blocked_sender_addresses = ?, blocked_sender_domains = ?, updated_at = ? WHERE id = 1`,
+    `UPDATE settings SET ${updates.map(([, column]) => `${column} = ?, `).join("")}updated_at = ? WHERE id = 1`,
   )
-    .bind(
-      defaultDestinationId,
-      JSON.stringify(catchAllIds),
-      mode,
-      siteLength,
-      randomLength,
-      incrementalPrefix ? 1 : 0,
-      JSON.stringify(blockedSenderAddresses),
-      JSON.stringify(blockedSenderDomains),
-      new Date().toISOString(),
-    )
+    .bind(...updates.map(([, , value]) => value), new Date().toISOString())
     .run();
   return ok(c, { updated: true });
 });

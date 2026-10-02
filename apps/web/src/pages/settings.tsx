@@ -74,8 +74,11 @@ export function SettingsPage() {
     event.preventDefault();
     if (!settings) return;
     void withBusy(async () => {
-      const sanitizedSettings: Settings = {
-        ...settings,
+      const sanitizedSettings = {
+        defaultGenerationMode: settings.defaultGenerationMode,
+        defaultSiteRandomLength: settings.defaultSiteRandomLength,
+        defaultRandomLength: settings.defaultRandomLength,
+        defaultIncrementalPrefix: settings.defaultIncrementalPrefix,
         defaultDestinationId: settings.destinations.some(
           (destination) =>
             destination.id === settings.defaultDestinationId && destination.status === "verified",
