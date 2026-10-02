@@ -122,6 +122,25 @@ describe("numbering site merge", () => {
 });
 
 describe("failed email HTML", () => {
+  it.each([
+    'image-set("https://tracker.example/pixel" 1x)',
+    '-webkit-image-set("https://tracker.example/pixel" 1x)',
+    'url("https://tracker.example/pixel")',
+    String.raw`u\72l("https://tracker.example/pixel")`,
+  ])("removes background image syntax: %s", (background) => {
+    const result = sanitizeEmailHtml(
+      `<div style='background:${background};background-color:#fff;color:red' onclick='alert(1)'>Safe</div><script>alert(1)</script>`,
+      [],
+      "test",
+    );
+    expect(result.html).not.toContain("tracker.example");
+    expect(result.html).not.toContain("background:");
+    expect(result.html).toContain("background-color:#fff");
+    expect(result.html).toContain("color:red");
+    expect(result.html).not.toContain("onclick");
+    expect(result.html).not.toContain("script");
+    expect(result.hasExternalImages).toBe(false);
+  });
   it("keeps links, rewrites CID images, and defers external images", () => {
     const result = sanitizeEmailHtml(
       '<a href="https://example.com">Open</a><img src="cid:logo"><img src="https://tracker.example/pixel.gif">',

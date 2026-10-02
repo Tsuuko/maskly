@@ -24,7 +24,6 @@ export function sanitizeEmailHtml(
     },
     allowedStyles: {
       "*": {
-        background: [/^(?!.*url\s*\().{0,500}$/i],
         "background-color": [/^(?!.*url\s*\().{0,200}$/i],
         border: [/^.{0,200}$/],
         "border-collapse": [/^collapse$/, /^separate$/],
