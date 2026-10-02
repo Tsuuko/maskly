@@ -15,7 +15,7 @@ type EncodedToken = {
 
 export function decodedHeader(value: string | null): string | null {
   const cleaned = cleanHeader(value);
-  if (!cleaned) return null;
+  if (!cleaned || !cleaned.includes("=?")) return cleaned;
 
   const tokens = Array.from(cleaned.matchAll(ENCODED_WORD), (match) => {
     const [raw, charset = "", encoding = "", text = ""] = match;

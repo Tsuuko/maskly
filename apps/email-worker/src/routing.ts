@@ -29,6 +29,7 @@ export function blockedSenderReason(
   senders: Array<string | null | undefined>,
   settings: SenderBlockSettings,
 ): "SENDER_ADDRESS_BLOCKED" | "SENDER_DOMAIN_BLOCKED" | null {
+  if (!settings.blockedSenderAddresses.length && !settings.blockedSenderDomains.length) return null;
   const addresses = new Set(settings.blockedSenderAddresses.map((value) => value.toLowerCase()));
   const domains = new Set(settings.blockedSenderDomains.map((value) => value.toLowerCase()));
   for (const sender of senders) {
@@ -75,7 +76,6 @@ export async function decideRoute(
     return rejected(alias?.id ?? null, aliasStatus, senderRejectReason);
   }
   if (alias?.status === "disabled") return rejected(alias.id, "disabled", "ALIAS_DISABLED");
-  const catchAllIds = parseJsonArray(context.catch_all_destination_ids);
   const allPatterns = parseJsonArray(context.all_blocked_subject_patterns);
   if (allPatterns.length && subjectBlocked(readSubject(), allPatterns)) {
     const aliasStatus =
@@ -105,7 +105,12 @@ export async function decideRoute(
   if (subjectBlocked(readSubject(), parseJsonArray(context.blocked_subject_patterns))) {
     return rejected(alias?.id ?? null, aliasStatus, "SUBJECT_BLOCKED");
   }
-  return catchAllRoute(db, alias?.id ?? null, aliasStatus, catchAllIds);
+  return catchAllRoute(
+    db,
+    alias?.id ?? null,
+    aliasStatus,
+    parseJsonArray(context.catch_all_destination_ids),
+  );
 }
 
 function subjectBlocked(subject: string | null, patterns: string[]): boolean {

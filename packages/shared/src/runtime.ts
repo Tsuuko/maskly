@@ -12,7 +12,7 @@ export function randomId(prefix: "dst" | "als" | "log" | "fin" | "dom"): string 
 }
 
 export function parseJsonArray(value: string | null | undefined): string[] {
-  if (!value) return [];
+  if (!value || value === "[]") return [];
   try {
     const parsed: unknown = JSON.parse(value);
     return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : [];

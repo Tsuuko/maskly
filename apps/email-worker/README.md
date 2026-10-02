@@ -22,3 +22,13 @@ Platform references:
 - [R2 put](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/#bucket-method-definitions): durable object storage.
 - [FixedLengthStream](https://developers.cloudflare.com/workers/runtime-apis/streams/transformstream/#fixedlengthstream): known length and too-few/too-many byte errors. [Cloudflare's R2 runtime](https://github.com/cloudflare/workerd/blob/main/src/workerd/api/r2-rpc.c++) requires a known-length source; setting `httpMetadata` is not a substitute.
 - [Inbound limits](https://developers.cloudflare.com/email-service/platform/limits/): 25 MiB maximum. The API exposes raw and forwarding independently but does not explicitly guarantee post-forward raw access. We keep the existing forward-then-raw flow, access raw only once, and propagate access/read failures. Unit tests verify the order with stubs; real SMTP/production verification is deliberately not performed.
+
+## Local CPU benchmark
+
+From the repository root, with Node.js 24+ and dependencies installed:
+
+```sh
+node scripts/benchmark-email-worker.mjs
+```
+
+The benchmark warms up the handler, then reports the median process CPU time per message over seven samples. It covers plain/encoded headers without blocking rules and encoded headers with 500 rules per scope. D1 and forwarding are in-memory stubs; raw MIME is not read on these successful deliveries. Results isolate JavaScript overhead, not production Worker CPU usage, database/R2 latency, or failure-path memory. Compare repeated runs on the same machine and verify the free-tier CPU budget using deployed Worker metrics before drawing production conclusions.

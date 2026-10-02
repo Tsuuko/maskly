@@ -431,6 +431,13 @@ describe("email routing", () => {
     expect(decodedHeader("=?UTF-8?Q?A=E3=81?= =?UTF-8?Q?=82?=")).toBe("Aあ");
     expect(decodedHeader("=?UTF-8*ja?B?44GC?=")).toBe("あ");
   });
+  it("preserves cleaning and length limits for unencoded headers", () => {
+    expect(decodedHeader(null)).toBeNull();
+    expect(decodedHeader(" \t ")).toBeNull();
+    expect(decodedHeader("  Plain subject 日本語  ")).toBe("Plain subject 日本語");
+    expect(decodedHeader("x".repeat(3000))).toBe("x".repeat(2048));
+    expect(decodedHeader("=?UTF-8?B?44GC?=")).toBe("あ");
+  });
   it("preserves whitespace outside valid encoded words", () => {
     expect(decodedHeader("Question?= =?Answer")).toBe("Question?= =?Answer");
   });

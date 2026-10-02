@@ -7,6 +7,7 @@ import {
   normalizeBlockedSenderDomain,
   normalizeLocalPart,
   normalizeSubjectPattern,
+  parseJsonArray,
   validateBlockedSenderAddress,
   validateBlockedSenderDomain,
   validateLocalPart,
@@ -14,6 +15,15 @@ import {
 } from "./index.js";
 
 describe("shared alias rules", () => {
+  it("keeps JSON array parsing defensive and empty results independent", () => {
+    for (const input of [null, undefined, "", "[]", " [ ] ", "{}", "invalid", '["a", 1]']) {
+      expect(parseJsonArray(input)).toEqual([]);
+    }
+    const empty = parseJsonArray("[]");
+    empty.push("changed");
+    expect(parseJsonArray("[]")).toEqual([]);
+    expect(parseJsonArray('["a", "b"]')).toEqual(["a", "b"]);
+  });
   it("allows up to 1,000 blocked senders per type", () => {
     expect(MAX_BLOCKED_SENDERS_PER_TYPE).toBe(1_000);
   });
