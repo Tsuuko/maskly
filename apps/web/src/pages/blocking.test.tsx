@@ -297,7 +297,7 @@ it("keeps the selected alias while saving an alias rule", async () => {
   await screen.findByRole("option", { name: new RegExp(firstAlias.fullAddress) });
   fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "Newsletter" } });
   fireEvent.click(screen.getByRole("button", { name: "Add block" }));
-  await screen.findByText("newsletter");
+  expect(screen.queryByText("newsletter")).toBeNull();
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith(`/aliases/${firstAlias.id}`, expect.anything()),
   );
@@ -312,4 +312,71 @@ it("keeps the selected alias while saving an alias rule", async () => {
 
   resolvePatch({ ...firstAlias, blockedSubjectPatterns: ["newsletter"] });
   await screen.findByText("Blocking settings saved.");
+});
+
+it.each(["all", "unregistered", "alias"] as const)(
+  "keeps %s rules unchanged when adding or removing fails",
+  async (scope) => {
+    const settings: BlockingSettings = {
+      blockedSenderAddresses: [],
+      blockedSenderDomains: [],
+      blockedSubjectPatterns: ["existing"],
+      allBlockedSubjectPatterns: ["existing"],
+    };
+    const alias = { ...makeAlias("als_example", "mail"), blockedSubjectPatterns: ["existing"] };
+    vi.mocked(api).mockImplementation(async (path, init) => {
+      if (init?.method === "PATCH") throw new Error("Could not save rule.");
+      if (path.startsWith("/aliases?")) return { items: [alias], page: 1, totalPages: 1 };
+      return settings;
+    });
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("tab", {
+        name:
+          scope === "alias" ? /Per alias/ : scope === "unregistered" ? /Unregistered/ : /All mail/,
+      }),
+    );
+    await screen.findByRole("button", { name: "Remove existing" });
+    fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "newsletter" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add block" }));
+    await screen.findByText("Could not save rule.");
+    expect(screen.queryByText("newsletter")).toBeNull();
+    expect((screen.getByLabelText("Pattern") as HTMLInputElement).value).toBe("newsletter");
+    fireEvent.click(screen.getByRole("button", { name: "Remove existing" }));
+    await waitFor(() =>
+      expect(vi.mocked(api).mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(
+        2,
+      ),
+    );
+    await screen.findByText("Could not save rule.");
+    expect(screen.getByRole("button", { name: "Remove existing" })).toBeTruthy();
+    expect(screen.queryByText("Blocking settings saved.")).toBeNull();
+  },
+);
+
+it("keeps a saved alias rule when refreshing aliases fails", async () => {
+  const settings: BlockingSettings = {
+    blockedSenderAddresses: [],
+    blockedSenderDomains: [],
+    blockedSubjectPatterns: [],
+    allBlockedSubjectPatterns: [],
+  };
+  const alias = makeAlias("als_example", "mail");
+  let gets = 0;
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (init?.method === "PATCH") return { ...alias, blockedSubjectPatterns: ["newsletter"] };
+    if (path.startsWith("/aliases?")) {
+      if (++gets > 1) throw new Error("Could not refresh aliases.");
+      return { items: [alias], page: 1, totalPages: 1 };
+    }
+    return settings;
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole("tab", { name: /Per alias/ }));
+  await screen.findByRole("option", { name: /mail@example.test/ });
+  fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "newsletter" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add block" }));
+  await screen.findByText("Blocking settings saved.");
+  await screen.findByText("Could not refresh aliases.");
+  expect(screen.getByRole("button", { name: "Remove newsletter" })).toBeTruthy();
 });

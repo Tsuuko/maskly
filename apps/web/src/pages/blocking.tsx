@@ -139,7 +139,6 @@ export function BlockingPage() {
           normalizeSubjectPattern,
           validateSubjectPattern,
         );
-        setAliasDrafts((current) => ({ ...current, [selectedAlias.id]: next }));
         await saveAliasRule(selectedAlias, next);
       } else {
         const nextSettings: BlockingSettings =
@@ -182,7 +181,6 @@ export function BlockingPage() {
                       validateBlockedSenderDomain,
                     ),
                   };
-        queryClient.setQueryData(["blocking"], nextSettings);
         await saveBlockingSettings(nextSettings);
       }
       setPattern("");
@@ -206,7 +204,6 @@ export function BlockingPage() {
         const next = (aliasDrafts[selectedAlias.id] ?? selectedAlias.blockedSubjectPatterns).filter(
           (value) => value !== rule.pattern,
         );
-        setAliasDrafts((current) => ({ ...current, [selectedAlias.id]: next }));
         await saveAliasRule(selectedAlias, next);
       } else {
         const field:
@@ -225,7 +222,6 @@ export function BlockingPage() {
           ...currentSettings,
           [field]: currentSettings[field].filter((value: string) => value !== rule.pattern),
         };
-        queryClient.setQueryData(["blocking"], nextSettings);
         await saveBlockingSettings(nextSettings);
       }
       setSaved(true);
@@ -241,8 +237,8 @@ export function BlockingPage() {
       method: "PATCH",
       body: JSON.stringify({ blockedSubjectPatterns: patterns }),
     });
-    await queryClient.invalidateQueries({ queryKey: ["aliases"] });
     setAliasDrafts((current) => ({ ...current, [updated.id]: updated.blockedSubjectPatterns }));
+    await queryClient.invalidateQueries({ queryKey: ["aliases"] });
   }
 
   async function saveBlockingSettings(nextSettings: BlockingSettings) {
@@ -250,6 +246,7 @@ export function BlockingPage() {
       method: "PATCH",
       body: JSON.stringify(nextSettings),
     });
+    queryClient.setQueryData(["blocking"], nextSettings);
     try {
       await queryClient.invalidateQueries({ queryKey: ["blocking"] }, { throwOnError: true });
     } catch {
