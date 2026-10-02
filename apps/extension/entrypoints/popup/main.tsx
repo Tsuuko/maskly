@@ -2,7 +2,6 @@ import { type Alias } from "@maskly/shared";
 import { normalizeLocalPart, validateLocalPart } from "@maskly/shared/runtime";
 import { Copy, ExternalLink, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
 import { type ExtensionSettings, getSettings } from "../../utils/settings.js";
 import type { ExtensionSite } from "../background.js";
 import "./style.css";
@@ -10,7 +9,7 @@ import "./style.css";
 type Site = ExtensionSite;
 type AliasDraft = { localPart: string; label: string; note: string };
 
-function App() {
+export function App() {
   const [url, setUrl] = useState("");
   const [site, setSite] = useState<Site | null>(null);
   const [domain, setDomain] = useState("");
@@ -18,11 +17,14 @@ function App() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsRevision, setSettingsRevision] = useState(0);
   const [editingAliasId, setEditingAliasId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<AliasDraft | null>(null);
   const [editError, setEditError] = useState("");
   useEffect(() => {
+    let ignore = false;
     void browser.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
+      if (ignore) return;
       const currentUrl = tab?.url;
       if (!currentUrl?.startsWith("http")) {
         setError("Open a website to create an alias.");
@@ -31,14 +33,20 @@ function App() {
       setUrl(currentUrl);
       try {
         const loaded = await browser.runtime.sendMessage({ type: "site", url: currentUrl });
+        if (ignore) return;
         setSite(loaded);
         setDomain(loaded.domains[0] ?? "");
         setUseNextNumber(loaded.defaultIncrementalPrefix);
+        setError("");
       } catch (value) {
+        if (ignore) return;
         setError(value instanceof Error ? value.message : "Could not load this site.");
       }
     });
-  }, []);
+    return () => {
+      ignore = true;
+    };
+  }, [settingsRevision]);
   async function create(mode: "site_random" | "random") {
     setBusy(true);
     setError("");
@@ -143,13 +151,25 @@ function App() {
           type="button"
           aria-label="Settings"
           title="Settings"
+          disabled={busy}
           onClick={() => setSettingsOpen(true)}
         >
           <Settings size={17} />
         </button>
       </header>
       {settingsOpen ? (
-        <Options onClose={() => setSettingsOpen(false)} />
+        <Options
+          onClose={() => setSettingsOpen(false)}
+          onSaved={() => {
+            setSettingsOpen(false);
+            setSite(null);
+            setDomain("");
+            setUseNextNumber(false);
+            setError("");
+            cancelEditing();
+            setSettingsRevision((revision) => revision + 1);
+          }}
+        />
       ) : (
         <>
           <section className="site">
@@ -335,7 +355,7 @@ function AliasEditor({
   );
 }
 
-function Options({ onClose }: { onClose: () => void }) {
+function Options({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const [settings, setSettings] = useState<ExtensionSettings>({
     apiEndpoint: "",
     clientId: "",
@@ -350,7 +370,7 @@ function Options({ onClose }: { onClose: () => void }) {
       const granted = await browser.permissions.request({ origins: [`${origin}/*`] });
       if (!granted) return;
       await browser.runtime.sendMessage({ type: "save-settings", settings });
-      onClose();
+      onSaved();
     } catch {
       return;
     }
@@ -392,5 +412,3 @@ function Options({ onClose }: { onClose: () => void }) {
     </section>
   );
 }
-
-createRoot(document.getElementById("root") as HTMLElement).render(<App />);

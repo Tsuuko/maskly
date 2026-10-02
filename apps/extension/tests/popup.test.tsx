@@ -1,0 +1,225 @@
+// @vitest-environment jsdom
+import type { Alias } from "@maskly/shared";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExtensionMessage, ExtensionSite } from "../entrypoints/background.js";
+import { App } from "../entrypoints/popup/main.js";
+
+const alias: Alias = {
+  id: "alias-1",
+  localPart: "original",
+  domain: "old.example",
+  fullAddress: "original@old.example",
+  label: null,
+  siteUrl: "https://example.com",
+  siteKey: "example.com",
+  note: null,
+  blockedSubjectPatterns: [],
+  status: "active",
+  generationMode: "manual",
+  randomLength: null,
+  destinationIds: [],
+  destinations: [],
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+  deletedAt: null,
+  lastReceivedAt: null,
+  receiveCount: 0,
+};
+const site: ExtensionSite = {
+  siteKey: "example.com",
+  siteLabel: "Old site",
+  aliases: [alias],
+  defaults: { default_site_random_length: 4, default_random_length: 8 },
+  defaultIncrementalPrefix: false,
+  nextNumber: 2,
+  domains: ["old.example"],
+};
+const settings = {
+  apiEndpoint: "https://old.example/api",
+  clientId: "test-id",
+  clientSecret: "test-secret",
+};
+const loadSite = vi.fn<() => Promise<ExtensionSite>>();
+const sendMessage = vi.fn<(message: ExtensionMessage) => Promise<unknown>>();
+const requestPermission = vi.fn<() => Promise<boolean>>();
+const writeText = vi.fn<() => Promise<void>>();
+
+beforeEach(async () => {
+  loadSite.mockReset().mockResolvedValue(site);
+  sendMessage.mockReset().mockImplementation(async (message) => {
+    if (message.type === "site") return loadSite();
+    if (message.type === "save-settings") return true;
+    if (message.type === "create") return alias;
+    throw new Error(`Unexpected message: ${message.type}`);
+  });
+  requestPermission.mockReset().mockResolvedValue(true);
+  writeText.mockReset().mockResolvedValue(undefined);
+  await browser.storage.local.clear();
+  await browser.storage.local.set({ "maskly-settings": settings });
+  vi.spyOn(browser.tabs, "query").mockImplementation(async () => [
+    { url: "https://example.com/page" },
+  ]);
+  vi.spyOn(browser.runtime, "sendMessage").mockImplementation((...args: unknown[]) =>
+    sendMessage(args[0] as ExtensionMessage),
+  );
+  vi.spyOn(browser.permissions, "request").mockImplementation(requestPermission);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+async function openSettings() {
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  await waitFor(() => {
+    expect((screen.getByLabelText("API endpoint") as HTMLInputElement).value).toBe(
+      settings.apiEndpoint,
+    );
+  });
+}
+
+async function saveConnection() {
+  await openSettings();
+  fireEvent.change(screen.getByLabelText("API endpoint"), {
+    target: { value: "https://new.example/api" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+}
+
+describe("settings refresh", () => {
+  it("recovers after saving the initial configuration and clears the load error", async () => {
+    loadSite.mockRejectedValueOnce(new Error("Configure the API endpoint first."));
+    render(<App />);
+    await screen.findByText("Configure the API endpoint first.");
+    expect((screen.getByRole("button", { name: "Site alias" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    await saveConnection();
+    await screen.findByText("Old site");
+    expect(screen.queryByText("Configure the API endpoint first.")).toBeNull();
+    expect((screen.getByRole("button", { name: "Site alias" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect(loadSite).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops old aliases and drafts while switching, then uses the new domain and defaults", async () => {
+    const pending = Promise.withResolvers<ExtensionSite>();
+    loadSite.mockResolvedValueOnce(site).mockReturnValueOnce(pending.promise);
+    render(<App />);
+    await screen.findByText("Old site");
+    fireEvent.click(screen.getByRole("button", { name: "Edit alias" }));
+    await saveConnection();
+    await waitFor(() => expect(loadSite).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("Old site")).toBeNull();
+    expect(screen.queryByText(alias.fullAddress)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit alias" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    const create = screen.getByRole("button", { name: "Site alias" }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.click(create);
+    expect(sendMessage.mock.calls.some(([message]) => message.type === "create")).toBe(false);
+    await act(async () =>
+      pending.resolve({
+        ...site,
+        siteLabel: "New site",
+        aliases: [],
+        domains: ["new.example"],
+        defaultIncrementalPrefix: true,
+        defaults: { default_site_random_length: 6, default_random_length: 12 },
+      }),
+    );
+    expect((screen.getByLabelText("Domain") as HTMLSelectElement).value).toBe("new.example");
+    expect((screen.getByLabelText("Next number") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Site alias" }));
+    await waitFor(() =>
+      expect(sendMessage).toHaveBeenCalledWith({
+        type: "create",
+        url: "https://example.com/page",
+        mode: "site_random",
+        domain: "new.example",
+        incrementalPrefix: true,
+        length: 6,
+      }),
+    );
+  });
+
+  it("does not reload or save when cancelled", async () => {
+    render(<App />);
+    await screen.findByText("Old site");
+    await openSettings();
+    fireEvent.change(screen.getByLabelText("API endpoint"), {
+      target: { value: "https://new.example/api" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Old site")).toBeDefined();
+    expect(loadSite).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it.each(["permission denied", "save rejected"])("does not reload after %s", async (failure) => {
+    render(<App />);
+    await screen.findByText("Old site");
+    if (failure === "permission denied") requestPermission.mockResolvedValueOnce(false);
+    else sendMessage.mockRejectedValueOnce(new Error("Save failed"));
+    await saveConnection();
+    await waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(1));
+    // Flush the asynchronous save attempt before checking that the settings stay open.
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: "Connection" })).toBeDefined();
+    expect(loadSite).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["success", "error"])("ignores stale initial load %s after a save", async (result) => {
+    const pending = Promise.withResolvers<ExtensionSite>();
+    loadSite
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ ...site, siteLabel: "New site" });
+    render(<App />);
+    await waitFor(() => expect(loadSite).toHaveBeenCalledTimes(1));
+    await saveConnection();
+    await screen.findByText("New site");
+    await act(async () => {
+      if (result === "success") pending.resolve(site);
+      else pending.reject(new Error("Old connection failed"));
+    });
+    expect(screen.getByText("New site")).toBeDefined();
+    expect(screen.queryByText("Old site")).toBeNull();
+    expect(screen.queryByText("Old connection failed")).toBeNull();
+  });
+
+  it("shows a new load error instead of old data after changing connections", async () => {
+    loadSite.mockResolvedValueOnce(site).mockRejectedValueOnce(new Error("New connection failed"));
+    render(<App />);
+    await screen.findByText("Old site");
+    await saveConnection();
+    await screen.findByText("New connection failed");
+    expect(screen.queryByText("Old site")).toBeNull();
+    expect((screen.getByRole("button", { name: "Site alias" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it("does not allow connection changes during an alias mutation", async () => {
+    const pending = Promise.withResolvers<Alias>();
+    render(<App />);
+    await screen.findByText("Old site");
+    sendMessage.mockReturnValueOnce(pending.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Site alias" }));
+    expect((screen.getByRole("button", { name: "Settings" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.queryByRole("heading", { name: "Connection" })).toBeNull();
+    await act(async () => pending.resolve({ ...alias, id: "created-alias" }));
+    expect((screen.getByRole("button", { name: "Settings" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+  });
+});
