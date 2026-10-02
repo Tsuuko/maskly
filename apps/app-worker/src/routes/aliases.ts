@@ -313,6 +313,12 @@ export async function updateAlias(db: D1Database, id: string, body: Record<strin
     sets.push("status = ?", "deleted_at = ?");
     values.push(body.status, body.status === "deleted" ? new Date().toISOString() : null);
   }
+  const destinationIds =
+    body.destinationIds === undefined
+      ? alias.destinationIds
+      : stringArray(body.destinationIds, "destinationIds");
+  if ((body.status === "active" || body.destinationIds !== undefined) && !destinationIds.length)
+    throw new ApiError(400, "DESTINATION_REQUIRED", "At least one destination is required.");
   const statements: D1PreparedStatement[] = [];
   if (sets.length) {
     sets.push("updated_at = ?");
@@ -322,13 +328,10 @@ export async function updateAlias(db: D1Database, id: string, body: Record<strin
     );
   }
   if (body.destinationIds !== undefined) {
-    const ids = stringArray(body.destinationIds, "destinationIds");
-    if (!ids.length)
-      throw new ApiError(400, "DESTINATION_REQUIRED", "At least one destination is required.");
-    await requireVerified(db, ids);
+    await requireVerified(db, destinationIds);
     statements.push(
       db.prepare("DELETE FROM alias_destinations WHERE alias_id = ?").bind(id),
-      ...ids.map((destinationId) =>
+      ...destinationIds.map((destinationId) =>
         db
           .prepare("INSERT INTO alias_destinations (alias_id, destination_id) VALUES (?, ?)")
           .bind(id, destinationId),

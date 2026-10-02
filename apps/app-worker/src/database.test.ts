@@ -13,11 +13,13 @@ function database() {
     .sort())
     sqlite.exec(readFileSync(new URL(file, directory), "utf8"));
   function statement(sql: string, args: Array<string | number | null> = []) {
+    const execute = () => ({ meta: { changes: sqlite.prepare(sql).run(...args).changes } });
     return {
       bind: (...values: Array<string | number | null>) => statement(sql, values),
       first: async () => sqlite.prepare(sql).get(...args) ?? null,
       all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
-      run: () => ({ meta: { changes: sqlite.prepare(sql).run(...args).changes } }),
+      run: async () => execute(),
+      execute,
     };
   }
   const env = {
@@ -27,7 +29,7 @@ function database() {
         sqlite.exec("BEGIN");
         try {
           // D1 batches cannot interleave with other statements or batches.
-          const results = statements.map((query) => query.run());
+          const results = statements.map((query) => query.execute());
           sqlite.exec("COMMIT");
           return results;
         } catch (error) {
@@ -44,6 +46,53 @@ function database() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("blocked recipient activation", () => {
+  it("requires a destination before enabling a recipient blocked from the log", async () => {
+    const { sqlite, env } = database();
+    const request = (path: string, method: string, body: unknown) =>
+      app.request(
+        path,
+        {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+        env,
+      );
+    try {
+      sqlite.exec("INSERT INTO domains(id,domain,is_default) VALUES('domain','example.com',1)");
+      expect(
+        (await request("/api/logs/blocked-recipient", "POST", { rcptTo: "spam@example.com" }))
+          .status,
+      ).toBe(204);
+      const id = sqlite.prepare("SELECT id FROM aliases WHERE local_part = 'spam'").get()?.id;
+      if (typeof id !== "string") throw new Error("Blocked alias missing");
+      const path = `/api/aliases/${id}`;
+      for (const body of [{ status: "active" }, { status: "active", destinationIds: [] }]) {
+        const response = await request(path, "PATCH", body);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ error: { code: "DESTINATION_REQUIRED" } });
+        expect(sqlite.prepare("SELECT status FROM aliases WHERE id = ?").get(id)?.status).toBe(
+          "disabled",
+        );
+      }
+      sqlite.exec(
+        "INSERT INTO destinations(id,email,status,last_synced_at) VALUES('d','owner@example.com','verified','2026-01-01')",
+      );
+      expect(
+        (await request(path, "PATCH", { status: "active", destinationIds: ["d"] })).status,
+      ).toBe(200);
+      expect((await request(path, "PATCH", { status: "disabled" })).status).toBe(200);
+      expect((await request(path, "PATCH", { status: "active" })).status).toBe(200);
+      expect(
+        sqlite.prepare("SELECT destination_id FROM alias_destinations WHERE alias_id = ?").all(id),
+      ).toHaveLength(1);
+    } finally {
+      sqlite.close();
+    }
+  });
+});
 
 describe("atomic domain changes", () => {
   it("retains one domain and one default during concurrent deletes", async () => {
