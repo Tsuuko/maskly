@@ -265,3 +265,66 @@ describe("alias address uniqueness", () => {
     }
   });
 });
+
+describe("alias creation and clipboard", () => {
+  const created: Alias = {
+    ...alias,
+    id: "created-alias",
+    localPart: "created",
+    fullAddress: "created@old.example",
+  };
+
+  it.each(["Site alias", "Random alias"])(
+    "keeps the created alias when copying fails (%s)",
+    async (button) => {
+      render(<App />);
+      await screen.findByText("Old site");
+      sendMessage.mockResolvedValueOnce(created);
+      writeText.mockRejectedValueOnce(new Error("Clipboard access denied"));
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await screen.findByText(
+        "Alias created, but could not copy the address. Copy it from the list.",
+      );
+      expect(screen.getByRole("button", { name: created.fullAddress })).toBeDefined();
+      expect(screen.queryByText("Clipboard access denied")).toBeNull();
+      expect(screen.queryByText("Could not create an alias.")).toBeNull();
+      expect(sendMessage.mock.calls.filter(([message]) => message.type === "create")).toHaveLength(
+        1,
+      );
+      expect(writeText).toHaveBeenCalledWith(created.fullAddress);
+      expect((screen.getByRole("button", { name: button }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
+    },
+  );
+
+  it("shows the creation failure without adding an alias or attempting a copy", async () => {
+    render(<App />);
+    await screen.findByText("Old site");
+    sendMessage.mockRejectedValueOnce(new Error("Creation request failed"));
+    fireEvent.click(screen.getByRole("button", { name: "Site alias" }));
+    await screen.findByText("Creation request failed");
+    expect(screen.queryByRole("button", { name: created.fullAddress })).toBeNull();
+    expect(screen.getByRole("button", { name: alias.fullAddress })).toBeDefined();
+    expect(screen.queryByText(/Alias created, but/)).toBeNull();
+    expect(writeText).not.toHaveBeenCalled();
+    expect((screen.getByRole("button", { name: "Site alias" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+  });
+
+  it("reflects the creation before the clipboard promise settles", async () => {
+    const pending = Promise.withResolvers<void>();
+    render(<App />);
+    await screen.findByText("Old site");
+    sendMessage.mockResolvedValueOnce(created);
+    writeText.mockReturnValueOnce(pending.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Site alias" }));
+    await screen.findByRole("button", { name: created.fullAddress });
+    expect((screen.getByRole("button", { name: "Site alias" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    await act(async () => pending.resolve());
+    expect(screen.queryByText(/Alias created, but/)).toBeNull();
+  });
+});

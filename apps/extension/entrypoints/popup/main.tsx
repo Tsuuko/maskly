@@ -62,10 +62,14 @@ export function App() {
             ? site?.defaults.default_random_length
             : site?.defaults.default_site_random_length,
       });
-      await navigator.clipboard.writeText(alias.fullAddress);
       setSite((current) =>
         current ? { ...current, aliases: [alias, ...current.aliases] } : current,
       );
+      try {
+        await navigator.clipboard.writeText(alias.fullAddress);
+      } catch {
+        setError("Alias created, but could not copy the address. Copy it from the list.");
+      }
     } catch (value) {
       setError(value instanceof Error ? value.message : "Could not create an alias.");
     } finally {
