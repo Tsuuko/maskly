@@ -223,3 +223,45 @@ describe("settings refresh", () => {
     );
   });
 });
+
+describe("alias address uniqueness", () => {
+  it.each([
+    { domain: "new.example", duplicate: false },
+    { domain: "old.example", duplicate: true },
+  ])("checks localPart together with domain ($domain)", async ({ domain, duplicate }) => {
+    const other = {
+      ...alias,
+      id: "alias-2",
+      localPart: "shared",
+      domain,
+      fullAddress: `shared@${domain}`,
+    };
+    loadSite.mockResolvedValueOnce({ ...site, aliases: [alias, other] });
+    render(<App />);
+    await screen.findByText("Old site");
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit alias" })[0]!);
+    fireEvent.change(screen.getByLabelText(/^Address/), { target: { value: " SHARED " } });
+    if (!duplicate) {
+      sendMessage.mockResolvedValueOnce({
+        ...alias,
+        localPart: "shared",
+        fullAddress: `shared@${alias.domain}`,
+      });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    if (duplicate) {
+      expect(screen.getByText("That address is already in use.")).toBeDefined();
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    } else {
+      await screen.findByRole("button", { name: `shared@${alias.domain}` });
+      expect(screen.queryByText("That address is already in use.")).toBeNull();
+      expect(sendMessage).toHaveBeenCalledWith({
+        type: "edit",
+        id: alias.id,
+        localPart: "shared",
+        label: null,
+        note: null,
+      });
+    }
+  });
+});

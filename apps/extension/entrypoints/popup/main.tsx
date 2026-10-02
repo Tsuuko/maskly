@@ -111,7 +111,12 @@ export function App() {
       setEditError(validationError);
       return;
     }
-    if (site.aliases.some((item) => item.id !== alias.id && item.localPart === localPart)) {
+    if (
+      site.aliases.some(
+        (item) =>
+          item.id !== alias.id && item.localPart === localPart && item.domain === alias.domain,
+      )
+    ) {
       setEditError("That address is already in use.");
       return;
     }
