@@ -101,6 +101,33 @@ describe("email routing", () => {
       rejectReason: null,
     });
   });
+  it("uses unregistered subject filters before and after permanent alias deletion", async () => {
+    for (const alias of [
+      { id: "als_deleted", local_part: "old", status: "deleted" as const },
+      { id: null, local_part: null, status: null },
+    ]) {
+      const db = mockRoutingDb({
+        alias,
+        catchAllIds: ["dst_main"],
+        blockedSubjects: ["newsletter"],
+        aliasSubjects: ["order"],
+      });
+      const logIdentity = {
+        aliasId: alias.id,
+        aliasStatus: alias.status ?? "unregistered",
+      };
+      await expect(
+        decideRoute(db, "old", "example.com", [], () => "Weekly Newsletter"),
+      ).resolves.toMatchObject({
+        ...logIdentity,
+        routeType: "reject",
+        rejectReason: "SUBJECT_BLOCKED",
+      });
+      await expect(
+        decideRoute(db, "old", "example.com", [], () => "Order confirmation"),
+      ).resolves.toMatchObject({ ...logIdentity, routeType: "catch_all", destinations });
+    }
+  });
   it("continues rejecting disabled aliases", async () => {
     const db = mockRoutingDb({
       alias: { id: "als_disabled", local_part: "paused", status: "disabled" },

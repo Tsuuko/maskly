@@ -82,8 +82,7 @@ export async function decideRoute(
       alias?.status === "active" ? "registered" : (alias?.status ?? "unregistered");
     return rejected(alias?.id ?? null, aliasStatus, "SUBJECT_BLOCKED");
   }
-  if (alias?.status === "deleted") return catchAllRoute(db, alias.id, "deleted", catchAllIds);
-  if (alias) {
+  if (alias?.status === "active") {
     const aliasPatterns = parseJsonArray(context.alias_blocked_subject_patterns);
     if (aliasPatterns.length && subjectBlocked(readSubject(), aliasPatterns)) {
       return rejected(alias.id, "registered", "SUBJECT_BLOCKED");
@@ -102,10 +101,11 @@ export async function decideRoute(
       rejectReason: null,
     };
   }
+  const aliasStatus = alias?.status === "deleted" ? "deleted" : "unregistered";
   if (subjectBlocked(readSubject(), parseJsonArray(context.blocked_subject_patterns))) {
-    return rejected(null, "unregistered", "SUBJECT_BLOCKED");
+    return rejected(alias?.id ?? null, aliasStatus, "SUBJECT_BLOCKED");
   }
-  return catchAllRoute(db, null, "unregistered", catchAllIds);
+  return catchAllRoute(db, alias?.id ?? null, aliasStatus, catchAllIds);
 }
 
 function subjectBlocked(subject: string | null, patterns: string[]): boolean {
