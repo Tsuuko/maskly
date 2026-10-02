@@ -84,7 +84,7 @@ function receiveLogStatement(
 }
 export async function saveResult(
   env: { DB: D1Database; FAILED_MAILS: R2Bucket },
-  raw: ArrayBuffer | null,
+  raw: ReadableStream<Uint8Array> | null,
   route: RoutingDecision,
   message: MessageMetadata,
   delivery: DeliverySummary,
@@ -101,10 +101,29 @@ export async function saveResult(
       const date = new Date(message.receivedAt);
       r2Key = `failed-mails/${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, "0")}/${String(date.getUTCDate()).padStart(2, "0")}/${failedId}.eml`;
       try {
-        const stored = await env.FAILED_MAILS.put(r2Key, raw, {
-          httpMetadata: { contentType: "message/rfc822" },
+        if (raw.locked) throw new Error("Raw MIME stream is already locked");
+        // R2 requires a known length. rawSize supplies it without buffering MIME.
+        const fixed = new FixedLengthStream(message.rawSize);
+        const abort = new AbortController();
+        const pipe = raw.pipeTo(fixed.writable, { signal: abort.signal });
+        const key = r2Key;
+        const upload = Promise.resolve().then(async () => {
+          const stored = await env.FAILED_MAILS.put(key, fixed.readable, {
+            httpMetadata: { contentType: "message/rfc822" },
+          });
+          if (stored === null) throw new Error("R2 did not store raw MIME");
         });
-        if (stored === null) throw new Error("R2 did not store raw MIME");
+        try {
+          await Promise.all([upload, pipe]);
+        } catch (error) {
+          // An early R2 failure must also stop the producer. Await both sides so
+          // stream/length failures cannot escape as unhandled promises.
+          abort.abort(error);
+          await fixed.readable.cancel(error).catch(() => undefined);
+          await Promise.allSettled([upload, pipe]);
+          await raw.cancel(error).catch(() => undefined);
+          throw error;
+        }
       } catch (error) {
         inboxSaveFailed = true;
         failedId = null;

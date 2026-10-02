@@ -1,10 +1,38 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deliver } from "./delivery.js";
 import { decodedHeader, senderFromHeader } from "./headers.js";
 import worker, { rawForFailedDelivery } from "./index.js";
 import { metadata } from "./persistence.js";
 import { blockedSenderReason, decideRoute, parseRecipient } from "./routing.js";
 
+const knownLengths = new WeakMap<ReadableStream<Uint8Array>, number>();
+
+// Node stand-in for the Workers native length-aware stream; enforce both limits.
+beforeEach(() => {
+  vi.stubGlobal(
+    "FixedLengthStream",
+    class extends TransformStream<Uint8Array, Uint8Array> {
+      constructor(size: number) {
+        let received = 0;
+        super({
+          transform(chunk, controller) {
+            received += chunk.byteLength;
+            if (received > size) throw new Error("FixedLengthStream: too many bytes");
+            controller.enqueue(chunk);
+          },
+          flush() {
+            if (received !== size) throw new Error("FixedLengthStream: too few bytes");
+          },
+        });
+        knownLengths.set(this.readable, size);
+      }
+    },
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 const destinations = [
   { id: "dst_main", email: "main@example.com" },
   { id: "dst_sub", email: "sub@example.com" },
@@ -321,7 +349,9 @@ describe("email routing", () => {
         },
       ],
     });
-    expect(value ? new TextDecoder().decode(value) : null).toBe("raw MIME");
+    expect(value).toBe(message.raw);
+    expect(message.raw.locked).toBe(false);
+    expect(await new Response(value).text()).toBe("raw MIME");
   });
   it("continues logging when failed delivery raw cannot be read", async () => {
     const error = new Error("already consumed");
@@ -553,7 +583,7 @@ describe("email() pipeline", () => {
       to: "orders@example.com",
       from: "bounce@shop.example",
       headers: new Headers({ from: "Shop <bounce@shop.example>", subject: "Order shipped" }),
-      rawSize: 1024,
+      rawSize: 8,
       raw: new Blob([new TextEncoder().encode("raw MIME")]).stream(),
       canBeForwarded: true,
       setReject: vi.fn(),
@@ -656,7 +686,7 @@ describe("email() pipeline", () => {
   });
 
   it("persists raw mail and a failed-inbox row after a partial delivery failure", async () => {
-    const put = vi.fn(async (_key: string, _body: ArrayBuffer) => undefined);
+    const put = vi.fn(async (_key: string, _body: ReadableStream<Uint8Array>) => undefined);
     const message = fakeMessage({
       forward: vi.fn(async (email: string) => {
         if (email === "sub@example.com") throw new Error("mailbox unavailable");
@@ -680,7 +710,7 @@ describe("email() pipeline", () => {
   });
 
   it("reports NO_AVAILABLE_DESTINATION when the alias has no verified destinations", async () => {
-    const put = vi.fn(async (_key: string, _body: ArrayBuffer) => undefined);
+    const put = vi.fn(async (_key: string, _body: ReadableStream<Uint8Array>) => undefined);
     const message = fakeMessage();
     await worker.email(message, {
       DB: stubDb({
@@ -765,7 +795,7 @@ describe("email() pipeline", () => {
         }),
       ).rejects.toThrow("FAILED_INBOX_SAVE_FAILED");
       expect(receiveLogInserts()[0]?.bindings).toContain("FORWARD_FAILED,FAILED_INBOX_SAVE_FAILED");
-      expect(put).not.toHaveBeenCalled();
+      expect(put).toHaveBeenCalledTimes(mode === "getter" ? 0 : 1);
       expect(message.forward).toHaveBeenCalledTimes(2);
       consoleError.mockRestore();
     },
@@ -785,7 +815,9 @@ describe("email() pipeline", () => {
         batchFailure: new Error("D1 unavailable"),
       });
       const batch = vi.spyOn(db, "batch");
-      const put = vi.fn(async (_key: string, _body: ArrayBuffer | string) => undefined);
+      const put = vi.fn(
+        async (_key: string, _body: ReadableStream<Uint8Array> | string) => undefined,
+      );
       const outcome = worker.email(message, { DB: db, FAILED_MAILS: r2Stub(put) });
       if (mode === "all") await expect(outcome).rejects.toThrow("D1 unavailable");
       else await expect(outcome).resolves.toBeUndefined();
@@ -827,7 +859,7 @@ describe("email() pipeline", () => {
           alias: { id: "als_orders", localPart: "orders", status: "active" },
           batchFailure: new Error("D1 unavailable"),
         }),
-        FAILED_MAILS: { put, delete: remove } as unknown as R2Bucket,
+        FAILED_MAILS: { ...r2Stub(put), delete: remove } as unknown as R2Bucket,
       }),
     ).rejects.toThrow("recovery unavailable");
     expect(put).toHaveBeenCalledTimes(2);
@@ -855,6 +887,165 @@ describe("email() pipeline", () => {
     expect(message.forward).toHaveBeenCalledTimes(2);
     expect(put).not.toHaveBeenCalled();
     consoleError.mockRestore();
+  });
+
+  it.each([
+    20 * 1024 * 1024 - 1,
+    20 * 1024 * 1024,
+    20 * 1024 * 1024 + 1,
+    25 * 1024 * 1024 - 1,
+    25 * 1024 * 1024,
+  ])("streams failed MIME of %i bytes to R2 without an ArrayBuffer", async (size) => {
+    const arrayBuffer = vi.spyOn(Response.prototype, "arrayBuffer").mockImplementation(() => {
+      throw new Error("MIME must not be buffered");
+    });
+    let remaining = size;
+    const chunk = new Uint8Array(64 * 1024);
+    const raw = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!remaining) {
+          controller.close();
+          return;
+        }
+        const length = Math.min(remaining, chunk.length);
+        controller.enqueue(chunk.subarray(0, length));
+        remaining -= length;
+      },
+    });
+    const message = fakeMessage({
+      rawSize: size,
+      forward: vi.fn(async () => {
+        throw new Error("forward failed");
+      }),
+    });
+    let rawAccesses = 0;
+    Object.defineProperty(message, "raw", {
+      get() {
+        rawAccesses++;
+        // Forward attempts must finish before the single-use stream is exposed.
+        expect(message.forward.mock.settledResults.map((result) => result.type)).toEqual([
+          "rejected",
+          "rejected",
+        ]);
+        return raw;
+      },
+    });
+    const put = vi.fn(async (_key: string, body: ReadableStream<Uint8Array>) => {
+      expect(knownLengths.get(body)).toBe(size);
+    });
+    await worker.email(message, {
+      DB: stubDb({ alias: { id: "als_orders", localPart: "orders", status: "active" } }),
+      FAILED_MAILS: r2Stub(put),
+    });
+    expect(rawAccesses).toBe(1);
+    expect(remaining).toBe(0);
+    expect(raw.locked).toBe(false);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(message.forward).toHaveBeenCalledTimes(2);
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO failed_inbox_items"))).toBe(true);
+  });
+
+  it.each([25 * 1024 * 1024 + 1, -1, Number.NaN, Number.POSITIVE_INFINITY, 1.5])(
+    "propagates invalid failed MIME size %s without reading raw",
+    async (size) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const message = fakeMessage({
+        rawSize: size,
+        forward: vi.fn(async () => {
+          throw new Error("forward failed");
+        }),
+      });
+      const readRaw = vi.fn(() => {
+        throw new Error("must not read raw");
+      });
+      Object.defineProperty(message, "raw", { get: readRaw });
+      const put = vi.fn();
+      await expect(
+        worker.email(message, {
+          DB: stubDb({ alias: { id: "als_orders", localPart: "orders", status: "active" } }),
+          FAILED_MAILS: r2Stub(put),
+        }),
+      ).rejects.toThrow("FAILED_INBOX_SAVE_FAILED");
+      expect(readRaw).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+      expect(receiveLogInserts()[0]?.bindings).toContain("FORWARD_FAILED,FAILED_INBOX_SAVE_FAILED");
+    },
+  );
+
+  it.each([7, 9])(
+    "propagates rawSize mismatch %i instead of saving truncated mail",
+    async (size) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const message = fakeMessage({
+        rawSize: size,
+        forward: vi.fn(async () => {
+          throw new Error("forward failed");
+        }),
+      });
+      await expect(
+        worker.email(message, {
+          DB: stubDb({ alias: { id: "als_orders", localPart: "orders", status: "active" } }),
+          FAILED_MAILS: r2Stub(),
+        }),
+      ).rejects.toThrow("FAILED_INBOX_SAVE_FAILED");
+      expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO failed_inbox_items"))).toBe(
+        false,
+      );
+      expect(message.raw.locked).toBe(false);
+    },
+  );
+
+  it("does not consume a locked single-use raw stream", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const message = fakeMessage({
+      forward: vi.fn(async () => {
+        throw new Error("forward failed");
+      }),
+    });
+    const reader = message.raw.getReader();
+    const put = vi.fn();
+    try {
+      await expect(
+        worker.email(message, {
+          DB: stubDb({ alias: { id: "als_orders", localPart: "orders", status: "active" } }),
+          FAILED_MAILS: r2Stub(put),
+        }),
+      ).rejects.toThrow("FAILED_INBOX_SAVE_FAILED");
+      expect(put).not.toHaveBeenCalled();
+    } finally {
+      reader.releaseLock();
+    }
+  });
+
+  it("cancels the producer after an early R2 failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const cancel = vi.fn();
+    const raw = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1024));
+      },
+      cancel,
+    });
+    const message = fakeMessage({
+      raw,
+      rawSize: 1024 * 1024,
+      forward: vi.fn(async () => {
+        throw new Error("forward failed");
+      }),
+    });
+    const put = vi.fn(async () => {
+      throw new Error("R2 unavailable");
+    });
+    await expect(
+      worker.email(message, {
+        DB: stubDb({ alias: { id: "als_orders", localPart: "orders", status: "active" } }),
+        FAILED_MAILS: r2Stub(put),
+      }),
+    ).rejects.toThrow("FAILED_INBOX_SAVE_FAILED");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(raw.locked).toBe(false);
+    expect(put).toHaveBeenCalledTimes(1);
   });
 
   it("rethrows D1 lookup failures so Cloudflare retries the message", async () => {
@@ -888,5 +1079,22 @@ describe("email() pipeline", () => {
 });
 
 function r2Stub(put: ReturnType<typeof vi.fn> = vi.fn()) {
-  return { put } as unknown as R2Bucket;
+  return {
+    async put(key: string, body: ReadableStream<Uint8Array> | string, options: R2PutOptions) {
+      const result = await put(key, body, options);
+      if (result === null) return null;
+      if (body instanceof ReadableStream) {
+        expect(knownLengths.has(body)).toBe(true);
+        const reader = body.getReader();
+        try {
+          while (!(await reader.read()).done) {
+            /* drain without buffering */
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+      return result;
+    },
+  } as unknown as R2Bucket;
 }

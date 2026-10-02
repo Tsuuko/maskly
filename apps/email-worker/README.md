@@ -5,6 +5,7 @@
 - If R2 succeeds but D1 fails, retain the MIME and attempt **one** recovery sidecar write at `<r2_key>.recovery.json`. It contains the original log/item IDs, routing identity, message metadata and individual delivery results. Do not delete the only preserved body.
 - After a D1 failure, fully failed delivery rejects the handler promise. Partially delivered mail completes **only** if the MIME and recovery sidecar are durable, avoiding replay of successful forwards. If the sidecar also fails, propagate that failure and log the retained MIME key.
 - A D1 logging failure after all forwards succeeded is logged, not propagated: there is no lost delivery to retry.
+- Failed MIME up to the current 25 MiB inbound limit is piped once through `FixedLengthStream(rawSize)` into R2, with no full-body `ArrayBuffer`. Both the pipe and upload are awaited; early upload failures cancel the producer. Length mismatches, locked streams and invalid sizes are preservation failures, not successful drops.
 - No in-handler retries of forwarding, raw reads, R2 writes or D1 batches. A D1 timeout may occur after commit, so replaying the batch could duplicate counters.
 
 ## Recovery and limits
@@ -19,3 +20,5 @@ Platform references:
 - [Email lifecycle](https://developers.cloudflare.com/email-service/concepts/email-lifecycle/): SMTP soft/hard-bounce retry semantics (not an exactly-once Worker guarantee).
 - [D1 batches](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch): transactional batch rollback on statement failure.
 - [R2 put](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/#bucket-method-definitions): durable object storage.
+- [FixedLengthStream](https://developers.cloudflare.com/workers/runtime-apis/streams/transformstream/#fixedlengthstream): known length and too-few/too-many byte errors. [Cloudflare's R2 runtime](https://github.com/cloudflare/workerd/blob/main/src/workerd/api/r2-rpc.c++) requires a known-length source; setting `httpMetadata` is not a substitute.
+- [Inbound limits](https://developers.cloudflare.com/email-service/platform/limits/): 25 MiB maximum. The API exposes raw and forwarding independently but does not explicitly guarantee post-forward raw access. We keep the existing forward-then-raw flow, access raw only once, and propagate access/read failures. Unit tests verify the order with stubs; real SMTP/production verification is deliberately not performed.

@@ -93,17 +93,19 @@ export default {
 export async function rawForFailedDelivery(
   message: Pick<ForwardableEmailMessage, "raw" | "rawSize">,
   delivery: Pick<DeliverySummary, "failures">,
-): Promise<ArrayBuffer | null> {
+): Promise<ReadableStream<Uint8Array> | null> {
   if (!delivery.failures.length) return null;
-  // ponytail: cap instead of streaming; Worker rawSize is bounded by Cloudflare
-  // inbound limits (well under 20MB today), so a size check is enough. Switch to
-  // a streamed R2 put if oversized deliveries ever occur.
-  if (message.rawSize > 20 * 1024 * 1024) {
-    logError("Skipped oversized raw MIME for failed inbox", new Error("raw too large"));
+  // Cloudflare currently accepts inbound messages up to and including 25 MiB.
+  if (
+    !Number.isSafeInteger(message.rawSize) ||
+    message.rawSize < 0 ||
+    message.rawSize > 25 * 1024 * 1024
+  ) {
+    logError("Cannot persist failed-delivery MIME", new Error("Invalid raw size"));
     return null;
   }
   try {
-    return await new Response(message.raw).arrayBuffer();
+    return message.raw;
   } catch (error) {
     logError("Failed to read raw MIME after delivery failure", error);
     return null;
