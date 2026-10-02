@@ -15,9 +15,9 @@
   },
   "dependencies": {
     "@maskly/shared": "workspace:*",
-    "hono": "4.12.34",
+    "hono": "4.13.7",
     "postal-mime": "2.7.5",
-    "sanitize-html": "2.17.6"
+    "sanitize-html": "2.17.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
