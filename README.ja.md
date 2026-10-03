@@ -24,6 +24,18 @@ pnpm --filter @maskly/web dev
 
 開発環境のWebアプリは、デフォルトでMSWのAPIモックを使用するため、App Workerなしでも起動できます。実際のWorker APIを使用する場合は、`apps/web/.env.local`で`VITE_API_MOCKING=false`を設定してください。本番ビルドでは、`apps/web/.env.production`によってAPIモックがデフォルトで無効になります。
 
+## URLからサイトエイリアスを作成
+
+masklyのホストで`/aliases?siteUrl=<URLエンコードしたHTTP(S)のURL>`を開くと、確認操作なしで新しいエイリアスを作成します。
+
+```text
+/aliases?siteUrl=https%3A%2F%2Fexample.com
+```
+
+生成モードは**Site + random**です。サイト名・ラベルをURLから算出し、ドメイン・認証済み転送先・サイト用ランダム文字数・連番にはデフォルト設定を使います。完了ダイアログからコピー・削除ができます。必要な設定がない場合やリクエストに失敗した場合は、修正可能なフォームを表示し、自動再試行はしません。
+
+再読み込みや戻る操作による再実行を防ぐため、作成前に`siteUrl`をURLから取り除きます。元のクエリ付きリンクを再度開くと、同じサイトでも別のエイリアスを作成します。指定サイトへの通信は行いません。
+
 ## 本番環境のセットアップ
 
 masklyは2つのCloudflare Workerを使用します。

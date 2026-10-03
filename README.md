@@ -24,6 +24,18 @@ pnpm --filter @maskly/web dev
 
 The Web app uses MSW API mocks by default in development, so it can also run without the App Worker. Set `VITE_API_MOCKING=false` in `apps/web/.env.local` to use the real Worker API. Production builds disable API mocking by default through `apps/web/.env.production`.
 
+## Create a site alias from a URL
+
+Open `/aliases?siteUrl=<URL-encoded HTTP(S) URL>` on your maskly host to create a new alias automatically, without a confirmation step:
+
+```text
+/aliases?siteUrl=https%3A%2F%2Fexample.com
+```
+
+This uses **Site + random**, derives the site name and label from the URL, and applies your default domain, verified destination, site-random length, and numbering setting. The completion dialog lets you copy or delete the alias. Missing defaults or a failed request leave an editable form; creation is not retried automatically.
+
+The `siteUrl` parameter is removed before creation to prevent replay on reload or back navigation. Opening the original link again creates another alias, even for the same site. The supplied site is not fetched.
+
 ## Production setup
 
 maskly uses two Cloudflare Workers:

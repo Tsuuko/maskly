@@ -3,8 +3,8 @@ import type { Alias, AliasStatus, GenerationMode, Settings } from "@maskly/share
 import { ArchiveRestore, Download, Filter, Hash, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, download, query } from "../api.js";
 import {
   Badge,
@@ -34,7 +34,27 @@ export function AliasesPage() {
   const [q, setQ] = useState("");
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
-  const [editing, setEditing] = useState<Alias | "new" | null>(null);
+  const [editing, setEditing] = useState<{
+    alias: Alias | null;
+    autoCreateUrl?: string;
+    key?: string;
+  } | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const handledLocation = useRef<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const siteUrl = params.get("siteUrl");
+    if (siteUrl === null || handledLocation.current === location.key) return;
+    handledLocation.current = location.key;
+    params.delete("siteUrl");
+    // Consume the trigger before loading settings so reload/back cannot replay it.
+    void navigate(
+      { pathname: location.pathname, search: params.toString(), hash: location.hash },
+      { replace: true },
+    );
+    setEditing({ alias: null, autoCreateUrl: siteUrl, key: location.key });
+  }, [location, navigate]);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const { selected, setSelected, arm, click, band, armed } = useTableSelection(tableWrapRef);
   const queryClient = useQueryClient();
@@ -183,7 +203,11 @@ export function AliasesPage() {
             <Download size={17} />
             Export
           </button>
-          <button type="button" className="button primary" onClick={() => setEditing("new")}>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => setEditing({ alias: null })}
+          >
             <Plus size={17} />
             Create alias
           </button>
@@ -322,7 +346,7 @@ export function AliasesPage() {
                         onStartDrag={(event) => arm(event, alias.id)}
                         onCopy={copyAlias}
                         onMutate={mutate}
-                        onEdit={setEditing}
+                        onEdit={(alias) => setEditing({ alias })}
                       />
                     </div>
                   );
@@ -339,7 +363,9 @@ export function AliasesPage() {
       )}
       {editing ? (
         <AliasDialog
-          alias={editing === "new" ? null : editing}
+          key={editing.key}
+          alias={editing.alias}
+          autoCreateUrl={editing.autoCreateUrl ?? null}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             await queryClient.invalidateQueries({ queryKey: ["aliases"] });
@@ -463,6 +489,7 @@ export function AliasDialog({
   initialMode = null,
   initialLocalPart = "",
   initialDomain = "",
+  autoCreateUrl = null,
 }: {
   alias: Alias | null;
   onClose: () => void;
@@ -471,6 +498,7 @@ export function AliasDialog({
   initialMode?: GenerationMode | null;
   initialLocalPart?: string;
   initialDomain?: string;
+  autoCreateUrl?: string | null;
 }) {
   const settingsQuery = useQuery({
     queryKey: ["settings"],
@@ -481,17 +509,21 @@ export function AliasDialog({
   const error = settingsQuery.error ?? formError;
   const setError = setFormError;
   const [saving, setSaving] = useState(false);
+  const [autoCreating, setAutoCreating] = useState(autoCreateUrl !== null);
+  const autoCreateStarted = useRef(false);
   const [createdAlias, setCreatedAlias] = useState<Alias | null>(null);
   const [copied, setCopied] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [mode, setMode] = useState<GenerationMode>(
-    alias?.generationMode ?? initialMode ?? "site_random",
+    alias?.generationMode ??
+      (autoCreateUrl !== null ? "site_random" : initialMode) ??
+      "site_random",
   );
   const [siteName, setSiteName] = useState(alias?.siteKey?.split(".")[0] ?? "");
   const [localPart, setLocalPart] = useState(alias?.localPart ?? initialLocalPart);
   const [randomLength, setRandomLength] = useState(alias?.randomLength ?? 6);
   const [label, setLabel] = useState(alias?.label ?? "");
-  const [siteUrl, setSiteUrl] = useState(alias?.siteUrl ?? "");
+  const [siteUrl, setSiteUrl] = useState(alias?.siteUrl ?? autoCreateUrl ?? "");
   const [note, setNote] = useState(alias?.note ?? "");
   const [destinationIds, setDestinationIds] = useState<string[]>(alias?.destinationIds ?? []);
   const [blockedSubjectPatterns, setBlockedSubjectPatterns] = useState<string[]>(
@@ -503,14 +535,13 @@ export function AliasDialog({
   const [labelTouched, setLabelTouched] = useState(!!alias?.label);
   useEffect(() => {
     if (!settings || alias) return;
+    const defaultMode =
+      autoCreateUrl !== null ? "site_random" : (initialMode ?? settings.defaultGenerationMode);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize async settings-dependent form defaults
-    if (initialMode) setMode(initialMode);
-    else setMode(settings.defaultGenerationMode);
+    setMode(defaultMode);
     if (initialLocalPart) setLocalPart(initialLocalPart);
     setRandomLength(
-      settings.defaultGenerationMode === "random"
-        ? settings.defaultRandomLength
-        : settings.defaultSiteRandomLength,
+      defaultMode === "random" ? settings.defaultRandomLength : settings.defaultSiteRandomLength,
     );
     setUseNextNumber(settings.defaultIncrementalPrefix);
     if (settings.defaultDestinationId) setDestinationIds([settings.defaultDestinationId]);
@@ -518,7 +549,7 @@ export function AliasDialog({
       const defaultDomain = settings.domains.find((item) => item.isDefault) ?? settings.domains[0];
       if (defaultDomain) setDomain(defaultDomain.domain);
     }
-  }, [alias, initialDomain, initialLocalPart, initialMode, settings]);
+  }, [alias, autoCreateUrl, initialDomain, initialLocalPart, initialMode, settings]);
   function handleSiteUrlChange(nextUrl: string) {
     setSiteUrl(nextUrl);
     // When Site name / Label have not been manually edited, derive sensible
@@ -532,12 +563,95 @@ export function AliasDialog({
       }
     });
   }
+  const save = useCallback(
+    async (body: Record<string, unknown>) => {
+      setSaving(true);
+      setError(undefined);
+      try {
+        const saved = await api<Alias>(alias ? `/aliases/${alias.id}` : "/aliases", {
+          method: alias ? "PATCH" : "POST",
+          body: JSON.stringify(body),
+        });
+        if (alias) onClose();
+        else setCreatedAlias(saved);
+        await onSaved();
+      } catch (value) {
+        setError(value);
+      } finally {
+        setSaving(false);
+        setAutoCreating(false);
+      }
+    },
+    [alias, onClose, onSaved, setError],
+  );
+  useEffect(() => {
+    if (alias || autoCreateUrl === null || autoCreateStarted.current) return;
+    if (settingsQuery.error) {
+      autoCreateStarted.current = true;
+      setAutoCreating(false);
+      return;
+    }
+    if (!settings) return;
+    let cancelled = false;
+    async function createFromUrl(requestedUrl: string, defaults: Settings) {
+      try {
+        const url = new URL(requestedUrl);
+        if (url.protocol !== "http:" && url.protocol !== "https:") {
+          throw new Error("Site URL must use HTTP or HTTPS.");
+        }
+        if (url.username || url.password) {
+          throw new Error("Site URL must not contain credentials.");
+        }
+        const { siteKeyFromUrlSync } = await import("@maskly/shared/site-key");
+        if (cancelled || autoCreateStarted.current) return;
+        const name = siteLabelFromKey(siteKeyFromUrlSync(url.href));
+        setSiteName(name);
+        setLabel(name);
+        setSiteUrl(url.href);
+        const defaultDomain = defaults.domains.find((item) => item.isDefault);
+        if (!defaultDomain?.verified) {
+          throw new Error(
+            "A verified default domain is required. Choose a domain to create the alias.",
+          );
+        }
+        const destination = defaults.destinations.find(
+          (item) => item.id === defaults.defaultDestinationId,
+        );
+        if (destination?.status !== "verified") {
+          throw new Error(
+            "A verified default destination is required. Choose a destination to create the alias.",
+          );
+        }
+        // Claim the attempt after async preparation; StrictMode cleanup cancels only preparation.
+        autoCreateStarted.current = true;
+        await save({
+          generationMode: "site_random",
+          siteName: name,
+          label: name,
+          siteUrl: url.href,
+          domain: defaultDomain.domain,
+          destinationIds: [destination.id],
+          randomLength: defaults.defaultSiteRandomLength,
+          incrementalPrefix: defaults.defaultIncrementalPrefix,
+          note: "",
+          blockedSubjectPatterns: [],
+        });
+      } catch (value) {
+        if (cancelled) return;
+        autoCreateStarted.current = true;
+        setError(value);
+        setAutoCreating(false);
+      }
+    }
+    void createFromUrl(autoCreateUrl, settings);
+    return () => {
+      cancelled = true;
+    };
+  }, [alias, autoCreateUrl, save, setError, settings, settingsQuery.error]);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setSaving(true);
-    setError(undefined);
-    try {
-      const body = alias
+    await save(
+      alias
         ? { label, siteUrl, note, destinationIds, blockedSubjectPatterns }
         : {
             generationMode: mode,
@@ -551,19 +665,8 @@ export function AliasDialog({
             siteUrl,
             note,
             blockedSubjectPatterns,
-          };
-      const saved = await api<Alias>(alias ? `/aliases/${alias.id}` : "/aliases", {
-        method: alias ? "PATCH" : "POST",
-        body: JSON.stringify(body),
-      });
-      if (alias) onClose();
-      else setCreatedAlias(saved);
-      await onSaved();
-    } catch (value) {
-      setError(value);
-    } finally {
-      setSaving(false);
-    }
+          },
+    );
   }
   if (createdAlias) {
     const createdAddress = createdAlias.fullAddress;
@@ -620,6 +723,15 @@ export function AliasDialog({
               Close
             </button>
           </footer>
+        </div>
+      </Dialog>
+    );
+  }
+  if (autoCreating) {
+    return (
+      <Dialog title="Creating alias" onClose={onClose}>
+        <div className="form">
+          <Loading />
         </div>
       </Dialog>
     );
