@@ -246,7 +246,8 @@ h2 {
   border-radius: 6px;
   background: #f9fbfa;
 }
-.alias-editor label {
+.alias-editor label,
+.options label {
   display: grid;
   gap: 5px;
   color: #4d5b53;
@@ -305,13 +306,6 @@ h2 {
   gap: 11px;
   margin-top: 16px;
 }
-.options label {
-  display: grid;
-  gap: 5px;
-  color: #4d5b53;
-  font-size: 12px;
-  font-weight: 700;
-}
 .options input {
   min-height: 34px;
   padding: 7px;
@@ -332,11 +326,7 @@ footer button {
   color: #46534c;
   background: white;
 }
-footer .primary {
-  border-color: #087653;
-  color: white;
-  background: #087653;
-}
+footer .primary,
 .edit-actions .primary {
   border-color: #087653;
   color: white;
