@@ -283,7 +283,6 @@ export function LogsPage() {
           initialDomain={creating.rcptTo.split("@")[1] ?? ""}
           onClose={() => setCreating(null)}
           onSaved={async () => {
-            setCreating(null);
             await queryClient.invalidateQueries({ queryKey: ["receive-logs"] });
           }}
         />

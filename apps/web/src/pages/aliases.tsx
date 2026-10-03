@@ -342,7 +342,6 @@ export function AliasesPage() {
           alias={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={async () => {
-            setEditing(null);
             await queryClient.invalidateQueries({ queryKey: ["aliases"] });
           }}
         />
@@ -482,6 +481,9 @@ export function AliasDialog({
   const error = settingsQuery.error ?? formError;
   const setError = setFormError;
   const [saving, setSaving] = useState(false);
+  const [createdAlias, setCreatedAlias] = useState<Alias | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [mode, setMode] = useState<GenerationMode>(
     alias?.generationMode ?? initialMode ?? "site_random",
   );
@@ -550,16 +552,77 @@ export function AliasDialog({
             note,
             blockedSubjectPatterns,
           };
-      await api(alias ? `/aliases/${alias.id}` : "/aliases", {
+      const saved = await api<Alias>(alias ? `/aliases/${alias.id}` : "/aliases", {
         method: alias ? "PATCH" : "POST",
         body: JSON.stringify(body),
       });
+      if (alias) onClose();
+      else setCreatedAlias(saved);
       await onSaved();
     } catch (value) {
       setError(value);
     } finally {
       setSaving(false);
     }
+  }
+  if (createdAlias) {
+    const createdAddress = createdAlias.fullAddress;
+    return (
+      <Dialog title="Alias created" onClose={onClose}>
+        <div className="form alias-created">
+          <p>Your alias is ready to use.</p>
+          <button
+            type="button"
+            className="alias-created-address"
+            title="Copy address"
+            aria-describedby="alias-copy-status"
+            autoFocus
+            onClick={async () => {
+              setError(undefined);
+              try {
+                await navigator.clipboard.writeText(createdAddress);
+                setCopied(true);
+              } catch {
+                setCopied(false);
+                setError(new Error("Could not copy the address. Select it and copy it manually."));
+              }
+            }}
+          >
+            {createdAddress}
+          </button>
+          <output id="alias-copy-status" className="alias-copy-status">
+            {copied ? "Copied!" : "Tap the address to copy"}
+          </output>
+          {error ? <ErrorNotice error={error} /> : null}
+          <footer className="dialog-actions">
+            <button
+              type="button"
+              className="button ghost danger-text"
+              disabled={deleting}
+              onClick={async () => {
+                setDeleting(true);
+                setError(undefined);
+                try {
+                  await api(`/aliases/${createdAlias.id}`, { method: "DELETE" });
+                  onClose();
+                  await onSaved();
+                } catch (value) {
+                  setError(value);
+                } finally {
+                  setDeleting(false);
+                }
+              }}
+            >
+              <Trash2 size={16} />
+              {deleting ? "Deleting…" : "Delete"}
+            </button>
+            <button type="button" className="button secondary" onClick={onClose}>
+              Close
+            </button>
+          </footer>
+        </div>
+      </Dialog>
+    );
   }
   return (
     <Dialog title={alias ? "Edit alias" : "Create alias"} onClose={onClose}>

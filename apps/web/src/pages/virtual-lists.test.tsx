@@ -1,6 +1,6 @@
 import type { Alias, FailedInboxItem, NumberingSite } from "@maskly/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -116,6 +116,7 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 it("renders aliases and loads the next page", async () => {
@@ -134,6 +135,115 @@ it("renders aliases and loads the next page", async () => {
   expect(await screen.findByText(second.fullAddress)).toBeTruthy();
 });
 
+it("shows the created address until dismissed, supports copying and deletion, and leaves edits unchanged", async () => {
+  const alias = makeAlias("created", "generated-address");
+  let items: Alias[] = [];
+  const save = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Could not create alias"))
+    .mockResolvedValue(alias);
+  const remove = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Could not delete alias"))
+    .mockResolvedValue(undefined);
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (path === "/settings") {
+      return {
+        domains: [{ domain: "example.test", isDefault: true }],
+        destinations: alias.destinations,
+        defaultDestinationId: "destination",
+        defaultGenerationMode: "random",
+        defaultRandomLength: 12,
+        defaultIncrementalPrefix: false,
+      };
+    }
+    if (init?.method === "POST" || init?.method === "PATCH") {
+      const result = await save();
+      items = [alias];
+      return result;
+    }
+    if (init?.method === "DELETE") {
+      expect(path).toBe(`/aliases/${alias.id}`);
+      await remove();
+      items = [];
+      return undefined;
+    }
+    return { items, page: 1, total: items.length, totalPages: 1 };
+  });
+  const writeText = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Permission denied"))
+    .mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+
+  renderPage(<AliasesPage />);
+  await screen.findByText("No aliases here");
+  fireEvent.click(screen.getByRole("button", { name: "Create alias" }));
+  const form = within(screen.getByRole("dialog", { name: "Create alias" }));
+  await waitFor(() =>
+    expect((form.getByRole("button", { name: "Create alias" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    ),
+  );
+  fireEvent.click(form.getByRole("button", { name: "Create alias" }));
+  expect(await form.findByText("Could not create alias")).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "Alias created" })).toBeNull();
+
+  fireEvent.click(form.getByRole("button", { name: "Create alias" }));
+  const completed = within(await screen.findByRole("dialog", { name: "Alias created" }));
+  const address = completed.getByRole("button", { name: alias.fullAddress });
+  await waitFor(() =>
+    expect(screen.getAllByRole("button", { name: alias.fullAddress })).toHaveLength(2),
+  );
+  expect(completed.getByRole("status").textContent).toBe("Tap the address to copy");
+  expect(writeText).not.toHaveBeenCalled();
+  fireEvent.click(address);
+  expect(
+    await completed.findByText("Could not copy the address. Select it and copy it manually."),
+  ).toBeTruthy();
+  expect(completed.getByRole("status").textContent).toBe("Tap the address to copy");
+  fireEvent.click(address);
+  expect(await completed.findByText("Copied!")).toBeTruthy();
+  expect(address.textContent).toBe(alias.fullAddress);
+  expect(writeText).toHaveBeenLastCalledWith(alias.fullAddress);
+  expect(
+    completed.queryByText("Could not copy the address. Select it and copy it manually."),
+  ).toBeNull();
+  const pendingCopy = Promise.withResolvers<void>();
+  writeText.mockReturnValueOnce(pendingCopy.promise);
+  fireEvent.click(address);
+  expect(completed.getByRole("status").textContent).toBe("Copied!");
+  expect(address.textContent).toBe(alias.fullAddress);
+  expect(writeText).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    pendingCopy.resolve();
+    await pendingCopy.promise;
+  });
+  expect(completed.getByRole("status").textContent).toBe("Copied!");
+  writeText.mockRejectedValueOnce(new Error("Permission denied"));
+  fireEvent.click(address);
+  expect(await completed.findByText("Tap the address to copy")).toBeTruthy();
+  fireEvent.click(completed.getAllByRole("button", { name: "Close" }).at(-1)!);
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Create alias" }));
+  expect(screen.getByRole("dialog", { name: "Create alias" })).toBeTruthy();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create alias" }));
+  const created = within(await screen.findByRole("dialog", { name: "Alias created" }));
+  fireEvent.click(created.getByRole("button", { name: "Delete" }));
+  expect((created.getByRole("button", { name: "Deleting…" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  expect(await created.findByText("Could not delete alias")).toBeTruthy();
+  expect(created.getByRole("button", { name: alias.fullAddress })).toBeTruthy();
+  fireEvent.click(created.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(await screen.findByText("No aliases here")).toBeTruthy();
+  expect(remove).toHaveBeenCalledTimes(2);
+});
 it("renders failed inbox items and loads the next page", async () => {
   const first = makeFailedItem("failed-first");
   const second = makeFailedItem("failed-second");
