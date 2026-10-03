@@ -124,7 +124,7 @@ CHROME_EXTENSION_ORIGIN=chrome-extension://your-extension-id
 
 アカウントIDはCloudflareのアカウント概要から確認できます。ローカルからデプロイする場合、ルートの`.env`にある値がターミナルから継承した環境変数より優先されます。GitHub Actionsでは`.env`が存在しないため、Actionsの環境変数が使用されます。
 
-コミット済みのWorker設定には、意図的にプレースホルダーのアカウント情報が入っています。ルートのデプロイコマンドは`.env`からGit管理外の`.wrangler.generated.json`を生成します。本番環境では、パッケージ単位の`deploy`や`db:migrate:remote`ではなく、必ずルートのデプロイコマンドを使用してください。
+コミット済みのWorker設定には、意図的にプレースホルダーのアカウント情報が入っています。ルートのデプロイコマンドは`.env`からGit管理外の`.wrangler.generated.json`を生成します。本番環境へのデプロイには、必ずこれらのルートコマンドを使用してください。
 
 ### 5. 順番にデプロイする
 

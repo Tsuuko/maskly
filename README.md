@@ -125,7 +125,7 @@ CHROME_EXTENSION_ORIGIN=chrome-extension://your-extension-id
 
 The account ID is available on the Cloudflare account overview. For local deployment, `.env` values take precedence over variables inherited from the terminal. GitHub Actions uses its environment because `.env` is absent there.
 
-The checked-in Worker configs intentionally contain placeholder account values. The root deployment commands generate ignored `.wrangler.generated.json` files from `.env`; use those commands for production instead of the package-level `deploy` or `db:migrate:remote` scripts.
+The checked-in Worker configs intentionally contain placeholder account values. The root deployment commands generate ignored `.wrangler.generated.json` files from `.env`; always use those root commands for production deployment.
 
 ### 5. Deploy in order
 
