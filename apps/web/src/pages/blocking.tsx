@@ -254,10 +254,6 @@ export function BlockingPage() {
     }
   }
 
-  const globalRuleCount =
-    currentSettings.blockedSenderAddresses.length +
-    currentSettings.blockedSenderDomains.length +
-    currentSettings.allBlockedSubjectPatterns.length;
   let description = "Reject matching mail only for the selected alias.";
   if (scope === "all")
     description = "Reject matching mail for every alias and every unregistered recipient.";
@@ -390,7 +386,7 @@ export function BlockingPage() {
               onAdd={addRule}
               onRemove={removeRule}
               busy={busy}
-              effectiveRuleCount={globalRuleCount + currentRules.length}
+              effectiveRuleCount={allCount + currentRules.length}
             />
           </div>
         ) : (
@@ -407,7 +403,7 @@ export function BlockingPage() {
             onRemove={removeRule}
             busy={busy}
             {...(scope === "unregistered"
-              ? { effectiveRuleCount: globalRuleCount + currentRules.length }
+              ? { effectiveRuleCount: allCount + currentRules.length }
               : {})}
           />
         )}
@@ -422,7 +418,7 @@ export function BlockingPage() {
           </div>
         ) : null}
       </section>
-      <p className="muted">{globalRuleCount} global rules apply before narrower scope rules.</p>
+      <p className="muted">{allCount} global rules apply before narrower scope rules.</p>
     </section>
   );
 }

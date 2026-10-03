@@ -129,7 +129,6 @@ export function FailedInboxPage() {
     }
   }
   function toggleAll() {
-    if (!data) return;
     const allSelected = data.items.length > 0 && data.items.every((item) => selected.has(item.id));
     setSelected(allSelected ? new Set() : new Set(data.items.map((item) => item.id)));
   }

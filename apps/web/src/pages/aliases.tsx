@@ -144,7 +144,6 @@ export function AliasesPage() {
     }
   }
   function toggleAll() {
-    if (!data) return;
     const allSelected =
       data.items.length > 0 && data.items.every((alias) => selected.has(alias.id));
     setSelected(allSelected ? new Set() : new Set(data.items.map((alias) => alias.id)));
@@ -236,7 +235,6 @@ export function AliasesPage() {
               <button
                 type="button"
                 className="button ghost"
-                disabled={!data}
                 onClick={() => void bulkSetStatus(status === "active" ? "disabled" : "active")}
               >
                 <Power size={16} />
@@ -246,7 +244,6 @@ export function AliasesPage() {
             <button
               type="button"
               className="button ghost danger-text"
-              disabled={!data}
               onClick={() => void bulkDelete()}
             >
               <Trash2 size={16} />

@@ -539,10 +539,6 @@ td small {
   background: #fde7e4;
   color: #9f251b;
 }
-.badge-info {
-  background: #e3f0fa;
-  color: #285f88;
-}
 .notice {
   display: flex;
   align-items: center;
@@ -601,10 +597,6 @@ td small {
   to {
     transform: rotate(360deg);
   }
-}
-.expanded-row td {
-  padding: 0 52px 15px;
-  background: #fbfcfb;
 }
 .delivery-list {
   display: grid;
@@ -731,10 +723,6 @@ textarea:focus,
 select:focus {
   border-color: #49a786;
   box-shadow: 0 0 0 3px #22a87918;
-}
-.input-error {
-  border-color: #d44638;
-  box-shadow: 0 0 0 3px #d4463818;
 }
 textarea {
   resize: vertical;
@@ -1009,11 +997,6 @@ textarea {
   font-size: 12px;
   font-weight: 800;
   white-space: nowrap;
-}
-.numbering-no-results {
-  margin: 18px 4px 4px;
-  color: var(--muted);
-  font-size: 13px;
 }
 .numbering-detail {
   padding: 26px;
@@ -1501,22 +1484,17 @@ summary {
   }
   .app-shell > aside {
     position: fixed;
-    top: 0;
     bottom: 0;
     left: 0;
     z-index: 50;
     width: 264px;
     height: 100%;
-    padding: 24px 14px 18px;
     transform: translateX(-100%);
     transition: transform 0.18s ease;
-    display: flex;
-    flex-direction: column;
   }
   .app-shell > aside.open {
     transform: translateX(0);
   }
-  .brand,
   .sidebar-foot {
     display: flex;
   }
@@ -1530,15 +1508,6 @@ summary {
   nav a {
     flex-direction: row;
     justify-content: flex-start;
-    gap: 11px;
-    padding: 10px 12px;
-    font-size: 14px;
-  }
-  .nav-external-icon {
-    margin-left: auto;
-  }
-  nav a.active {
-    box-shadow: inset 3px 0 #32b88a;
   }
   .page {
     padding: 24px 18px 40px;
@@ -1550,9 +1519,6 @@ summary {
   }
   .numbering-layout {
     grid-template-columns: 1fr;
-  }
-  .numbering-site-list {
-    max-height: none;
   }
   .blocking-alias-layout {
     grid-template-columns: 1fr;
