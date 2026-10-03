@@ -108,6 +108,9 @@ it("names all page fields without nesting labels or combining controls under a l
   const mode = within(screen.getByRole("group", { name: "Generation mode" }));
   expect(mode.getByRole("button", { name: "Site + random" })).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Site name" })).toBeTruthy();
+  expect(
+    screen.getByRole("textbox", { name: "Site name" }).closest(".field")?.nextElementSibling,
+  ).toBe(screen.getByRole("textbox", { name: "Site URL" }).closest(".field"));
   expect(screen.getByRole("spinbutton", { name: "Random length" })).toBeTruthy();
   expect(
     within(screen.getByRole("group", { name: "Numbering" })).getByLabelText("Use next number"),

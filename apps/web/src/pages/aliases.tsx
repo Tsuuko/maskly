@@ -675,6 +675,14 @@ export function AliasDialog({
                 />
               </Field>
             ) : null}
+            <Field label="Site URL">
+              <input
+                type="url"
+                value={siteUrl}
+                onChange={(e) => handleSiteUrlChange(e.target.value)}
+                placeholder="https://example.com"
+              />
+            </Field>
             {mode === "manual" ? (
               <Field label="Local part">
                 <input
@@ -748,14 +756,16 @@ export function AliasDialog({
             }}
           />
         </Field>
-        <Field label="Site URL">
-          <input
-            type="url"
-            value={siteUrl}
-            onChange={(e) => handleSiteUrlChange(e.target.value)}
-            placeholder="https://example.com"
-          />
-        </Field>
+        {alias ? (
+          <Field label="Site URL">
+            <input
+              type="url"
+              value={siteUrl}
+              onChange={(e) => handleSiteUrlChange(e.target.value)}
+              placeholder="https://example.com"
+            />
+          </Field>
+        ) : null}
         <Field label="Note">
           <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
