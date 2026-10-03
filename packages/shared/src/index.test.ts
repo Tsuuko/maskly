@@ -8,6 +8,7 @@ import {
   normalizeLocalPart,
   normalizeSubjectPattern,
   parseJsonArray,
+  validateAliasCreation,
   validateBlockedSenderAddress,
   validateBlockedSenderDomain,
   validateLocalPart,
@@ -26,6 +27,24 @@ describe("shared alias rules", () => {
   });
   it("allows up to 1,000 blocked senders per type", () => {
     expect(MAX_BLOCKED_SENDERS_PER_TYPE).toBe(1_000);
+  });
+  it.each([
+    [Array.from({ length: MAX_BLOCKED_SENDERS_PER_TYPE }, (_, index) => `pattern-${index}`)],
+    [Array<string>(MAX_BLOCKED_SENDERS_PER_TYPE).fill("newsletter")],
+    [Array<string>(MAX_BLOCKED_SENDERS_PER_TYPE).fill(" \t ")],
+  ])("bounds raw subject patterns before deduplication and filtering", (patterns) => {
+    const body = {
+      generationMode: "random",
+      destinationIds: ["destination"],
+      blockedSubjectPatterns: patterns,
+    };
+    expect(validateAliasCreation(body, siteKeyFromUrlSync)).toHaveProperty("input");
+    expect(
+      validateAliasCreation(
+        { ...body, blockedSubjectPatterns: [...patterns, patterns[0]] },
+        siteKeyFromUrlSync,
+      ),
+    ).toMatchObject({ error: { status: 400, code: "TOO_MANY_BLOCKED_SENDERS" } });
   });
 
   it("normalizes and validates local parts", () => {

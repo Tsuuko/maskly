@@ -372,12 +372,6 @@ export function validateAliasCreation(
   const blockedSubjectPatterns = [...new Set(rawPatterns)]
     .map(normalizeSubjectPattern)
     .filter(Boolean);
-  if (blockedSubjectPatterns.length > MAX_BLOCKED_SENDERS_PER_TYPE)
-    return err(
-      400,
-      "TOO_MANY_BLOCKED_SENDERS",
-      `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} subject patterns are allowed.`,
-    );
   for (const value of blockedSubjectPatterns) {
     const error = validateSubjectPattern(value);
     if (error) return err(400, "INVALID_BLOCKED_SUBJECT", `${value}: ${error}`);
