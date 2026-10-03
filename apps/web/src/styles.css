@@ -698,6 +698,14 @@ select {
   background: white;
   outline: 0;
 }
+@media (any-pointer: coarse) {
+  /* Keep iOS Safari from zooming on focus without disabling pinch zoom. */
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
 input[type="checkbox"],
 input[type="radio"] {
   width: 16px;
