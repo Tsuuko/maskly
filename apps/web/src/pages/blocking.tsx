@@ -47,10 +47,10 @@ export function BlockingPage() {
   });
   const [aliasQuery, setAliasQuery] = useState("");
   const aliasesQuery = useInfiniteQuery({
-    queryKey: ["aliases", "active", aliasQuery],
+    queryKey: ["aliases", "active", "local-part", aliasQuery],
     queryFn: ({ pageParam, signal }) =>
       api<AliasPage>(
-        `/aliases${query({ status: "active", limit: 100, page: pageParam, q: aliasQuery })}`,
+        `/aliases${query({ status: "active", limit: 100, page: pageParam, local_part: aliasQuery })}`,
         { signal },
       ),
     initialPageParam: 1,

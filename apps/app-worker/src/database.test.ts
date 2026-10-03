@@ -47,6 +47,56 @@ function database() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("filters alias local parts before pagination without matching destinations or metadata", async () => {
+  const { sqlite, env } = database();
+  try {
+    sqlite.exec(`
+      INSERT INTO destinations(id,email,status,last_synced_at)
+      VALUES('d','tsuuko@example.com','verified','2026-01-01');
+      INSERT INTO aliases(id,local_part,domain,generation_mode,label,site_url,note,status,created_at) VALUES
+        ('unrelated','shop','tsuuko.dev','manual','tsuuko','https://tsuuko.dev','tsuuko','active','2026-01-03'),
+        ('first','tsuuko','example.com','manual',NULL,NULL,NULL,'active','2026-01-02'),
+        ('second','shop_tsuuko','example.com','manual',NULL,NULL,NULL,'active','2026-01-01'),
+        ('disabled','tsuuko-disabled','example.com','manual',NULL,NULL,NULL,'disabled','2026-01-04');
+      INSERT INTO alias_destinations(alias_id,destination_id) SELECT id,'d' FROM aliases;
+    `);
+    for (const [page, id] of [
+      [1, "first"],
+      [2, "second"],
+    ] as const) {
+      const response = await app.request(
+        `/api/aliases?status=active&local_part=%20TSUUKO%20&limit=1&page=${page}`,
+        {},
+        env,
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: { items: [{ id }], total: 2, totalPages: 2, page },
+      });
+    }
+    for (const [term, ids] of [
+      ["_", ["second"]],
+      ["%", []],
+      ["missing", []],
+    ] as const) {
+      const response = await app.request(
+        `/api/aliases?local_part=${encodeURIComponent(term)}`,
+        {},
+        env,
+      );
+      expect(await response.json()).toMatchObject({
+        data: { items: ids.map((id) => ({ id })), total: ids.length },
+      });
+    }
+    for (const search of ["local_part=%20", "q=tsuuko"]) {
+      const response = await app.request(`/api/aliases?${search}`, {}, env);
+      expect(await response.json()).toMatchObject({ data: { total: 3 } });
+    }
+  } finally {
+    sqlite.close();
+  }
+});
+
 describe("blocked sender domain persistence", () => {
   it.each(["/api/blocking", "/api/settings"])(
     "validates and stores the same canonical domain through %s",

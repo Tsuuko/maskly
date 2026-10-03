@@ -532,10 +532,12 @@ export const handlers = [
     if (!statuses.length)
       return fail(400, "INVALID_STATUS", "At least one valid status is required.");
     const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
+    const localPart = url.searchParams.get("local_part")?.trim().toLowerCase();
     const siteKey = url.searchParams.get("site_key");
     const destinationId = url.searchParams.get("destination_id");
     const aliases = mockState.aliases
       .filter((alias) => statuses.includes(alias.status))
+      .filter((alias) => !localPart || alias.localPart.toLowerCase().includes(localPart))
       .filter((alias) => !siteKey || alias.siteKey === siteKey)
       .filter((alias) => !destinationId || alias.destinationIds.includes(destinationId))
       .filter(

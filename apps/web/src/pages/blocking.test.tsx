@@ -95,6 +95,41 @@ it("shows an alias load error after blocking settings load", async () => {
   await screen.findByText("Could not load aliases.");
 });
 
+it("searches alias local parts and resets pagination when the search changes", async () => {
+  const settings: BlockingSettings = {
+    blockedSenderAddresses: [],
+    blockedSenderDomains: [],
+    blockedSubjectPatterns: [],
+    allBlockedSubjectPatterns: [],
+  };
+  const match = makeAlias("als_match", "tsuuko");
+  const unrelated = makeAlias("als_shop", "shop");
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === "/blocking") return settings;
+    const params = new URL(path, "https://maskly.test").searchParams;
+    const searching = params.has("local_part");
+    const page = Number(params.get("page"));
+    return {
+      items: searching ? [match] : page === 1 ? [unrelated] : [],
+      page,
+      totalPages: searching ? 1 : 2,
+    };
+  });
+
+  renderPage();
+  fireEvent.click(await screen.findByRole("tab", { name: /Per alias/ }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(expect.stringContaining("page=2"), expect.anything()),
+  );
+  fireEvent.change(screen.getByLabelText("Choose an alias"), { target: { value: "tsuuko" } });
+  await screen.findByRole("option", { name: /tsuuko@example.test/ });
+  expect(screen.queryByRole("option", { name: /shop@example.test/ })).toBeNull();
+  expect(api).toHaveBeenCalledWith(
+    "/aliases?status=active&limit=100&page=1&local_part=tsuuko",
+    expect.anything(),
+  );
+});
+
 it("shows only active aliases ordered by rule count", async () => {
   const settings: BlockingSettings = {
     blockedSenderAddresses: [],

@@ -95,6 +95,11 @@ aliasRoutes.get("/aliases", async (c) => {
     );
     bindings.push(...Array(5).fill(`%${q}%`));
   }
+  const localPart = url.searchParams.get("local_part")?.trim().toLowerCase();
+  if (localPart) {
+    clauses.push("instr(lower(a.local_part), ?) > 0");
+    bindings.push(localPart);
+  }
   const siteKey = url.searchParams.get("site_key");
   if (siteKey) {
     clauses.push("a.site_key = ?");
