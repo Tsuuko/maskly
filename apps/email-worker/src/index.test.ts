@@ -628,6 +628,11 @@ describe("email() pipeline", () => {
       "reject",
       "rejected",
       "bounce@shop.example",
+      null,
+      null,
+      null,
+      null,
+      "[]",
       "INVALID_RECIPIENT",
     ]);
     expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO failed_inbox_items"))).toBe(false);
@@ -637,7 +642,7 @@ describe("email() pipeline", () => {
     const message = fakeMessage();
     await worker.email(message, { DB: stubDb({ domainAccepted: false }), FAILED_MAILS: r2Stub() });
     expect(message.setReject).toHaveBeenCalledWith("Address not available");
-    expect(receiveLogInserts()[0]?.bindings[8]).toBe("DOMAIN_NOT_ACCEPTED");
+    expect(receiveLogInserts()[0]?.bindings.at(-1)).toBe("DOMAIN_NOT_ACCEPTED");
     expect(message.forward).not.toHaveBeenCalled();
   });
 
@@ -698,7 +703,7 @@ describe("email() pipeline", () => {
     });
     expect(message.setReject).toHaveBeenCalledWith("Address not available");
     const insert = receiveLogInserts()[0];
-    expect(insert?.sql).not.toContain("message_id");
+    expect(insert?.bindings.slice(8, 13)).toEqual([null, null, null, null, "[]"]);
     expect(insert?.bindings).toContain("ALIAS_DISABLED");
   });
 

@@ -52,14 +52,6 @@ export default {
         // message and a persistence path below, or this branch fails to compile.
         throw new Error("Unhandled reject reason: null");
       }
-      if (rejectReason === "DOMAIN_NOT_ACCEPTED" || rejectReason === "INVALID_RECIPIENT") {
-        message.setReject("Address not available");
-        await saveRejection(env.DB, route, {
-          rcptTo: message.to.toLowerCase(),
-          mailFrom: message.from || null,
-        });
-        return;
-      }
       const senderBlocked =
         rejectReason === "SENDER_ADDRESS_BLOCKED" || rejectReason === "SENDER_DOMAIN_BLOCKED";
       message.setReject(senderBlocked ? "Sender not allowed" : "Address not available");

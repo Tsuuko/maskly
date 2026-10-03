@@ -53,23 +53,14 @@ function failureForAll(
   code: string,
   message: string,
 ): DeliverySummary {
-  const results: DeliveryResult[] = destinations.length
-    ? destinations.map((destination) => ({
-        destinationId: destination.id,
-        email: destination.email,
-        result: "failed",
-        errorCode: code,
-        errorMessage: message,
-      }))
-    : [
-        {
-          destinationId: "unavailable",
-          email: "",
-          result: "failed",
-          errorCode: code,
-          errorMessage: message,
-        },
-      ];
+  const targets = destinations.length ? destinations : [{ id: "unavailable", email: "" }];
+  const results: DeliveryResult[] = targets.map((destination) => ({
+    destinationId: destination.id,
+    email: destination.email,
+    result: "failed",
+    errorCode: code,
+    errorMessage: message,
+  }));
   return summarize(results, "alias");
 }
 

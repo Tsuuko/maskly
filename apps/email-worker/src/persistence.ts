@@ -23,7 +23,7 @@ export function metadata(
 
 // Single source of truth for receive_logs INSERTs. Every rejection path and
 // the delivery result share this builder, so adding a column touches one place.
-// Optional fields are omitted when undefined (both callers keep their columns).
+// Missing metadata uses the same NULL / empty-array defaults as the schema.
 function receiveLogStatement(
   db: D1Database,
   row: {
@@ -43,44 +43,26 @@ function receiveLogStatement(
     errorReason: string | null;
   },
 ): D1PreparedStatement {
-  const columns = [
-    "id",
-    "received_at",
-    "alias_id",
-    "rcpt_to",
-    "alias_status",
-    "route_type",
-    "result",
-    "mail_from",
-  ];
-  const values: unknown[] = [
-    row.id,
-    row.receivedAt,
-    row.aliasId,
-    row.rcptTo,
-    row.aliasStatus,
-    row.routeType,
-    row.result,
-    row.mailFrom,
-  ];
-  const optional: Array<[string, unknown]> = [
-    ["header_from", row.headerFrom],
-    ["subject", row.subject],
-    ["message_id", row.messageId],
-    ["raw_size", row.rawSize],
-    ["delivery_results", row.deliveryResults],
-    ["error_reason", row.errorReason],
-  ];
-  for (const [column, value] of optional) {
-    if (value === undefined) continue;
-    columns.push(column);
-    values.push(value);
-  }
   return db
     .prepare(
-      `INSERT INTO receive_logs (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+      "INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, header_from, subject, message_id, raw_size, delivery_results, error_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(...values);
+    .bind(
+      row.id,
+      row.receivedAt,
+      row.aliasId,
+      row.rcptTo,
+      row.aliasStatus,
+      row.routeType,
+      row.result,
+      row.mailFrom,
+      row.headerFrom ?? null,
+      row.subject ?? null,
+      row.messageId ?? null,
+      row.rawSize ?? null,
+      row.deliveryResults === undefined ? "[]" : row.deliveryResults,
+      row.errorReason,
+    );
 }
 export async function saveResult(
   env: { DB: D1Database; FAILED_MAILS: R2Bucket },
