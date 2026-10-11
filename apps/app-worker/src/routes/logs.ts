@@ -81,8 +81,10 @@ logRoutes.get("/logs", async (c) => {
   const bindings: unknown[] = [];
   const q = url.searchParams.get("q")?.trim();
   if (q) {
-    clauses.push("(rcpt_to LIKE ? OR mail_from LIKE ? OR header_from LIKE ? OR subject LIKE ?)");
-    bindings.push(...Array(4).fill(`%${q}%`));
+    clauses.push(
+      "(instr(lower(rcpt_to), lower(?)) > 0 OR instr(lower(mail_from), lower(?)) > 0 OR instr(lower(header_from), lower(?)) > 0 OR instr(lower(subject), lower(?)) > 0)",
+    );
+    bindings.push(...Array(4).fill(q));
   }
   addListFilter(url, "result", "result", LOG_RESULTS, clauses, bindings);
   addListFilter(url, "alias_status", "alias_status", ALIAS_STATUSES_FOR_LOG, clauses, bindings);

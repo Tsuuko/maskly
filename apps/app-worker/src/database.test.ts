@@ -47,6 +47,61 @@ function database() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each(["/api/aliases", "/api/logs", "/api/failed-inbox"])(
+  "searches long text case-insensitively and treats wildcards literally through %s",
+  async (path) => {
+    const { sqlite, env } = database();
+    const prepare = vi.spyOn(env.DB, "prepare");
+    const subject = "MixedCase ご利用\u200c中のア\u200dカウン\u200bト情報をご\u2060確認ください %_";
+    try {
+      for (const [id, text] of [
+        ["match", subject],
+        ["other", "unrelated"],
+      ] as const) {
+        sqlite
+          .prepare(
+            "INSERT INTO aliases(id,local_part,domain,generation_mode,label) VALUES(?,?,?,'manual',?)",
+          )
+          .run(id, id, "example.com", text);
+        sqlite
+          .prepare(
+            "INSERT INTO receive_logs(id,rcpt_to,alias_status,route_type,result,subject) VALUES(?,?,'unregistered','reject','rejected',?)",
+          )
+          .run(id, `${id}@example.com`, text);
+        sqlite
+          .prepare(
+            "INSERT INTO failed_inbox_items(id,received_at,rcpt_to,alias_status,route_type,subject,failed_destinations,r2_key) VALUES(?,'2026-01-01',?,'unregistered','catch_all',?,'[]',?)",
+          )
+          .run(id, `${id}@example.com`, text, id);
+      }
+      for (const term of [
+        subject,
+        "ご利用\u200c中のア\u200dカウン\u200bト情報をご\u2060確認ください",
+        "mixedcase",
+        "%",
+        "_",
+      ]) {
+        const response = await app.request(
+          `${path}?q=${encodeURIComponent(term)}&limit=100`,
+          {},
+          env,
+        );
+        expect(response.status).toBe(200);
+        const payload = (await response.json()) as { data: { items: Array<{ id: string }> } };
+        expect(payload.data.items).toHaveLength(1);
+        expect(payload.data.items[0]?.id).toBe("match");
+      }
+      const response = await app.request(`${path}?q=missing`, {}, env);
+      expect(await response.json()).toMatchObject({ data: { items: [] } });
+      // Node SQLite has a higher LIKE limit than D1; prevent accidental reintroduction.
+      expect(prepare.mock.calls.every(([sql]) => !/\bLIKE\b/i.test(sql))).toBe(true);
+    } finally {
+      prepare.mockRestore();
+      sqlite.close();
+    }
+  },
+);
+
 it("filters alias local parts before pagination without matching destinations or metadata", async () => {
   const { sqlite, env } = database();
   try {

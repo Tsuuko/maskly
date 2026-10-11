@@ -21,9 +21,9 @@ failedInboxRoutes.get("/failed-inbox", async (c) => {
   const q = url.searchParams.get("q")?.trim();
   if (q) {
     clauses.push(
-      "(rcpt_to LIKE ? OR mail_from LIKE ? OR header_from LIKE ? OR subject LIKE ? OR error_summary LIKE ?)",
+      "(instr(lower(rcpt_to), lower(?)) > 0 OR instr(lower(mail_from), lower(?)) > 0 OR instr(lower(header_from), lower(?)) > 0 OR instr(lower(subject), lower(?)) > 0 OR instr(lower(error_summary), lower(?)) > 0)",
     );
-    bindings.push(...Array(5).fill(`%${q}%`));
+    bindings.push(...Array(5).fill(q));
   }
   const status = url.searchParams.get("status");
   if (status && STATUSES.includes(status as never)) {

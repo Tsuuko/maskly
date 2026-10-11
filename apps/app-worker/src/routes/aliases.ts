@@ -91,9 +91,9 @@ aliasRoutes.get("/aliases", async (c) => {
   const q = url.searchParams.get("q")?.trim();
   if (q) {
     clauses.push(
-      `(a.local_part LIKE ? OR a.label LIKE ? OR a.site_url LIKE ? OR a.note LIKE ? OR EXISTS (SELECT 1 FROM alias_destinations ax JOIN destinations dx ON dx.id = ax.destination_id WHERE ax.alias_id = a.id AND dx.email LIKE ?))`,
+      `(instr(lower(a.local_part), lower(?)) > 0 OR instr(lower(a.label), lower(?)) > 0 OR instr(lower(a.site_url), lower(?)) > 0 OR instr(lower(a.note), lower(?)) > 0 OR EXISTS (SELECT 1 FROM alias_destinations ax JOIN destinations dx ON dx.id = ax.destination_id WHERE ax.alias_id = a.id AND instr(lower(dx.email), lower(?)) > 0))`,
     );
-    bindings.push(...Array(5).fill(`%${q}%`));
+    bindings.push(...Array(5).fill(q));
   }
   const localPart = url.searchParams.get("local_part")?.trim().toLowerCase();
   if (localPart) {
