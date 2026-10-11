@@ -12,6 +12,10 @@
       "types": "./src/runtime.ts",
       "default": "./src/runtime.ts"
     },
+    "./subject": {
+      "types": "./src/subject.ts",
+      "default": "./src/subject.ts"
+    },
     "./site-key": {
       "types": "./src/site-key.ts",
       "default": "./src/site-key.ts"
@@ -23,6 +27,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "bidi-js": "1.1.0",
     "tldts": "7.4.9"
   },
   "devDependencies": {

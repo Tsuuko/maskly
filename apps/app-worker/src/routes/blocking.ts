@@ -142,6 +142,11 @@ export function subjectPatternInput(value: unknown): string[] {
 }
 
 export function subjectPatternList(values: string[]): string[] {
+  for (const value of values) {
+    if (!value.trim()) continue;
+    const error = validateSubjectPattern(value);
+    if (error) throw new ApiError(400, "INVALID_BLOCKED_SUBJECT", error);
+  }
   const normalized = [...new Set(values.map(normalizeSubjectPattern).filter(Boolean))];
   if (normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE) {
     throw new ApiError(
@@ -149,10 +154,6 @@ export function subjectPatternList(values: string[]): string[] {
       "TOO_MANY_BLOCKED_SUBJECT",
       `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} subject patterns are allowed.`,
     );
-  }
-  for (const value of normalized) {
-    const error = validateSubjectPattern(value);
-    if (error) throw new ApiError(400, "INVALID_BLOCKED_SUBJECT", `${value}: ${error}`);
   }
   return normalized.sort();
 }

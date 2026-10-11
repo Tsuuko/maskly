@@ -23,6 +23,8 @@ export function parseJsonArray(value: string | null | undefined): string[] {
 
 export function normalizeSubjectPattern(value: string): string {
   return value
+    .normalize("NFKC")
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
     .trim()
     .toLowerCase()
     .replace(/[\s\u3000]+/g, " ");

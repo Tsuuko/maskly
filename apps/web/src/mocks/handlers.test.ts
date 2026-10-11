@@ -96,6 +96,26 @@ describe("Web API mocks", () => {
     ).toHaveLength(1);
   });
 
+  it.each(["/api/logs", "/api/failed-inbox"])(
+    "searches visible subject text in mock %s",
+    async (path) => {
+      const item = path === "/api/logs" ? mockState.logs[0]! : mockState.failedItems[0]!;
+      item.subject = "【\u202epa\u202c\u2069\u2066\u202elp\u202c\u2069e】ご利用\u200c中";
+      const response = await request(`${path}?q=apple`);
+      expect(await response.json()).toMatchObject({
+        data: { items: [{ id: item.id, subject: item.subject }] },
+      });
+    },
+  );
+  it("rejects bidi controls in mock rules before normalization", async () => {
+    const response = await request("/api/blocking", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allBlockedSubjectPatterns: ["\u202eapple\u202c"] }),
+    });
+    expect(response.status).toBe(400);
+  });
+
   it("refuses to block a live alias", async () => {
     const res = await request("/api/logs/blocked-recipient", {
       method: "POST",

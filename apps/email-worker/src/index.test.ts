@@ -235,6 +235,45 @@ describe("email routing", () => {
     });
     expect(decoded).toBe(1);
   });
+  it.each(["all", "alias", "unregistered"])(
+    "blocks invisible and bidi-disguised subjects for %s rules",
+    async (scope) => {
+      const db = mockRoutingDb({
+        alias:
+          scope === "unregistered"
+            ? { id: null, local_part: null, status: null }
+            : { id: "als_active", local_part: "orders", status: "active" },
+        catchAllIds: ["dst_main"],
+        ...(scope === "all"
+          ? { allSubjects: ["apple"] }
+          : scope === "alias"
+            ? { aliasSubjects: ["apple"] }
+            : { blockedSubjects: ["apple"] }),
+      });
+      for (const subject of [
+        "【A\u200dpple】ご利用中",
+        "【\u202epa\u202c\u2069\u2066\u202elp\u202c\u2069e】ご利用中",
+        "【ＡＰＰＬＥ】ご利用中",
+      ]) {
+        await expect(
+          decideRoute(db, "orders", "example.com", [], () => subject),
+        ).resolves.toMatchObject({ routeType: "reject", rejectReason: "SUBJECT_BLOCKED" });
+      }
+      await expect(
+        decideRoute(db, "orders", "example.com", [], () => "Order confirmation"),
+      ).resolves.toMatchObject({ routeType: scope === "unregistered" ? "catch_all" : "alias" });
+    },
+  );
+  it("does not turn invisible-only legacy rules into a match-all filter", async () => {
+    const db = mockRoutingDb({
+      alias: { id: "als_active", local_part: "orders", status: "active" },
+      catchAllIds: [],
+      aliasSubjects: ["\u200b", "\u202e\u202c"],
+    });
+    await expect(
+      decideRoute(db, "orders", "example.com", [], () => "Order confirmation"),
+    ).resolves.toMatchObject({ routeType: "alias" });
+  });
   it("blocks a registered alias by its own subject patterns", async () => {
     let decoded = 0;
     const readSubject = () => {
@@ -535,6 +574,7 @@ describe("email() pipeline", () => {
     catchAllIds?: string[];
     blockedAddresses?: string[];
     blockedSubjects?: string[];
+    aliasSubjects?: string[];
     aliasDestinations?: Array<{ id: string; email: string }>;
     batchFailure?: Error;
   };
@@ -558,7 +598,7 @@ describe("email() pipeline", () => {
             blocked_sender_domains: "[]",
             blocked_subject_patterns: JSON.stringify(options.blockedSubjects ?? []),
             all_blocked_subject_patterns: "[]",
-            alias_blocked_subject_patterns: "[]",
+            alias_blocked_subject_patterns: JSON.stringify(options.aliasSubjects ?? []),
           };
         }
         return null;
@@ -634,6 +674,7 @@ describe("email() pipeline", () => {
       null,
       "[]",
       "INVALID_RECIPIENT",
+      null,
     ]);
     expect(queries.some(({ sql }) => sql.startsWith("INSERT INTO failed_inbox_items"))).toBe(false);
   });
@@ -642,7 +683,7 @@ describe("email() pipeline", () => {
     const message = fakeMessage();
     await worker.email(message, { DB: stubDb({ domainAccepted: false }), FAILED_MAILS: r2Stub() });
     expect(message.setReject).toHaveBeenCalledWith("Address not available");
-    expect(receiveLogInserts()[0]?.bindings.at(-1)).toBe("DOMAIN_NOT_ACCEPTED");
+    expect(receiveLogInserts()[0]?.bindings.at(-2)).toBe("DOMAIN_NOT_ACCEPTED");
     expect(message.forward).not.toHaveBeenCalled();
   });
 
@@ -678,6 +719,26 @@ describe("email() pipeline", () => {
     expect(receiveLogInserts()[0]?.bindings).toContain("SENDER_ADDRESS_BLOCKED");
     expect(message.forward).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
+  });
+
+  it("blocks an obfuscated encoded subject without forwarding and keeps its original log text", async () => {
+    const subject =
+      "【A\u200dpple】ご利用\u200c中のア\u200dカウン\u200bト情報をご\u2060確認ください";
+    const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(subject)));
+    const message = fakeMessage({ headers: new Headers({ subject: `=?UTF-8?B?${encoded}?=` }) });
+    await worker.email(message, {
+      DB: stubDb({
+        alias: { id: "als_orders", localPart: "orders", status: "active" },
+        aliasSubjects: ["apple"],
+      }),
+      FAILED_MAILS: r2Stub(),
+    });
+    expect(message.forward).not.toHaveBeenCalled();
+    expect(message.setReject).toHaveBeenCalled();
+    const insert = receiveLogInserts()[0];
+    expect(insert?.bindings[9]).toBe(subject);
+    expect(insert?.bindings[13]).toBe("SUBJECT_BLOCKED");
+    expect(insert?.bindings[14]).toContain("apple");
   });
 
   it("rejects catch-all mail by blocked subject with saveSenderRejection", async () => {
@@ -744,7 +805,7 @@ describe("email() pipeline", () => {
       sql.startsWith("INSERT INTO failed_inbox_items"),
     );
     expect(String(failedInsert?.bindings[0])).toMatch(/^fin_/);
-    expect(String(failedInsert?.bindings.at(-1))).toMatch(/\.eml$/);
+    expect(String(failedInsert?.bindings.at(-2))).toMatch(/\.eml$/);
     expect(failedInsert?.bindings).toContain("FORWARD_FAILED");
     expect(receiveLogInserts()[0]?.bindings).toContain("partial_failed");
   });

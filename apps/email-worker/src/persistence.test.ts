@@ -37,7 +37,7 @@ it.each(["rejection", "sender rejection", "delivery"])(
         rcptTo: "alias@example.com",
         mailFrom: "sender@example.com",
         headerFrom: "header@example.com",
-        subject: "Test subject",
+        subject: "【A\u200dpple】\u202epa\u202c\u2069\u2066\u202elp\u202c\u2069e",
         messageId: "<test@example.com>",
         rawSize: 0,
       };
@@ -70,6 +70,7 @@ it.each(["rejection", "sender rejection", "delivery"])(
           mail_from: message.mailFrom,
           header_from: kind === "rejection" ? null : message.headerFrom,
           subject: kind === "rejection" ? null : message.subject,
+          subject_search: kind === "rejection" ? null : expect.stringContaining("apple"),
           message_id: kind === "rejection" ? null : message.messageId,
           raw_size: kind === "rejection" ? null : message.rawSize,
           delivery_results: kind === "delivery" ? JSON.stringify(delivery.results) : "[]",

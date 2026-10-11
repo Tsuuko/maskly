@@ -43,7 +43,9 @@ test("migrations preserve alias relationships with foreign keys enabled", () => 
     );
     assert.deepEqual(
       tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all()),
-      before,
+      before.map((rows, index) =>
+        index === 0 ? rows : rows.map((row) => Object.assign(row, { subject_search: null })),
+      ),
     );
     assert.equal(
       db.prepare("SELECT local_part FROM aliases WHERE id = 'a'").get().local_part,

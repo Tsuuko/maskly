@@ -1,4 +1,5 @@
 import { randomId } from "@maskly/shared/runtime";
+import { subjectSearchText } from "@maskly/shared/subject";
 import { cleanHeader, decodedHeader, senderFromHeader } from "./headers.js";
 import { logError } from "./log.js";
 import type { DeliverySummary, MessageMetadata, RoutingDecision } from "./types.js";
@@ -45,7 +46,7 @@ function receiveLogStatement(
 ): D1PreparedStatement {
   return db
     .prepare(
-      "INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, header_from, subject, message_id, raw_size, delivery_results, error_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, header_from, subject, message_id, raw_size, delivery_results, error_reason, subject_search) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(
       row.id,
@@ -62,6 +63,7 @@ function receiveLogStatement(
       row.rawSize ?? null,
       row.deliveryResults === undefined ? "[]" : row.deliveryResults,
       row.errorReason,
+      row.subject ? subjectSearchText(row.subject) : null,
     );
 }
 export async function saveResult(
@@ -138,7 +140,7 @@ export async function saveResult(
   if (failedId && r2Key && route.routeType !== "reject") {
     statements.push(
       env.DB.prepare(
-        `INSERT INTO failed_inbox_items (id, receive_log_id, alias_id, received_at, rcpt_to, alias_status, route_type, mail_from, header_from, subject, message_id, raw_size, failed_destinations, error_summary, r2_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO failed_inbox_items (id, receive_log_id, alias_id, received_at, rcpt_to, alias_status, route_type, mail_from, header_from, subject, message_id, raw_size, failed_destinations, error_summary, r2_key, subject_search) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         failedId,
         logId,
@@ -155,6 +157,7 @@ export async function saveResult(
         JSON.stringify(delivery.failures),
         reason,
         r2Key,
+        message.subject ? subjectSearchText(message.subject) : null,
       ),
     );
   }

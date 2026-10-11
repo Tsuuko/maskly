@@ -1,4 +1,5 @@
 import { normalizeSubjectPattern, parseJsonArray } from "@maskly/shared/runtime";
+import { subjectSearchText } from "@maskly/shared/subject";
 import type { AliasRow, DestinationRow, RejectReason, RoutingDecision } from "./types.js";
 
 export type SenderBlockSettings = {
@@ -115,8 +116,11 @@ export async function decideRoute(
 
 function subjectBlocked(subject: string | null, patterns: string[]): boolean {
   if (!subject || !patterns.length) return false;
-  const normalizedSubject = normalizeSubjectPattern(subject);
-  return patterns.some((pattern) => normalizedSubject.includes(normalizeSubjectPattern(pattern)));
+  const searchable = subjectSearchText(subject);
+  return patterns.some((pattern) => {
+    const normalized = normalizeSubjectPattern(pattern);
+    return Boolean(normalized) && searchable.includes(normalized);
+  });
 }
 
 async function catchAllRoute(

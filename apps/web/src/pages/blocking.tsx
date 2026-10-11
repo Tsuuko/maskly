@@ -556,11 +556,11 @@ async function addValue(
   normalize: (value: string) => string,
   validate: (value: string) => string | null | Promise<string | null>,
 ): Promise<string[]> {
+  const validationError = await validate(value);
+  if (validationError) throw new Error(validationError);
   const normalized = normalize(value);
   if (!normalized) return values;
   if (values.some((item) => normalize(item) === normalized)) return values;
-  const validationError = await validate(normalized);
-  if (validationError) throw new Error(validationError);
   if (values.length >= MAX_BLOCKED_SENDERS_PER_TYPE) {
     throw new Error(`At most ${MAX_BLOCKED_SENDERS_PER_TYPE} blocking rules are allowed.`);
   }
