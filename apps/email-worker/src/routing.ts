@@ -54,6 +54,7 @@ export async function decideRoute(
   domain: string,
   senders: Array<string | null | undefined> = [],
   readSubject: () => string | null = () => null,
+  searchSubject: (subject: string) => string = subjectSearchText,
 ): Promise<RoutingDecision> {
   const context = await db
     .prepare(
@@ -78,14 +79,14 @@ export async function decideRoute(
   }
   if (alias?.status === "disabled") return rejected(alias.id, "disabled", "ALIAS_DISABLED");
   const allPatterns = parseJsonArray(context.all_blocked_subject_patterns);
-  if (allPatterns.length && subjectBlocked(readSubject(), allPatterns)) {
+  if (allPatterns.length && subjectBlocked(readSubject(), allPatterns, searchSubject)) {
     const aliasStatus =
       alias?.status === "active" ? "registered" : (alias?.status ?? "unregistered");
     return rejected(alias?.id ?? null, aliasStatus, "SUBJECT_BLOCKED");
   }
   if (alias?.status === "active") {
     const aliasPatterns = parseJsonArray(context.alias_blocked_subject_patterns);
-    if (aliasPatterns.length && subjectBlocked(readSubject(), aliasPatterns)) {
+    if (aliasPatterns.length && subjectBlocked(readSubject(), aliasPatterns, searchSubject)) {
       return rejected(alias.id, "registered", "SUBJECT_BLOCKED");
     }
     const destinations = await db
@@ -103,7 +104,9 @@ export async function decideRoute(
     };
   }
   const aliasStatus = alias?.status === "deleted" ? "deleted" : "unregistered";
-  if (subjectBlocked(readSubject(), parseJsonArray(context.blocked_subject_patterns))) {
+  if (
+    subjectBlocked(readSubject(), parseJsonArray(context.blocked_subject_patterns), searchSubject)
+  ) {
     return rejected(alias?.id ?? null, aliasStatus, "SUBJECT_BLOCKED");
   }
   return catchAllRoute(
@@ -114,9 +117,13 @@ export async function decideRoute(
   );
 }
 
-function subjectBlocked(subject: string | null, patterns: string[]): boolean {
+function subjectBlocked(
+  subject: string | null,
+  patterns: string[],
+  searchSubject: (subject: string) => string,
+): boolean {
   if (!subject || !patterns.length) return false;
-  const searchable = subjectSearchText(subject);
+  const searchable = searchSubject(subject);
   return patterns.some((pattern) => {
     const normalized = normalizeSubjectPattern(pattern);
     return Boolean(normalized) && searchable.includes(normalized);
