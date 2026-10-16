@@ -95,24 +95,6 @@ it("shows an alias load error after blocking settings load", async () => {
   await screen.findByText("Could not load aliases.");
 });
 
-it("rejects bidi controls before duplicate-rule normalization", async () => {
-  const settings: BlockingSettings = {
-    blockedSenderAddresses: [],
-    blockedSenderDomains: [],
-    blockedSubjectPatterns: [],
-    allBlockedSubjectPatterns: ["apple"],
-  };
-  vi.mocked(api).mockImplementation(async (path) =>
-    path === "/blocking" ? settings : { items: [], page: 1, totalPages: 1 },
-  );
-  renderPage();
-  await screen.findByRole("heading", { name: "Blocking" });
-  fireEvent.change(screen.getByLabelText("Pattern"), { target: { value: "\u202eapple\u202c" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add block" }));
-  await screen.findByText("Subject pattern must not contain bidirectional control characters.");
-  expect(vi.mocked(api).mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
-});
-
 it("searches alias local parts and resets pagination when the search changes", async () => {
   const settings: BlockingSettings = {
     blockedSenderAddresses: [],

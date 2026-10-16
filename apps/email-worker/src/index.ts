@@ -1,4 +1,3 @@
-import { subjectSearchText } from "@maskly/shared/subject";
 import { deliver } from "./delivery.js";
 import { decodedHeader, senderFromHeader } from "./headers.js";
 import { logError } from "./log.js";
@@ -33,9 +32,6 @@ export default {
     const headerFrom = senderFromHeader(message.headers.get("from"));
     let subject: string | null = null;
     const readSubject = () => (subject ??= decodedHeader(message.headers.get("subject")));
-    // Shared by all filter scopes and persistence, only for this message.
-    let searchableSubject: string | undefined;
-    const searchSubject = (value: string) => (searchableSubject ??= subjectSearchText(value));
     let route: RoutingDecision;
     try {
       route = await decideRoute(
@@ -44,7 +40,6 @@ export default {
         recipient.domain,
         [message.from, headerFrom],
         readSubject,
-        searchSubject,
       );
     } catch (error) {
       logError("D1_LOOKUP_FAILED", error);
@@ -66,7 +61,6 @@ export default {
           route,
           metadata(message, headerFrom, subject ?? decodedHeader(message.headers.get("subject"))),
           rejectReason,
-          searchSubject,
         );
       } else {
         await saveRejection(env.DB, route, {
@@ -84,7 +78,7 @@ export default {
     );
     const summary = await deliver(message, route.destinations, route.routeType);
     const raw = await rawForFailedDelivery(message, summary);
-    await saveResult(env, raw, route, messageMetadata, summary, searchSubject);
+    await saveResult(env, raw, route, messageMetadata, summary);
   },
 } satisfies ExportedHandler<Env>;
 

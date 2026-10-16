@@ -43,9 +43,7 @@ test("migrations preserve alias relationships with foreign keys enabled", () => 
     );
     assert.deepEqual(
       tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all()),
-      before.map((rows, index) =>
-        index === 0 ? rows : rows.map((row) => Object.assign(row, { subject_search: null })),
-      ),
+      before,
     );
     assert.equal(
       db.prepare("SELECT local_part FROM aliases WHERE id = 'a'").get().local_part,
@@ -68,6 +66,54 @@ test("all migrations apply to an empty database", () => {
     apply(db, migrations);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM aliases").get().count, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test("removing subject search preserves original mail data", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    apply(
+      db,
+      migrations.filter((name) => name < "0011"),
+    );
+    db.exec(`
+      INSERT INTO receive_logs(id, rcpt_to, alias_status, route_type, result, subject, subject_search)
+        VALUES ('l', 'shop@example.com', 'unregistered', 'catch_all', 'failed', 'Original subject', 'derived text');
+      INSERT INTO failed_inbox_items(id, receive_log_id, received_at, rcpt_to, alias_status,
+        route_type, subject, subject_search, failed_destinations, r2_key)
+        VALUES ('f', 'l', '2026-01-01', 'shop@example.com', 'unregistered', 'catch_all',
+          'Original subject', 'derived text', '[]', 'f.eml');
+    `);
+    const tables = ["receive_logs", "failed_inbox_items"];
+    const before = tables.map((table) =>
+      db
+        .prepare(`SELECT * FROM ${table}`)
+        .all()
+        .map((row) => {
+          delete row.subject_search;
+          return row;
+        }),
+    );
+    apply(
+      db,
+      migrations.filter((name) => name >= "0011"),
+    );
+    assert.deepEqual(
+      tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all()),
+      before,
+    );
+    for (const table of tables)
+      assert.equal(
+        db
+          .prepare(`PRAGMA table_info(${table})`)
+          .all()
+          .some((column) => column.name === "subject_search"),
+        false,
+      );
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
   }

@@ -248,9 +248,6 @@ export async function validateBlockedSenderDomain(value: string): Promise<string
 }
 
 export function validateSubjectPattern(value: string): string | null {
-  if (/\p{Bidi_Control}/u.test(value)) {
-    return "Subject pattern must not contain bidirectional control characters.";
-  }
   const normalized = normalizeSubjectPattern(value);
   if (!normalized) return "Subject pattern is required.";
   if (normalized.length > 256) return "Subject pattern must be 256 characters or fewer.";
@@ -372,14 +369,13 @@ export function validateAliasCreation(
       "TOO_MANY_BLOCKED_SENDERS",
       `At most ${MAX_BLOCKED_SENDERS_PER_TYPE} subject patterns are allowed.`,
     );
-  for (const value of rawPatterns) {
-    if (!value.trim()) continue;
+  const blockedSubjectPatterns = [...new Set(rawPatterns)]
+    .map(normalizeSubjectPattern)
+    .filter(Boolean);
+  for (const value of blockedSubjectPatterns) {
     const error = validateSubjectPattern(value);
-    if (error) return err(400, "INVALID_BLOCKED_SUBJECT", error);
+    if (error) return err(400, "INVALID_BLOCKED_SUBJECT", `${value}: ${error}`);
   }
-  const blockedSubjectPatterns = [...new Set(rawPatterns.map(normalizeSubjectPattern))].filter(
-    Boolean,
-  );
   blockedSubjectPatterns.sort();
 
   const localPart = typeof body.localPart === "string" ? body.localPart : undefined;

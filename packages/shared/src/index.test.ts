@@ -123,19 +123,6 @@ describe("shared alias rules", () => {
     },
   );
   it("normalizes and validates subject patterns", () => {
-    expect(normalizeSubjectPattern(" Ａ\u200dＰＰＬＥ ")).toBe("apple");
-    expect(validateSubjectPattern("\u202eapple\u202c")).toContain("bidirectional");
-    expect(validateSubjectPattern("\u2066\u2069")).toContain("bidirectional");
-    expect(
-      validateAliasCreation(
-        {
-          generationMode: "random",
-          destinationIds: ["d"],
-          blockedSubjectPatterns: ["apple", "\u202eapple\u202c"],
-        },
-        siteKeyFromUrlSync,
-      ),
-    ).toMatchObject({ error: { code: "INVALID_BLOCKED_SUBJECT" } });
     expect(normalizeSubjectPattern("  Newsletter  ")).toBe("newsletter");
     expect(normalizeSubjectPattern("IMPORTANT\u3000Notice\t!!")).toBe("important notice !!");
     expect(validateSubjectPattern("newsletter")).toBeNull();

@@ -117,9 +117,6 @@ catalogs:
       specifier: 3.2.6
       version: 3.2.6
 
-patchedDependencies:
-  bidi-js@1.1.0: 17a5755b7d0bbae33486379d2b6e2ca42b4a631d764a2a6bc0669206786b776d
-
 importers:
 
   .:
@@ -293,9 +290,6 @@ importers:
 
   packages/shared:
     dependencies:
-      bidi-js:
-        specifier: 1.1.0
-        version: 1.1.0(patch_hash=17a5755b7d0bbae33486379d2b6e2ca42b4a631d764a2a6bc0669206786b776d)
       tldts:
         specifier: 7.4.9
         version: 7.4.9
@@ -1894,9 +1888,6 @@ packages:
 
   bidi-js@1.0.3:
     resolution: {integrity: sha512-RKshQI1R3YQ+n9YJz2QQ147P66ELpa1FQEg20Dk8oW9t2KgLbpDLLp9aGZ7y8WHSshDknG0bknqGw5/tyCs5tw==}
-
-  bidi-js@1.1.0:
-    resolution: {integrity: sha512-fX1Onk0tdVPC7obPWB5EbJ1z7NVhLq4m2xZLq2YXBkxzMXIGRpNMU88n0EPgWseKl12J7zXs7qrDxPK4sRs2fg==}
 
   blake3-wasm@2.1.5:
     resolution: {integrity: sha512-F1+K8EbfOZE49dtoPtmxUQrpXaBIl3ICvasLh+nJta0xkz+9kF/7uet9fLnwKqhDrmj6g+6K3Tw9yQPUg2ka5g==}
@@ -4156,10 +4147,6 @@ snapshots:
       tslib: 2.8.1
 
   bidi-js@1.0.3:
-    dependencies:
-      require-from-string: 2.0.2
-
-  bidi-js@1.1.0(patch_hash=17a5755b7d0bbae33486379d2b6e2ca42b4a631d764a2a6bc0669206786b776d):
     dependencies:
       require-from-string: 2.0.2
 

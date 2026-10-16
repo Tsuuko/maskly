@@ -1,4 +1,3 @@
-import { normalizeSubjectPattern } from "@maskly/shared/runtime";
 import { Hono } from "hono";
 import PostalMime, { type Attachment } from "postal-mime";
 import { addDateFilter, ApiError, asRecord, empty, ok, paged, pageParams } from "../http.js";
@@ -22,9 +21,9 @@ failedInboxRoutes.get("/failed-inbox", async (c) => {
   const q = url.searchParams.get("q")?.trim();
   if (q) {
     clauses.push(
-      "(instr(lower(rcpt_to), lower(?)) > 0 OR instr(lower(mail_from), lower(?)) > 0 OR instr(lower(header_from), lower(?)) > 0 OR instr(lower(subject), lower(?)) > 0 OR instr(lower(error_summary), lower(?)) > 0 OR instr(subject_search, ?) > 0)",
+      "(instr(lower(rcpt_to), lower(?)) > 0 OR instr(lower(mail_from), lower(?)) > 0 OR instr(lower(header_from), lower(?)) > 0 OR instr(lower(subject), lower(?)) > 0 OR instr(lower(error_summary), lower(?)) > 0)",
     );
-    bindings.push(...Array(5).fill(q), normalizeSubjectPattern(q) || null);
+    bindings.push(...Array(5).fill(q));
   }
   const status = url.searchParams.get("status");
   if (status && STATUSES.includes(status as never)) {

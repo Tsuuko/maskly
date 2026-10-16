@@ -1,5 +1,4 @@
 import { randomId } from "@maskly/shared/runtime";
-import { subjectSearchText } from "@maskly/shared/subject";
 import { cleanHeader, decodedHeader, senderFromHeader } from "./headers.js";
 import { logError } from "./log.js";
 import type { DeliverySummary, MessageMetadata, RoutingDecision } from "./types.js";
@@ -43,11 +42,10 @@ function receiveLogStatement(
     deliveryResults?: string | null;
     errorReason: string | null;
   },
-  searchSubject: (subject: string) => string = subjectSearchText,
 ): D1PreparedStatement {
   return db
     .prepare(
-      "INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, header_from, subject, message_id, raw_size, delivery_results, error_reason, subject_search) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO receive_logs (id, received_at, alias_id, rcpt_to, alias_status, route_type, result, mail_from, header_from, subject, message_id, raw_size, delivery_results, error_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(
       row.id,
@@ -64,7 +62,6 @@ function receiveLogStatement(
       row.rawSize ?? null,
       row.deliveryResults === undefined ? "[]" : row.deliveryResults,
       row.errorReason,
-      row.subject ? searchSubject(row.subject) : null,
     );
 }
 export async function saveResult(
@@ -73,7 +70,6 @@ export async function saveResult(
   route: RoutingDecision,
   message: MessageMetadata,
   delivery: DeliverySummary,
-  searchSubject: (subject: string) => string = subjectSearchText,
 ): Promise<void> {
   const logId = randomId("log");
   let failedId: string | null = null;
@@ -122,31 +118,27 @@ export async function saveResult(
     ? [delivery.errorReason, "FAILED_INBOX_SAVE_FAILED"].filter(Boolean).join(",")
     : delivery.errorReason;
   const statements: D1PreparedStatement[] = [
-    receiveLogStatement(
-      env.DB,
-      {
-        id: logId,
-        receivedAt: message.receivedAt,
-        aliasId: route.aliasId,
-        rcptTo: message.rcptTo,
-        aliasStatus: route.aliasStatus,
-        routeType: route.routeType,
-        result: delivery.result,
-        mailFrom: message.mailFrom,
-        headerFrom: message.headerFrom,
-        subject: message.subject,
-        messageId: message.messageId,
-        rawSize: message.rawSize,
-        deliveryResults: JSON.stringify(delivery.results),
-        errorReason: reason,
-      },
-      searchSubject,
-    ),
+    receiveLogStatement(env.DB, {
+      id: logId,
+      receivedAt: message.receivedAt,
+      aliasId: route.aliasId,
+      rcptTo: message.rcptTo,
+      aliasStatus: route.aliasStatus,
+      routeType: route.routeType,
+      result: delivery.result,
+      mailFrom: message.mailFrom,
+      headerFrom: message.headerFrom,
+      subject: message.subject,
+      messageId: message.messageId,
+      rawSize: message.rawSize,
+      deliveryResults: JSON.stringify(delivery.results),
+      errorReason: reason,
+    }),
   ];
   if (failedId && r2Key && route.routeType !== "reject") {
     statements.push(
       env.DB.prepare(
-        `INSERT INTO failed_inbox_items (id, receive_log_id, alias_id, received_at, rcpt_to, alias_status, route_type, mail_from, header_from, subject, message_id, raw_size, failed_destinations, error_summary, r2_key, subject_search) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO failed_inbox_items (id, receive_log_id, alias_id, received_at, rcpt_to, alias_status, route_type, mail_from, header_from, subject, message_id, raw_size, failed_destinations, error_summary, r2_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         failedId,
         logId,
@@ -163,7 +155,6 @@ export async function saveResult(
         JSON.stringify(delivery.failures),
         reason,
         r2Key,
-        message.subject ? searchSubject(message.subject) : null,
       ),
     );
   }
@@ -231,28 +222,23 @@ export async function saveSenderRejection(
   route: RoutingDecision,
   message: MessageMetadata,
   rejectReason: "SENDER_ADDRESS_BLOCKED" | "SENDER_DOMAIN_BLOCKED" | "SUBJECT_BLOCKED",
-  searchSubject: (subject: string) => string = subjectSearchText,
 ): Promise<void> {
   try {
-    await receiveLogStatement(
-      db,
-      {
-        id: randomId("log"),
-        receivedAt: message.receivedAt,
-        aliasId: route.aliasId,
-        rcptTo: message.rcptTo,
-        aliasStatus: route.aliasStatus,
-        routeType: "reject",
-        result: "rejected",
-        mailFrom: message.mailFrom,
-        headerFrom: message.headerFrom,
-        subject: message.subject,
-        messageId: message.messageId,
-        rawSize: message.rawSize,
-        errorReason: rejectReason,
-      },
-      searchSubject,
-    ).run();
+    await receiveLogStatement(db, {
+      id: randomId("log"),
+      receivedAt: message.receivedAt,
+      aliasId: route.aliasId,
+      rcptTo: message.rcptTo,
+      aliasStatus: route.aliasStatus,
+      routeType: "reject",
+      result: "rejected",
+      mailFrom: message.mailFrom,
+      headerFrom: message.headerFrom,
+      subject: message.subject,
+      messageId: message.messageId,
+      rawSize: message.rawSize,
+      errorReason: rejectReason,
+    }).run();
   } catch (error) {
     logError("D1_WRITE_FAILED while logging sender rejection", error);
   }

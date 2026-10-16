@@ -23,7 +23,6 @@ import {
   validateRandomLength,
   validateSubjectPattern,
 } from "@maskly/shared";
-import { subjectSearchText } from "@maskly/shared/subject";
 import { siteKeyFromUrlSync } from "@maskly/shared/site-key";
 import { HttpResponse, http } from "msw";
 import { mockState } from "./state.js";
@@ -194,7 +193,6 @@ async function blockedSenderArray(
 
 function subjectPatternArray(value: unknown): string[] | null {
   if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
-  if (value.some((item) => item.trim() && validateSubjectPattern(item))) return null;
   const normalized = [...new Set(value.map(normalizeSubjectPattern).filter(Boolean))];
   if (
     normalized.length > MAX_BLOCKED_SENDERS_PER_TYPE ||
@@ -814,7 +812,6 @@ export const handlers = [
     const url = requestUrl(request);
     if (!url) return fail(400, "INVALID_URL", "Request URL is invalid.");
     const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
-    const subjectQuery = normalizeSubjectPattern(query ?? "");
     const listFilter = (parameter: string, value: string, allowed: readonly string[]) => {
       const selected = url.searchParams
         .get(parameter)
@@ -840,8 +837,7 @@ export const handlers = [
           !query ||
           [log.rcptTo, log.mailFrom, log.headerFrom, log.subject].some((value) =>
             includes(value, query),
-          ) ||
-          (Boolean(subjectQuery) && subjectSearchText(log.subject ?? "").includes(subjectQuery)),
+          ),
       )
       .filter((log) =>
         listFilter("result", log.result, [
@@ -875,7 +871,6 @@ export const handlers = [
     const url = requestUrl(request);
     if (!url) return fail(400, "INVALID_URL", "Request URL is invalid.");
     const query = url.searchParams.get("q")?.trim().toLocaleLowerCase();
-    const subjectQuery = normalizeSubjectPattern(query ?? "");
     const status = url.searchParams.get("status");
     const items = mockState.failedItems
       .filter(
@@ -886,8 +881,7 @@ export const handlers = [
           !query ||
           [item.rcptTo, item.mailFrom, item.headerFrom, item.subject, item.errorSummary].some(
             (value) => includes(value, query),
-          ) ||
-          (Boolean(subjectQuery) && subjectSearchText(item.subject ?? "").includes(subjectQuery)),
+          ),
       )
       .filter((item) => {
         const from = url.searchParams.get("from");

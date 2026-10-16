@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { app } from "./index.js";
-import { subjectSearchText } from "@maskly/shared/subject";
 import type { Env } from "./types.js";
 
 function database() {
@@ -98,77 +97,6 @@ it.each(["/api/aliases", "/api/logs", "/api/failed-inbox"])(
       expect(prepare.mock.calls.every(([sql]) => !/\bLIKE\b/i.test(sql))).toBe(true);
     } finally {
       prepare.mockRestore();
-      sqlite.close();
-    }
-  },
-);
-
-it.each(["/api/logs", "/api/failed-inbox"])(
-  "searches visible subject text through %s while retaining the original",
-  async (path) => {
-    const { sqlite, env } = database();
-    const subject =
-      "【\u202epa\u202c\u2069\u2066\u202elp\u202c\u2069e】ご利用\u200c中のア\u200dカウン\u200bト情報をご\u2060確認ください";
-    try {
-      sqlite
-        .prepare(
-          "INSERT INTO receive_logs(id,rcpt_to,alias_status,route_type,result,subject,subject_search) VALUES('visible','a@example.com','unregistered','reject','rejected',?,?)",
-        )
-        .run(subject, subjectSearchText(subject));
-      sqlite
-        .prepare(
-          "INSERT INTO failed_inbox_items(id,received_at,rcpt_to,alias_status,route_type,subject,subject_search,failed_destinations,r2_key) VALUES('visible','2026-01-01','a@example.com','unregistered','catch_all',?,?,'[]','visible')",
-        )
-        .run(subject, subjectSearchText(subject));
-      for (const term of [
-        "Apple",
-        "ご利用中のアカウント情報をご確認ください",
-        "ＡＰＰＬＥ",
-        subject,
-      ]) {
-        const response = await app.request(`${path}?q=${encodeURIComponent(term)}`, {}, env);
-        expect(response.status).toBe(200);
-        expect(await response.json()).toMatchObject({
-          data: { items: [{ id: "visible", subject }] },
-        });
-      }
-      for (const term of ["missing", "\u200b\u200b"]) {
-        const response = await app.request(`${path}?q=${encodeURIComponent(term)}`, {}, env);
-        expect(await response.json()).toMatchObject({ data: { items: [] } });
-      }
-    } finally {
-      sqlite.close();
-    }
-  },
-);
-
-it.each(["/api/blocking", "/api/aliases/subject-alias"])(
-  "rejects bidi controls before normalizing rules through %s",
-  async (path) => {
-    const { sqlite, env } = database();
-    try {
-      sqlite.exec(
-        "INSERT INTO aliases(id,local_part,domain,generation_mode,blocked_subject_patterns) VALUES('subject-alias','subject-alias','example.com','manual','[\"apple\"]')",
-      );
-      for (const pattern of ["\u202eapple\u202c", "\u2066\u2069"]) {
-        const response = await app.request(
-          path,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ blockedSubjectPatterns: ["apple", pattern] }),
-          },
-          env,
-        );
-        expect(response.status).toBe(400);
-        expect(await response.json()).toMatchObject({ error: { code: "INVALID_BLOCKED_SUBJECT" } });
-      }
-      expect(
-        sqlite
-          .prepare("SELECT blocked_subject_patterns FROM aliases WHERE id = 'subject-alias'")
-          .get()?.blocked_subject_patterns,
-      ).toBe('["apple"]');
-    } finally {
       sqlite.close();
     }
   },

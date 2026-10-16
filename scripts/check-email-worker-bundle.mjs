@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-// Includes the Unicode Bidi tables used for subject filtering and search.
-const MAX_BUNDLE_BYTES = 64 * 1024;
+const MAX_BUNDLE_BYTES = 32 * 1024;
 const bundleUrl = new URL("../apps/email-worker/dist/index.js", import.meta.url);
 const bundle = await readFile(bundleUrl, "utf8");
 const bundleBytes = Buffer.byteLength(bundle);
