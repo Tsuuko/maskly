@@ -245,7 +245,6 @@ function siteNumberingRows(): NumberingSite[] {
       .filter((siteKey): siteKey is string => !!siteKey),
   ]);
   return [...siteKeys]
-    .sort((left, right) => left.localeCompare(right))
     .map((siteKey) => {
       const aliases = mockState.aliases.filter((alias) => alias.siteKey === siteKey);
       const state = mockState.siteNumbering[siteKey];
@@ -255,7 +254,11 @@ function siteNumberingRows(): NumberingSite[] {
         nextNumber: state?.nextNumber ?? 1,
         updatedAt: state?.updatedAt ?? aliases[0]?.updatedAt ?? new Date().toISOString(),
       };
-    });
+    })
+    .sort(
+      (left, right) =>
+        right.aliasCount - left.aliasCount || left.siteKey.localeCompare(right.siteKey),
+    );
 }
 
 function pagedNumberingRows(request: Request) {

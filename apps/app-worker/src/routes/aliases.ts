@@ -447,7 +447,6 @@ export function mergeNumberingSites(
   const counterMap = new Map(counters.map((counter) => [counter.site_key, counter]));
   const countMap = new Map(aliasCounts.map((count) => [count.site_key, count]));
   return [...new Set([...counterMap.keys(), ...countMap.keys()])]
-    .sort((left, right) => left.localeCompare(right))
     .map((siteKey) => {
       const counter = counterMap.get(siteKey);
       const counts = countMap.get(siteKey);
@@ -457,7 +456,12 @@ export function mergeNumberingSites(
         nextNumber: counter ? counter.next_number : 1,
         updatedAt: counter?.updated_at ?? counts?.latest_alias_updated ?? new Date().toISOString(),
       };
-    });
+    })
+    .sort(compareNumberingSites);
+}
+
+function compareNumberingSites(left: NumberingSite, right: NumberingSite): number {
+  return right.aliasCount - left.aliasCount || left.siteKey.localeCompare(right.siteKey);
 }
 function requestUrl(c: { req: { url: string } }): URL {
   try {

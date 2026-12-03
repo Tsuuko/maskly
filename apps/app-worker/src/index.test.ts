@@ -82,10 +82,10 @@ describe("numbering site merge", () => {
     const result = mergeNumberingSites(counters, aliasCounts);
     expect(result).toEqual([
       {
-        siteKey: "amazon.co.jp",
-        aliasCount: 0,
-        nextNumber: 13,
-        updatedAt: "2026-07-27T14:20:00.000Z",
+        siteKey: "github.com",
+        aliasCount: 2,
+        nextNumber: 5,
+        updatedAt: "2026-07-26T09:15:00.000Z",
       },
       {
         siteKey: "example-bank.jp",
@@ -94,12 +94,24 @@ describe("numbering site merge", () => {
         updatedAt: "2026-07-24T17:40:00.000Z",
       },
       {
-        siteKey: "github.com",
-        aliasCount: 2,
-        nextNumber: 5,
-        updatedAt: "2026-07-26T09:15:00.000Z",
+        siteKey: "amazon.co.jp",
+        aliasCount: 0,
+        nextNumber: 13,
+        updatedAt: "2026-07-27T14:20:00.000Z",
       },
     ]);
+  });
+
+  it("orders sites with the same alias count by site key", () => {
+    const result = mergeNumberingSites(
+      [{ site_key: "b.com", next_number: 1, updated_at: "2026-08-01T00:00:00.000Z" }],
+      [
+        { site_key: "c.com", alias_count: 1, latest_alias_updated: null },
+        { site_key: "a.com", alias_count: 1, latest_alias_updated: null },
+        { site_key: "d.com", alias_count: 4, latest_alias_updated: null },
+      ],
+    );
+    expect(result.map((site) => site.siteKey)).toEqual(["d.com", "a.com", "c.com", "b.com"]);
   });
 
   it("handles empty input", () => {
