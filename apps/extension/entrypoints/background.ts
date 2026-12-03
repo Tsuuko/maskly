@@ -70,6 +70,9 @@ export async function handle(message: ExtensionMessage) {
   }
 }
 
+const ACCESS_REJECTED =
+  "Cloudflare Access rejected the request. Check the service token and that the Access application has a Service Auth policy for it.";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const settings = await getSettings();
   if (!settings.apiEndpoint || !settings.clientId || !settings.clientSecret)
@@ -78,12 +81,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   headers.set("Content-Type", "application/json");
   headers.set("CF-Access-Client-Id", settings.clientId);
   headers.set("CF-Access-Client-Secret", settings.clientSecret);
-  const response = await fetch(`${settings.apiEndpoint.replace(/\/$/, "")}${path}`, {
-    ...init,
-    headers,
-  });
+  let response: Response;
+  try {
+    // Omit cookies so a browser Access session never stands in for the service token,
+    // and stop at redirects so an Access login redirect is reported instead of a CORS failure.
+    response = await fetch(`${settings.apiEndpoint.replace(/\/$/, "")}${path}`, {
+      ...init,
+      headers,
+      credentials: "omit",
+      redirect: "manual",
+    });
+  } catch {
+    throw new Error("Could not reach the maskly API. Check the API endpoint.");
+  }
+  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400))
+    throw new Error(ACCESS_REJECTED);
   if (response.status === 204) return undefined as T;
-  const payload = (await response.json()) as { data: T | null; error: { message: string } | null };
+  let payload: { data: T | null; error: { message: string } | null };
+  try {
+    payload = (await response.json()) as typeof payload;
+  } catch {
+    throw new Error(
+      response.status === 401 || response.status === 403
+        ? ACCESS_REJECTED
+        : `maskly request failed (HTTP ${response.status}).`,
+    );
+  }
   if (!response.ok || !payload.data)
     throw new Error(payload.error?.message ?? "maskly request failed.");
   return payload.data;

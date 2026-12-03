@@ -69,6 +69,70 @@ describe("handle", () => {
     ).rejects.toThrow("Alias already exists.");
   });
 
+  it("sends only the service token and does not follow Access redirects", async () => {
+    await browser.storage.local.set({ "maskly-settings": settings });
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({ data: { siteKey: "example.com" }, error: null }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await handle({ type: "site", url: "https://example.com" });
+
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      credentials: "omit",
+      redirect: "manual",
+    });
+  });
+
+  it.each([
+    ["an Access login redirect", () => new Response(null, { status: 302 })],
+    [
+      "an opaque redirect",
+      () => Object.defineProperty(new Response(null), "type", { value: "opaqueredirect" }),
+    ],
+    [
+      "an Access HTML denial",
+      () =>
+        new Response("<html>Forbidden</html>", {
+          status: 403,
+          headers: { "Content-Type": "text/html" },
+        }),
+    ],
+  ])("reports %s as an Access rejection", async (_name, makeResponse) => {
+    await browser.storage.local.set({ "maskly-settings": settings });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => makeResponse()),
+    );
+    await expect(handle({ type: "site", url: "https://example.com" })).rejects.toThrow(
+      "Cloudflare Access rejected the request.",
+    );
+  });
+
+  it("reports network failures as an unreachable API", async () => {
+    await browser.storage.local.set({ "maskly-settings": settings });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
+    await expect(handle({ type: "site", url: "https://example.com" })).rejects.toThrow(
+      "Could not reach the maskly API.",
+    );
+  });
+
+  it("reports non-JSON server errors with their status", async () => {
+    await browser.storage.local.set({ "maskly-settings": settings });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Bad gateway", { status: 502 })),
+    );
+    await expect(handle({ type: "site", url: "https://example.com" })).rejects.toThrow(
+      "maskly request failed (HTTP 502).",
+    );
+  });
+
   it("rejects unknown message types", async () => {
     await expect(
       handle({ type: "nonsense" } as unknown as Parameters<typeof handle>[0]),
