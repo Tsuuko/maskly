@@ -21,12 +21,32 @@ CREATE TABLE IF NOT EXISTS settings (
   default_random_length INTEGER NOT NULL DEFAULT 12
     CHECK (default_random_length BETWEEN 4 AND 32),
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  blocked_sender_addresses TEXT NOT NULL DEFAULT '[]'
+    CHECK (json_valid(blocked_sender_addresses)),
+  blocked_sender_domains TEXT NOT NULL DEFAULT '[]'
+    CHECK (json_valid(blocked_sender_domains)),
+  default_incremental_prefix INTEGER NOT NULL DEFAULT 0
+    CHECK (default_incremental_prefix IN (0, 1)),
+  blocked_subject_patterns TEXT NOT NULL DEFAULT '[]'
+    CHECK (json_valid(blocked_subject_patterns)),
+  all_blocked_subject_patterns TEXT NOT NULL DEFAULT '[]'
+    CHECK (json_valid(all_blocked_subject_patterns)),
   FOREIGN KEY (default_destination_id) REFERENCES destinations(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS domains (
+  id TEXT PRIMARY KEY,
+  domain TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  verified INTEGER NOT NULL DEFAULT 1 CHECK (verified IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS aliases (
   id TEXT PRIMARY KEY,
-  local_part TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  local_part TEXT NOT NULL COLLATE NOCASE,
+  domain TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
   label TEXT,
   site_url TEXT,
   site_key TEXT,
@@ -38,7 +58,9 @@ CREATE TABLE IF NOT EXISTS aliases (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at TEXT,
   last_received_at TEXT,
-  receive_count INTEGER NOT NULL DEFAULT 0
+  receive_count INTEGER NOT NULL DEFAULT 0,
+  blocked_subject_patterns TEXT NOT NULL DEFAULT '[]'
+    CHECK (json_valid(blocked_subject_patterns))
 );
 
 CREATE TABLE IF NOT EXISTS alias_destinations (
@@ -48,6 +70,12 @@ CREATE TABLE IF NOT EXISTS alias_destinations (
   PRIMARY KEY (alias_id, destination_id),
   FOREIGN KEY (alias_id) REFERENCES aliases(id) ON DELETE CASCADE,
   FOREIGN KEY (destination_id) REFERENCES destinations(id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS alias_generation_counters (
+  site_key TEXT PRIMARY KEY,
+  next_number INTEGER NOT NULL DEFAULT 1 CHECK (next_number > 0),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS receive_logs (
@@ -94,8 +122,12 @@ CREATE TABLE IF NOT EXISTS failed_inbox_items (
 INSERT OR IGNORE INTO settings (id) VALUES (1);
 
 CREATE INDEX IF NOT EXISTS idx_destinations_status ON destinations(status);
+CREATE INDEX IF NOT EXISTS idx_domains_domain ON domains(domain);
+CREATE INDEX IF NOT EXISTS idx_domains_is_default ON domains(is_default);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_aliases_local_part_domain ON aliases(local_part, domain);
 CREATE INDEX IF NOT EXISTS idx_aliases_status_created_at ON aliases(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_aliases_site_key ON aliases(site_key);
 CREATE INDEX IF NOT EXISTS idx_receive_logs_received_at ON receive_logs(received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_receive_logs_result_received_at ON receive_logs(result, received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_receive_logs_cursor ON receive_logs(received_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_failed_inbox_status_received_at ON failed_inbox_items(status, received_at DESC);
