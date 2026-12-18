@@ -314,9 +314,14 @@ export function App() {
             onClick={() => {
               void browser.runtime
                 .sendMessage({ type: "get-settings" })
-                .then((settings: ExtensionSettings) =>
-                  browser.tabs.create({ url: settings.apiEndpoint.replace(/\/api$/, "") }),
-                );
+                .then((settings: ExtensionSettings) => {
+                  const target = settings.apiEndpoint.trim().replace(/\/api\/?$/, "");
+                  if (!target) {
+                    setError("Configure the API endpoint first.");
+                    return;
+                  }
+                  return browser.tabs.create({ url: target });
+                });
             }}
           >
             <ExternalLink size={15} />

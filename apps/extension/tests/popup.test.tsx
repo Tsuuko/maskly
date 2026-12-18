@@ -387,4 +387,17 @@ describe("alias creation and clipboard", () => {
     await screen.findByRole("button", { name: "s2@old.example" });
     expect(screen.getByText("#3")).toBeDefined();
   });
+
+  it("strips a trailing /api/ slash and guards empty endpoints when opening maskly", async () => {
+    const createTab = vi.spyOn(browser.tabs, "create").mockResolvedValue({} as never);
+    render(<App />);
+    await screen.findByText("Old site");
+    sendMessage.mockResolvedValueOnce({ ...settings, apiEndpoint: "https://old.example/api/" });
+    fireEvent.click(screen.getByRole("button", { name: "Open maskly" }));
+    await waitFor(() => expect(createTab).toHaveBeenCalledWith({ url: "https://old.example" }));
+    sendMessage.mockResolvedValueOnce({ ...settings, apiEndpoint: "" });
+    fireEvent.click(screen.getByRole("button", { name: "Open maskly" }));
+    await screen.findByText("Configure the API endpoint first.");
+    expect(createTab).toHaveBeenCalledTimes(1);
+  });
 });
