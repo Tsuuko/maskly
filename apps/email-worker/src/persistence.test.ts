@@ -86,3 +86,74 @@ it.each(["rejection", "sender rejection", "delivery"])(
     }
   },
 );
+
+it("does not rewind alias timestamps when an older delivery saves last", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    const directory = new URL("../../../migrations/", import.meta.url);
+    for (const file of readdirSync(directory)
+      .filter((name) => name.endsWith(".sql"))
+      .sort()) {
+      sqlite.exec(readFileSync(new URL(file, directory), "utf8"));
+    }
+    sqlite
+      .prepare(
+        "INSERT INTO aliases (id, local_part, domain, generation_mode, status, created_at, updated_at) VALUES (?, ?, ?, 'manual', 'active', ?, ?)",
+      )
+      .run("als_1", "shop", "example.com", "2026-08-01T00:00:00.000Z", "2026-08-01T00:00:00.000Z");
+    const db = {
+      prepare: (sql: string) => ({
+        bind: (...values: Array<string | number | null>) => ({
+          run: async () => sqlite.prepare(sql).run(...values),
+        }),
+      }),
+      batch: async (statements: Array<{ run: () => Promise<unknown> }>) =>
+        Promise.all(statements.map((statement) => statement.run())),
+    } as unknown as D1Database;
+    const route: RoutingDecision = {
+      aliasId: "als_1",
+      aliasStatus: "registered",
+      routeType: "alias",
+      destinations: [],
+      rejectReason: null,
+    };
+    const delivery = await deliver(
+      { forward: async () => undefined },
+      [{ id: "dst_main", email: "main@example.com" }],
+      "alias",
+    );
+    const base = {
+      rcptTo: "shop@example.com",
+      mailFrom: "sender@example.com",
+      headerFrom: "header@example.com",
+      subject: "Test",
+      messageId: "<test@example.com>",
+      rawSize: 0,
+    };
+    await saveResult(
+      { DB: db, FAILED_MAILS: {} as R2Bucket },
+      null,
+      route,
+      { ...base, receivedAt: "2026-08-01T00:00:10.000Z" },
+      delivery,
+    );
+    await saveResult(
+      { DB: db, FAILED_MAILS: {} as R2Bucket },
+      null,
+      route,
+      { ...base, receivedAt: "2026-08-01T00:00:05.000Z" },
+      delivery,
+    );
+    expect(
+      sqlite
+        .prepare("SELECT receive_count, last_received_at, updated_at FROM aliases WHERE id = ?")
+        .get("als_1"),
+    ).toEqual({
+      receive_count: 2,
+      last_received_at: "2026-08-01T00:00:10.000Z",
+      updated_at: "2026-08-01T00:00:10.000Z",
+    });
+  } finally {
+    sqlite.close();
+  }
+});

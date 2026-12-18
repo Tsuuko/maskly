@@ -161,7 +161,7 @@ export async function saveResult(
   if (route.aliasId && route.aliasStatus === "registered")
     statements.push(
       env.DB.prepare(
-        "UPDATE aliases SET receive_count = receive_count + 1, last_received_at = ?, updated_at = ? WHERE id = ?",
+        "UPDATE aliases SET receive_count = receive_count + 1, last_received_at = MAX(COALESCE(last_received_at, ''), ?), updated_at = MAX(updated_at, ?) WHERE id = ?",
       ).bind(message.receivedAt, message.receivedAt, route.aliasId),
     );
   try {
