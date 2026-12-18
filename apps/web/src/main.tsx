@@ -21,8 +21,13 @@ async function enableApiMocking() {
   if (import.meta.env.VITE_API_MOCKING !== "true") return;
   const { worker } = await import("./mocks/browser.js");
   await worker.start({
-    onUnhandledRequest(request, print) {
-      if (new URL(request.url).pathname.startsWith("/api/")) print.warning();
+    onUnhandledFrame({ frame, defaults }) {
+      const { data } = frame;
+      if (frame.protocol !== "http" || !data || typeof data !== "object" || !("request" in data))
+        return;
+      const { request } = data;
+      if (request instanceof Request && new URL(request.url).pathname.startsWith("/api/"))
+        defaults.warn();
     },
   });
 }

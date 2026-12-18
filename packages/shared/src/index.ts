@@ -169,7 +169,7 @@ export type FailedInboxDetail = FailedInboxItem & {
       filename: string;
       mimeType: string;
       size: number;
-      disposition: "attachment" | "inline" | null;
+      disposition: string | null;
       related: boolean;
     }>;
     headers: Array<{ key: string; value: string }>;

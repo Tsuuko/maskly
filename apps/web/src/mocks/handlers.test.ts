@@ -6,7 +6,7 @@ import { mockState, resetMockState } from "./state.js";
 const server = setupServer(...handlers);
 const request = (path: string, init?: RequestInit) => fetch(`http://localhost${path}`, init);
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {
   server.resetHandlers();
   resetMockState();

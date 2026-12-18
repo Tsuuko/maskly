@@ -14,8 +14,8 @@
   },
   "dependencies": {
     "@maskly/shared": "workspace:*",
-    "hono": "4.13.27",
-    "postal-mime": "2.7.5",
+    "hono": "5.0.3",
+    "postal-mime": "4.2.1",
     "sanitize-html": "2.19.0"
   },
   "devDependencies": {
