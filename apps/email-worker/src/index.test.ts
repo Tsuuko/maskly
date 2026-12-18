@@ -1118,7 +1118,7 @@ describe("email() pipeline", () => {
   });
 });
 
-function r2Stub(put: ReturnType<typeof vi.fn> = vi.fn()) {
+function r2Stub(put: (key: string, body: any, options: R2PutOptions) => unknown = vi.fn()) {
   return {
     async put(key: string, body: ReadableStream<Uint8Array> | string, options: R2PutOptions) {
       const result = await put(key, body, options);

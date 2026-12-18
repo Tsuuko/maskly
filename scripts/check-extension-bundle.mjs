@@ -18,7 +18,9 @@ if (bundleBytes > MAX_POPUP_BYTES) {
 
 for (const signature of ["allowIcannDomains", "extractHostname", "siteKeyFromUrlSync"]) {
   if (bundle.includes(signature)) {
-    throw new Error(`Extension popup unexpectedly contains heavy dependency signature: ${signature}`);
+    throw new Error(
+      `Extension popup unexpectedly contains heavy dependency signature: ${signature}`,
+    );
   }
 }
 

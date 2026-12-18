@@ -24,9 +24,10 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "tldts": "7.4.9"
+    "tldts": "7.6.9"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

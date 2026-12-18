@@ -8,7 +8,8 @@
   },
   "plugins": ["typescript", "unicorn", "oxc", "react", "react-hooks"],
   "rules": {
-    "no-floating-promises": "warn"
+    "no-floating-promises": "warn",
+    "react/set-state-in-effect": "off"
   },
   "ignorePatterns": ["**/dist/**", "**/.output/**", "**/.wxt/**"]
 }

@@ -14,17 +14,18 @@
   },
   "dependencies": {
     "@maskly/shared": "workspace:*",
-    "hono": "4.13.7",
+    "hono": "4.13.27",
     "postal-mime": "2.7.5",
-    "sanitize-html": "2.17.7"
+    "sanitize-html": "2.19.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
     "@maskly/web": "workspace:*",
-    "@types/sanitize-html": "2.16.1",
+    "@types/node": "catalog:",
+    "@types/sanitize-html": "2.16.2",
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "wrangler": "4.122.0"
+    "wrangler": "4.175.0"
   }
 }

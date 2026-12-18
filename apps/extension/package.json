@@ -15,18 +15,18 @@
   "dependencies": {
     "@maskly/shared": "workspace:*",
     "@wxt-dev/module-react": "1.2.2",
-    "lucide-react": "1.27.0",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "wxt": "0.21.2"
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "wxt": "0.21.5"
   },
   "devDependencies": {
-    "@testing-library/react": "^16.3.2",
-    "@types/chrome": "0.2.2",
-    "@types/react": "19.2.2",
-    "@types/react-dom": "19.2.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/chrome": "0.3.10",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "catalog:",
-    "jsdom": "^30.0.1",
+    "jsdom": "^31.3.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
