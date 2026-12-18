@@ -47,6 +47,11 @@ it("propagates JSON parsing errors from non-JSON gateway responses", async () =>
 
 it.each([
   ['attachment; filename="mail.eml"', "mail.eml"],
+  [
+    "attachment; filename=\"___.pdf\"; filename*=UTF-8''%E8%AB%8B%E6%B1%82%E6%9B%B8.pdf",
+    "請求書.pdf",
+  ],
+  ["attachment; filename=\"fallback.pdf\"; filename*=UTF-8''%E0%A4%A", "fallback.pdf"],
   ["attachment", "download"],
 ])("downloads %s and releases the object URL after the click", async (disposition, filename) => {
   vi.useFakeTimers();

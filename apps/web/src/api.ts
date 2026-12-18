@@ -12,14 +12,25 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return payload.data;
 }
 
+function downloadFilename(disposition: string | null): string {
+  const encoded = disposition?.match(/filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim());
+    } catch {
+      // Fall back to the ASCII filename parameter when percent-encoding is invalid.
+    }
+  }
+  return disposition?.match(/filename="([^"]+)"/)?.[1] ?? "download";
+}
+
 export async function download(path: string): Promise<void> {
   const response = await fetch(path);
   if (!response.ok) {
     const payload = (await response.json()) as ApiResponse<never>;
     throw new Error(payload.error?.message ?? "Download failed.");
   }
-  const disposition = response.headers.get("Content-Disposition");
-  const filename = disposition?.match(/filename="([^"]+)"/)?.[1] ?? "download";
+  const filename = downloadFilename(response.headers.get("Content-Disposition"));
   const url = URL.createObjectURL(await response.blob());
   const anchor = document.createElement("a");
   anchor.href = url;
