@@ -229,7 +229,11 @@ export async function validateBlockedSenderAddress(value: string): Promise<strin
   if (localPart.length > 64 || !BLOCKED_SENDER_LOCAL_PART_PATTERN.test(localPart)) {
     return "Blocked sender address has an invalid local part.";
   }
-  return validateBlockedSenderDomain(normalized.slice(separator + 1));
+  const domain = normalized.slice(separator + 1);
+  if (domain.endsWith(".")) {
+    return "Blocked sender address must not end with a dot.";
+  }
+  return validateBlockedSenderDomain(domain);
 }
 
 export function normalizeBlockedSenderDomain(value: string): string {

@@ -92,6 +92,9 @@ describe("shared alias rules", () => {
     await expect(validateBlockedSenderAddress("store name@example.com")).resolves.toContain(
       "whitespace",
     );
+    await expect(validateBlockedSenderAddress("bad@example.com.")).resolves.toContain(
+      "end with a dot",
+    );
     await expect(validateBlockedSenderDomain("mail.example.com")).resolves.toBeNull();
     await expect(validateBlockedSenderDomain("com")).resolves.toContain("registrable domain");
   });
