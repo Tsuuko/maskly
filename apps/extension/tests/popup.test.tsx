@@ -368,4 +368,23 @@ describe("alias creation and clipboard", () => {
     await act(async () => pending.resolve());
     expect(screen.queryByText(/Alias created, but/)).toBeNull();
   });
+
+  it("increments the displayed next number after creating a numbered site alias", async () => {
+    render(<App />);
+    await screen.findByText("Old site");
+    expect(screen.getByText("#2")).toBeDefined();
+    fireEvent.click(screen.getByLabelText("Next number"));
+    sendMessage.mockResolvedValueOnce(created);
+    fireEvent.click(screen.getByRole("button", { name: "Random alias" }));
+    await screen.findByRole("button", { name: created.fullAddress });
+    expect(screen.getByText("#2")).toBeDefined();
+    sendMessage.mockResolvedValueOnce({
+      ...created,
+      id: "created-2",
+      fullAddress: "s2@old.example",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Site alias" }));
+    await screen.findByRole("button", { name: "s2@old.example" });
+    expect(screen.getByText("#3")).toBeDefined();
+  });
 });

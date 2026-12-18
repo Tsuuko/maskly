@@ -72,7 +72,16 @@ export function App() {
             : site?.defaults.default_site_random_length,
       });
       setSite((current) =>
-        current ? { ...current, aliases: [alias, ...current.aliases] } : current,
+        current
+          ? {
+              ...current,
+              aliases: [alias, ...current.aliases],
+              nextNumber:
+                mode === "site_random" && useNextNumber
+                  ? current.nextNumber + 1
+                  : current.nextNumber,
+            }
+          : current,
       );
       try {
         await navigator.clipboard.writeText(alias.fullAddress);
