@@ -2,6 +2,7 @@
   "name": "maskly",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "build": "turbo run build",
     "check": "pnpm test:deploy-env && turbo run check && pnpm --filter @maskly/email-worker build",
