@@ -168,17 +168,31 @@ describe("settings refresh", () => {
     expect(requestPermission).not.toHaveBeenCalled();
   });
 
-  it.each(["permission denied", "save rejected"])("does not reload after %s", async (failure) => {
+  it.each([
+    ["permission denied", "Host permission is required for this API endpoint."],
+    ["save rejected", "Save failed"],
+  ] as const)("shows an error and does not reload after %s", async (failure, expectedError) => {
     render(<App />);
     await screen.findByText("Old site");
     if (failure === "permission denied") requestPermission.mockResolvedValueOnce(false);
     else sendMessage.mockRejectedValueOnce(new Error("Save failed"));
     await saveConnection();
-    await waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(1));
-    // Flush the asynchronous save attempt before checking that the settings stay open.
-    await act(async () => {});
+    await screen.findByText(expectedError);
+    expect(requestPermission).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("heading", { name: "Connection" })).toBeDefined();
     expect(loadSite).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an error for an invalid API endpoint without requesting host permissions", async () => {
+    render(<App />);
+    await screen.findByText("Old site");
+    await openSettings();
+    fireEvent.change(screen.getByLabelText("API endpoint"), {
+      target: { value: "maskly.example.com/api" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Enter a valid HTTP or HTTPS API endpoint URL.");
+    expect(requestPermission).not.toHaveBeenCalled();
   });
 
   it.each(["success", "error"])("ignores stale initial load %s after a save", async (result) => {

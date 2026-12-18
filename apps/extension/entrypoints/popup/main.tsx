@@ -386,18 +386,33 @@ function Options({ onClose, onSaved }: { onClose: () => void; onSaved: () => voi
     clientId: "",
     clientSecret: "",
   });
+  const [error, setError] = useState("");
   useEffect(() => {
     void getSettings().then(setSettings);
   }, []);
   async function save() {
+    setError("");
+    let origin: string;
     try {
-      const origin = new URL(settings.apiEndpoint).origin;
+      const url = new URL(settings.apiEndpoint);
+      if (url.protocol !== "http:" && url.protocol !== "https:") {
+        throw new Error("Invalid protocol");
+      }
+      origin = url.origin;
+    } catch {
+      setError("Enter a valid HTTP or HTTPS API endpoint URL.");
+      return;
+    }
+    try {
       const granted = await browser.permissions.request({ origins: [`${origin}/*`] });
-      if (!granted) return;
+      if (!granted) {
+        setError("Host permission is required for this API endpoint.");
+        return;
+      }
       await browser.runtime.sendMessage({ type: "save-settings", settings });
       onSaved();
-    } catch {
-      return;
+    } catch (value) {
+      setError(value instanceof Error ? value.message : "Could not save settings.");
     }
   }
   return (
@@ -426,6 +441,7 @@ function Options({ onClose, onSaved }: { onClose: () => void; onSaved: () => voi
           onChange={(e) => setSettings({ ...settings, clientSecret: e.target.value })}
         />
       </label>
+      {error ? <p className="error">{error}</p> : null}
       <footer>
         <button type="button" onClick={onClose}>
           Cancel
