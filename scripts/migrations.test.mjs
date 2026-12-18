@@ -24,6 +24,13 @@ test("all migrations apply to an empty database", () => {
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM settings").get().count, 1);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM aliases").get().count, 0);
+    const indexes = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+      .all()
+      .map((row) => row.name);
+    assert.equal(indexes.includes("idx_receive_logs_received_at"), false);
+    assert.equal(indexes.includes("idx_domains_domain"), false);
+    assert.equal(indexes.includes("idx_receive_logs_cursor"), true);
   } finally {
     db.close();
   }
