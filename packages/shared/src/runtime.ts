@@ -21,11 +21,13 @@ export function parseJsonArray(value: string | null | undefined): string[] {
   }
 }
 
+const NEEDS_WHITESPACE_NORMALIZATION = /  |[^\S ]/;
+
 export function normalizeSubjectPattern(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[\s\u3000]+/g, " ");
+  const lowered = value.trim().toLowerCase();
+  return NEEDS_WHITESPACE_NORMALIZATION.test(lowered)
+    ? lowered.replace(/[\s\u3000]+/g, " ")
+    : lowered;
 }
 
 const LOCAL_PART_PATTERN = /^[a-z0-9](?:[a-z0-9+._-]*[a-z0-9])?$/;
