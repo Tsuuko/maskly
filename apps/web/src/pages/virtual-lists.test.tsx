@@ -2,16 +2,16 @@ import type { Alias, FailedInboxItem, NumberingSite } from "@maskly/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import { api } from "../api.js";
+import { api, download } from "../api.js";
 import { AliasesPage } from "./aliases.js";
 import { FailedInboxPage } from "./failed-inbox.js";
 import { NumberingPage } from "./numbering.js";
 
 vi.mock("../api.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api.js")>();
-  return { ...actual, api: vi.fn() };
+  return { ...actual, api: vi.fn(), download: vi.fn() };
 });
 
 vi.mock("@tanstack/react-virtual", () => ({
@@ -382,3 +382,143 @@ it("keeps numbering search available while loading and after no matches", async 
   expect(screen.queryByText("No matching sites")).toBeNull();
   expect(screen.getByRole("spinbutton")).toBeTruthy();
 });
+
+it("opens failed mail, gates external images, downloads files and closes after confirmed deletion", async () => {
+  const item = makeFailedItem("mail");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.mocked(download).mockResolvedValue(undefined);
+  let deleted = false;
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (init?.method === "DELETE") {
+      deleted = true;
+      return;
+    }
+    if (path === "/failed-inbox/mail")
+      return {
+        ...item,
+        status: "read",
+        body: {
+          html: '<img data-external-src="https://example.test/pixel">',
+          hasExternalImages: true,
+          attachments: [{ index: 3, filename: "order.txt", mimeType: "text/plain", size: 5 }],
+          headers: [{ key: "subject", value: "Order" }],
+        },
+      };
+    return { items: deleted ? [] : [item], page: 1, totalPages: 1 };
+  });
+  renderPage(
+    <Routes>
+      <Route path="/" element={<FailedInboxPage />} />
+      <Route path="/failed-inbox/:id?" element={<FailedInboxPage />} />
+    </Routes>,
+  );
+  fireEvent.click(await screen.findByText(item.rcptTo));
+  const frame = (await screen.findByTitle("Sanitized email body")) as HTMLIFrameElement;
+  const image = () =>
+    new DOMParser().parseFromString(frame.srcdoc, "text/html").querySelector("img")!;
+  expect(image().hasAttribute("src")).toBe(false);
+  const toggle = screen.getByLabelText("Load external images");
+  fireEvent.click(toggle);
+  expect(image().getAttribute("src")).toBe("https://example.test/pixel");
+  expect(image().getAttribute("referrerpolicy")).toBe("no-referrer");
+  fireEvent.click(toggle);
+  expect(image().hasAttribute("src")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Download raw MIME" }));
+  fireEvent.click(screen.getByRole("button", { name: "Download order.txt" }));
+  expect(vi.mocked(download).mock.calls).toEqual([
+    ["/api/failed-inbox/mail/raw"],
+    ["/api/failed-inbox/mail/attachments/3"],
+  ]);
+  const remove = screen.getByRole("button", { name: "Delete" });
+  fireEvent.click(remove);
+  expect(deleted).toBe(false);
+  fireEvent.click(remove);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(api).toHaveBeenCalledWith("/failed-inbox/mail", { method: "DELETE" });
+  await waitFor(() => expect(screen.queryByTitle("Sanitized email body")).toBeNull());
+  await waitFor(() => expect(screen.queryByText(item.rcptTo)).toBeNull());
+});
+
+it.each([
+  ["Mark read", "read"],
+  ["Archive", "archived"],
+])("applies %s to one failed message and refreshes the unread list", async (action, status) => {
+  const item = makeFailedItem("mail");
+  let updated = false;
+  vi.mocked(api).mockImplementation(async (_, init) => {
+    if (init?.method) {
+      updated = true;
+      return {};
+    }
+    return { items: updated ? [] : [item], page: 1, totalPages: 1 };
+  });
+  renderPage(<FailedInboxPage />);
+  const row = await screen.findByRole("row", { name: /mail@example.test/ });
+  fireEvent.click(within(row).getByRole("button", { name: action }));
+  expect(api).toHaveBeenCalledWith("/failed-inbox/mail", {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+  await waitFor(() => expect(screen.queryByText(item.rcptTo)).toBeNull());
+});
+
+it("disables only selected aliases and clears selection after success", async () => {
+  const items = ["one", "two", "three"].map((id) => makeAlias(id, id));
+  const disabled = new Set<string>();
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (init?.method) {
+      disabled.add(path);
+      return {};
+    }
+    return {
+      items: items.filter((item) => !disabled.has("/aliases/" + item.id)),
+      page: 1,
+      totalPages: 1,
+    };
+  });
+  renderPage(<AliasesPage />);
+  for (const id of ["one", "three"])
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Select " + id + "@example.test" }),
+    );
+  fireEvent.click(screen.getByRole("button", { name: "Bulk Disable" }));
+  await waitFor(() => expect(screen.queryByText("2 selected")).toBeNull());
+  expect(disabled).toEqual(new Set(["/aliases/one", "/aliases/three"]));
+  for (const path of disabled)
+    expect(api).toHaveBeenCalledWith(path, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "disabled" }),
+    });
+  expect(screen.getByRole("checkbox", { name: "Select two@example.test" })).toBeTruthy();
+});
+
+it.each([
+  ["Plain message", "Plain message"],
+  [null, "No readable body"],
+] as const)(
+  "shows the text fallback for %j without image controls or attachments",
+  async (text, expected) => {
+    const item = { ...makeFailedItem("plain"), headerFrom: null, subject: null, status: "read" };
+    vi.mocked(api).mockImplementation(async (path) =>
+      path === "/failed-inbox/plain"
+        ? {
+            ...item,
+            body: { html: null, text, hasExternalImages: false, attachments: [], headers: [] },
+          }
+        : { items: [item], page: 1, totalPages: 1 },
+    );
+    renderPage(
+      <Routes>
+        <Route path="/" element={<FailedInboxPage />} />
+        <Route path="/failed-inbox/:id?" element={<FailedInboxPage />} />
+      </Routes>,
+    );
+    fireEvent.click(await screen.findByText(item.rcptTo));
+    expect(await screen.findByText(expected)).toBeTruthy();
+    expect(screen.queryByLabelText("Load external images")).toBeNull();
+    expect(screen.queryByLabelText("Attachments")).toBeNull();
+    expect(screen.queryByTitle("Sanitized email body")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByText(expected)).toBeNull());
+  },
+);
