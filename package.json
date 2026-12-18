@@ -16,12 +16,14 @@
     "deploy:secret:env": "node scripts/prepare-cloudflare-config.mjs app && node scripts/put-app-secret.mjs",
     "format": "oxfmt .",
     "lint": "turbo run lint",
+    "prepare": "lefthook install",
     "test": "turbo run test",
     "test:deploy-env": "node --test scripts/*.test.mjs",
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
     "jsonc-parser": "^3.3.1",
+    "lefthook": "^2.3.3",
     "oxfmt": "^0.63.0",
     "oxlint": "^1.78.0",
     "oxlint-tsgolint": "^7.0.2001",
