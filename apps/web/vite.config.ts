@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -8,11 +8,21 @@ const { version } = JSON.parse(
 ) as { version: string };
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: "exclude-msw-worker-in-production",
+      apply: "build",
+      closeBundle() {
+        if (mode === "production") {
+          rmSync(new URL("./dist/mockServiceWorker.js", import.meta.url), { force: true });
+        }
+      },
+    },
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(version),
   },
-  publicDir: mode === "production" ? false : "public",
   // Keep the lazily-imported tldts chunk out of the initial preload set; it
   // only matters once a user pastes a URL into the create-alias dialog.
   build: {
