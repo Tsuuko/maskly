@@ -1,6 +1,6 @@
 # Email Worker failure handling
 
-- Forward each verified destination once. Read raw MIME only if at least one destination failed (including no available destination).
+- Forward each verified destination once (skipping destinations with `canBeForwarded === false`, which are counted as delivery failures). Read raw MIME only if at least one destination failed (including no available destination).
 - If raw reading or R2 storage fails, log the failure and reject the handler promise, even after partial delivery. Never silently accept mail with an unsaved failed delivery.
 - If R2 succeeds but D1 fails, retain the MIME and attempt **one** recovery sidecar write at `<r2_key>.recovery.json`. It contains the original log/item IDs, routing identity, message metadata and individual delivery results. Do not delete the only preserved body.
 - After a D1 failure, fully failed delivery rejects the handler promise. Partially delivered mail completes **only** if the MIME and recovery sidecar are durable, avoiding replay of successful forwards. If the sidecar also fails, propagate that failure and log the retained MIME key.
