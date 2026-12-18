@@ -269,6 +269,28 @@ describe("alias address uniqueness", () => {
       });
     }
   });
+
+  it("disables editor controls and prevents concurrent saves while updating an alias", async () => {
+    const pending = Promise.withResolvers<Alias>();
+    render(<App />);
+    await screen.findByText("Old site");
+    fireEvent.click(screen.getByRole("button", { name: "Edit alias" }));
+    fireEvent.change(screen.getByLabelText(/^Address/), { target: { value: "updated" } });
+    sendMessage.mockReturnValueOnce(pending.promise);
+    const saveButton = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    const cancelButton = screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+    const addressInput = screen.getByLabelText(/^Address/) as HTMLInputElement;
+    fireEvent.click(saveButton);
+    expect(saveButton.disabled).toBe(true);
+    expect(cancelButton.disabled).toBe(true);
+    expect(addressInput.disabled).toBe(true);
+    fireEvent.click(saveButton);
+    expect(sendMessage.mock.calls.filter(([message]) => message.type === "edit")).toHaveLength(1);
+    await act(async () =>
+      pending.resolve({ ...alias, localPart: "updated", fullAddress: `updated@${alias.domain}` }),
+    );
+    await screen.findByRole("button", { name: `updated@${alias.domain}` });
+  });
 });
 
 describe("alias creation and clipboard", () => {

@@ -117,7 +117,7 @@ export function App() {
     setEditError("");
   }
   async function saveEditing(alias: Alias) {
-    if (!site || !editDraft) return;
+    if (!site || !editDraft || busy) return;
     const localPart = normalizeLocalPart(editDraft.localPart);
     const validationError = validateLocalPart(localPart);
     if (validationError) {
@@ -244,6 +244,7 @@ export function App() {
                     <AliasEditor
                       alias={alias}
                       draft={editDraft}
+                      busy={busy}
                       error={editError}
                       onChange={setEditDraft}
                       onCancel={cancelEditing}
@@ -321,6 +322,7 @@ export function App() {
 function AliasEditor({
   alias,
   draft,
+  busy,
   error,
   onChange,
   onCancel,
@@ -328,6 +330,7 @@ function AliasEditor({
 }: {
   alias: Alias;
   draft: AliasDraft;
+  busy: boolean;
   error: string;
   onChange: (draft: AliasDraft) => void;
   onCancel: () => void;
@@ -340,6 +343,7 @@ function AliasEditor({
         Address
         <span className="address-input">
           <input
+            disabled={busy}
             value={draft.localPart}
             onChange={(event) => onChange({ ...draft, localPart: event.target.value })}
           />
@@ -349,6 +353,7 @@ function AliasEditor({
       <label>
         Label
         <input
+          disabled={busy}
           value={draft.label}
           onChange={(event) => onChange({ ...draft, label: event.target.value })}
         />
@@ -357,16 +362,17 @@ function AliasEditor({
         Note
         <textarea
           rows={3}
+          disabled={busy}
           value={draft.note}
           onChange={(event) => onChange({ ...draft, note: event.target.value })}
         />
       </label>
       {error ? <p className="error">{error}</p> : null}
       <div className="edit-actions">
-        <button type="button" onClick={onCancel}>
+        <button type="button" disabled={busy} onClick={onCancel}>
           Cancel
         </button>
-        <button type="button" className="primary" onClick={onSave}>
+        <button type="button" className="primary" disabled={busy} onClick={onSave}>
           Save
         </button>
       </div>
