@@ -254,7 +254,7 @@ export function FailedInboxPage() {
           placeholder="Search failed messages"
         />
       </div>
-      {error || detailError ? <ErrorNotice error={error || detailError} /> : null}
+      {error ? <ErrorNotice error={error} /> : null}
       {isPending && !queryData ? <Loading /> : null}
       {queryData && data.items.length === 0 ? (
         <EmptyState
@@ -411,7 +411,9 @@ export function FailedInboxPage() {
             void navigate("/failed-inbox");
           }}
         >
-          {detail ? (
+          {detailError ? (
+            <ErrorNotice error={detailError} />
+          ) : detail ? (
             <div className="message-detail">
               <div className="message-detail-actions">
                 {detail.body.hasExternalImages ? (

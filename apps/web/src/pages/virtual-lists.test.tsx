@@ -715,3 +715,25 @@ it("evicts the failed inbox detail cache when permanently deleting a message", a
   await waitFor(() => expect(screen.queryByText("Secret body")).toBeNull());
   expect(queryClient.getQueryData(["failed-inbox-detail", "evict"])).toBeUndefined();
 });
+
+it("shows the detail error inside the failed message dialog instead of loading forever", async () => {
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === "/failed-inbox/missing") throw new Error("Failed inbox item not found.");
+    return { items: [], page: 1, totalPages: 1 };
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/failed-inbox/missing"]}>
+        <Routes>
+          <Route path="/failed-inbox/:id?" element={<FailedInboxPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const dialog = screen.getByRole("dialog");
+  expect(await within(dialog).findByText("Failed inbox item not found.")).toBeTruthy();
+  expect(within(dialog).queryByText("Loading…")).toBeNull();
+});
