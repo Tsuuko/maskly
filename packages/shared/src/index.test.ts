@@ -129,4 +129,12 @@ describe("shared alias rules", () => {
     expect(validateSubjectPattern("\t\u3000 ")).toContain("required");
     expect(validateSubjectPattern("a".repeat(257))).toContain("256 characters");
   });
+
+  it("normalizes an empty resolved siteKey to null when siteUrl cannot be parsed", () => {
+    const validated = validateAliasCreation(
+      { generationMode: "random", siteUrl: "not a url", destinationIds: ["dst_1"] },
+      () => "",
+    );
+    expect("input" in validated && validated.input.siteKey).toBeNull();
+  });
 });

@@ -349,7 +349,7 @@ export function validateAliasCreation(
     return err(400, "INVALID_RANDOM_LENGTH", "Random length must be between 4 and 32.");
 
   const siteUrl = text.siteUrl ?? null;
-  const siteKey = text.siteKey ?? (siteUrl ? resolveSiteKey(siteUrl) : null);
+  const siteKey = (text.siteKey ?? (siteUrl ? resolveSiteKey(siteUrl) : null)) || null;
   const siteName = typeof body.siteName === "string" ? body.siteName : undefined;
   if (mode === "site_random" && !siteName?.trim())
     return err(400, "INVALID_LOCAL_PART", "Site name is required for site_random aliases.");
