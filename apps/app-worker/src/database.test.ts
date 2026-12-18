@@ -610,6 +610,26 @@ describe("extension and alias lifecycle", () => {
     expect(await data("/aliases/numbering")).toMatchObject({ total: 0, items: [] });
   });
 
+  it("rejects reactivating an alias when none of its destinations remain verified", async ({
+    onTestFinished,
+  }) => {
+    const { sqlite, data, error } = routeFixture();
+    onTestFinished(() => sqlite.close());
+    sqlite.exec(`INSERT INTO destinations(id,email,status,last_synced_at) VALUES
+    ('d2','backup@example.test','verified','2026-01-01');
+    INSERT INTO aliases(id,local_part,domain,generation_mode,status) VALUES
+    ('als_unavail','old','example.test','manual','disabled');
+    INSERT INTO alias_destinations(alias_id,destination_id) VALUES('als_unavail','d');`);
+    sqlite.exec("UPDATE destinations SET status = 'unavailable' WHERE id = 'd'");
+    await error("/aliases/als_unavail", "PATCH", { status: "active" }, "DESTINATION_NOT_VERIFIED");
+    sqlite.exec(
+      "INSERT INTO alias_destinations(alias_id,destination_id) VALUES('als_unavail','d2')",
+    );
+    expect(await data("/aliases/als_unavail", "PATCH", { status: "active" })).toMatchObject({
+      status: "active",
+    });
+  });
+
   it("exports quoted CSV and filters the unwrapped JSON by status", async ({ onTestFinished }) => {
     const { sqlite, request, error } = routeFixture();
     onTestFinished(() => sqlite.close());

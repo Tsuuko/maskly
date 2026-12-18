@@ -324,6 +324,16 @@ export async function updateAlias(db: D1Database, id: string, body: Record<strin
       : stringArray(body.destinationIds, "destinationIds");
   if ((body.status === "active" || body.destinationIds !== undefined) && !destinationIds.length)
     throw new ApiError(400, "DESTINATION_REQUIRED", "At least one destination is required.");
+  if (
+    body.status === "active" &&
+    body.destinationIds === undefined &&
+    !alias.destinations.some((destination) => destination.status === "verified")
+  )
+    throw new ApiError(
+      400,
+      "DESTINATION_NOT_VERIFIED",
+      "At least one verified destination is required.",
+    );
   const statements: D1PreparedStatement[] = [];
   if (sets.length) {
     sets.push("updated_at = ?");
