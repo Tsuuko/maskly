@@ -92,7 +92,7 @@ D1の `database_id`（UUID）とR2のバケット名（IDではなく名前）�
 `CHROME_EXTENSION_ORIGIN` は `/api/extension/*` のCORSレスポンスヘッダーを制御します（**認証機構ではありません**。認証は手順10のAccessで行います）。設定生成スクリプトは `pnpm deploy:db` を含む全デプロイコマンドで空値を許可しないため、以下のいずれかを選びます。
 
 - **最初から拡張機能を使う場合**:
-  - GitHub Releasesから `maskly-extension-<tag>-chrome.zip` を展開するか、ソースから `pnpm --filter @maskly/extension build` を実行します（出力先: `apps/extension/.output/chrome-mv3`）。
+  - GitHub Releasesから `maskly-extension-v<version>-chrome.zip` を展開するか、ソースから `pnpm --filter @maskly/extension build` を実行します（出力先: `apps/extension/.output/chrome-mv3`）。
   - `chrome://extensions` で **Developer mode** を有効にし、**Load unpacked** から拡張ディレクトリを読み込みます。
   - 表示されたIDを控え、`chrome-extension://<extension-id>` を作成します。
 - **拡張機能の導入を後回しにする場合**:
@@ -212,11 +212,19 @@ pnpm --filter @maskly/extension build
 
 ---
 
-## 拡張機能のリリース（GitHub Actions）
+## リリース（GitHub Actions）
 
-`Release extension` ワークフローは `v*` に一致するタグで実行されます。タグから数値バージョンを解析してChrome拡張機能をビルドし（`v0.1.0` のようなセマンティック形式を推奨。非数値形式は `0.0.0` に正規化されます）、自動生成したリリースノート付きGitHub Releaseへ `maskly-extension-<tag>-chrome.zip` を添付します。Cloudflareへのデプロイは行いません。
+`Release` ワークフローは2系統のタグに対応しており、対応する `package.json` の `version` とタグが一致することを検証したうえでGitHub Releaseを作成します（Cloudflareへのデプロイは行いません）。
+
+- **本体（`v*`）**: ルートの `package.json` の `version` を更新し、一致するタグ（例: `v1.0.0`）をpushすると、自動生成リリースノート付きのGitHub Releaseを作成します。
+- **Chrome拡張機能（`extension-v*`）**: `apps/extension/package.json` の `version` を更新し、一致するタグ（例: `extension-v1.0.0`）をpushすると、拡張をビルドして `maskly-extension-v1.0.0-chrome.zip` を添付したGitHub Releaseを作成します。
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+# 本体リリース
+git tag v1.0.0
+git push origin v1.0.0
+
+# Chrome拡張機能リリース
+git tag extension-v1.0.0
+git push origin extension-v1.0.0
 ```

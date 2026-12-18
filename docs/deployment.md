@@ -92,7 +92,7 @@ Record the D1 `database_id` (UUID) and the R2 bucket name (not an ID). Tables ar
 `CHROME_EXTENSION_ORIGIN` controls the CORS response header on `/api/extension/*` (it is **not** an authentication check—Access enforces authentication in Step 10). Because the deployment config script requires a non-empty value for every deployment command (including `pnpm deploy:db`):
 
 - **To use the extension right away**, obtain its unpacked extension ID:
-  - Either extract `maskly-extension-<tag>-chrome.zip` from GitHub Releases, or build from source with `pnpm --filter @maskly/extension build` (output: `apps/extension/.output/chrome-mv3`).
+  - Either extract `maskly-extension-v<version>-chrome.zip` from GitHub Releases, or build from source with `pnpm --filter @maskly/extension build` (output: `apps/extension/.output/chrome-mv3`).
   - Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the extension directory.
   - Copy its ID and form `chrome-extension://<extension-id>`.
 - **To skip the extension for now**, set `CHROME_EXTENSION_ORIGIN=chrome-extension://unused` and skip Step 10 until you install the extension. When you add it later, update `CHROME_EXTENSION_ORIGIN` and re-run `pnpm deploy:app`.
@@ -211,11 +211,19 @@ Reload the unpacked extension on `chrome://extensions` if you use it. Reconfigur
 
 ---
 
-## Extension release (GitHub Actions)
+## Releases (GitHub Actions)
 
-The `Release extension` workflow runs on tags matching `v*`. It builds the Chrome extension using the numeric version parsed from the tag (use semantic tags like `v0.1.0`; non-numeric tags normalize to `0.0.0`), creates a GitHub Release with generated release notes, and attaches `maskly-extension-<tag>-chrome.zip`. It does not deploy anything to Cloudflare.
+The `Release` workflow handles two independent version tracks and verifies that the corresponding `package.json` version matches the tag before publishing (neither job deploys to Cloudflare):
+
+- **Core app (`v*`)**: Update `version` in the root `package.json`, then push a matching tag (e.g. `v1.0.0`) to create a GitHub Release with generated release notes.
+- **Chrome extension (`extension-v*`)**: Update `version` in `apps/extension/package.json`, then push a matching tag (e.g. `extension-v1.0.0`) to build and attach `maskly-extension-v1.0.0-chrome.zip` to the GitHub Release.
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+# Core app release
+git tag v1.0.0
+git push origin v1.0.0
+
+# Chrome extension release
+git tag extension-v1.0.0
+git push origin extension-v1.0.0
 ```

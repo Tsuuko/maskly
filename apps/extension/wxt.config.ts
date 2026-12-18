@@ -18,6 +18,6 @@ export default defineConfig({
 });
 
 function normalizeVersion(tag: string | undefined): string {
-  const match = tag?.match(/^v?(\d+)\.(\d+)\.(\d+)(?:[.-](\d+))?/);
+  const match = tag?.match(/^(?:extension-)?v?(\d+)\.(\d+)\.(\d+)(?:[.-](\d+))?/);
   return match ? [match[1], match[2], match[3], match[4]].filter(Boolean).join(".") : "0.0.0";
 }

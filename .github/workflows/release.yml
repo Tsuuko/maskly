@@ -1,14 +1,40 @@
-name: Release extension
+name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*"
+      - "extension-v*"
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  release-app:
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify root package.json version matches tag
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const expected = process.env.GITHUB_REF_NAME.slice(1);
+            const actual = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            if (actual !== expected) {
+              console.error(`Version mismatch: tag=${process.env.GITHUB_REF_NAME}, package.json=${actual}`);
+              process.exit(1);
+            }
+          '
+      - name: Create GitHub release
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  release-extension:
+    if: startsWith(github.ref_name, 'extension-v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -17,14 +43,23 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Verify extension package.json version matches tag
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const expected = process.env.GITHUB_REF_NAME.slice("extension-v".length);
+            const actual = JSON.parse(fs.readFileSync("apps/extension/package.json", "utf8")).version;
+            if (actual !== expected) {
+              console.error(`Version mismatch: tag=${process.env.GITHUB_REF_NAME}, apps/extension/package.json=${actual}`);
+              process.exit(1);
+            }
+          '
       - run: pnpm install --frozen-lockfile
       - name: Build extension archive
         run: |
           pnpm --filter @maskly/extension exec wxt zip
           mv apps/extension/.output/*-chrome.zip \
-            "apps/extension/.output/maskly-extension-${GITHUB_REF_NAME}-chrome.zip"
-        env:
-          WXT_VERSION: ${{ github.ref_name }}
+            "apps/extension/.output/maskly-${GITHUB_REF_NAME}-chrome.zip"
       - name: Create GitHub release
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
