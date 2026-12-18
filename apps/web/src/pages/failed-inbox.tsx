@@ -132,6 +132,7 @@ export function FailedInboxPage() {
         next.delete(item.id);
         return next;
       });
+      queryClient.removeQueries({ queryKey: ["failed-inbox-detail", item.id] });
       if (id === item.id) void navigate("/failed-inbox");
       await queryClient.invalidateQueries({ queryKey: ["failed-inbox"] });
     } catch (value) {
@@ -157,6 +158,7 @@ export function FailedInboxPage() {
         ),
       );
     }
+    return succeeded;
   }
   async function bulkUpdate(next: "unread" | "read" | "archived") {
     const ids = [...selected];
@@ -171,7 +173,12 @@ export function FailedInboxPage() {
   async function bulkDelete() {
     const ids = [...selected];
     if (!ids.length || !confirm(`Permanently delete ${ids.length} failed messages?`)) return;
-    await bulkMutate(ids, (itemId) => api(`/failed-inbox/${itemId}`, { method: "DELETE" }));
+    const deleted = await bulkMutate(ids, (itemId) =>
+      api(`/failed-inbox/${itemId}`, { method: "DELETE" }),
+    );
+    for (const itemId of deleted) {
+      queryClient.removeQueries({ queryKey: ["failed-inbox-detail", itemId] });
+    }
   }
   return (
     <section className="page virtual-list-page virtual-table-page">

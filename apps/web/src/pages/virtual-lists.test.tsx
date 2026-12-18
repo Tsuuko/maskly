@@ -672,3 +672,46 @@ it("drops unavailable destinations when editing an alias so a verified destinati
   fireEvent.click(saveButton);
   await waitFor(() => expect(savedBody?.destinationIds).toEqual(["ok"]));
 });
+
+it("evicts the failed inbox detail cache when permanently deleting a message", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const item = makeFailedItem("evict");
+  let deleted = false;
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (path === "/failed-inbox/evict" && init?.method === "DELETE") {
+      deleted = true;
+      return undefined;
+    }
+    if (path === "/failed-inbox/evict") {
+      if (deleted) throw new Error("Failed inbox item not found.");
+      return {
+        ...item,
+        status: "read",
+        body: {
+          html: null,
+          text: "Secret body",
+          hasExternalImages: false,
+          attachments: [],
+          headers: [],
+        },
+      };
+    }
+    return { items: deleted ? [] : [item], page: 1, totalPages: 1 };
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/failed-inbox/evict"]}>
+        <Routes>
+          <Route path="/failed-inbox/:id?" element={<FailedInboxPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Secret body")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(screen.queryByText("Secret body")).toBeNull());
+  expect(queryClient.getQueryData(["failed-inbox-detail", "evict"])).toBeUndefined();
+});
