@@ -77,7 +77,10 @@ export function LogsPage() {
         method: "POST",
         body: JSON.stringify({ rcptTo: log.rcptTo }),
       });
-      await queryClient.invalidateQueries({ queryKey: ["receive-logs"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["receive-logs"] }),
+        queryClient.invalidateQueries({ queryKey: ["aliases"] }),
+      ]);
     } catch (value) {
       setActionError(value);
     } finally {
@@ -283,7 +286,11 @@ export function LogsPage() {
           initialDomain={creating.rcptTo.split("@")[1] ?? ""}
           onClose={() => setCreating(null)}
           onSaved={async () => {
-            await queryClient.invalidateQueries({ queryKey: ["receive-logs"] });
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["receive-logs"] }),
+              queryClient.invalidateQueries({ queryKey: ["aliases"] }),
+              queryClient.invalidateQueries({ queryKey: ["numbering"] }),
+            ]);
           }}
         />
       ) : null}

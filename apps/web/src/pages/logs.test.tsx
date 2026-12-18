@@ -119,3 +119,24 @@ it("can retry a failed next-page request", async () => {
   expect(await screen.findByText(second.rcptTo)).toBeTruthy();
   expect(nextPageAttempts).toBe(2);
 });
+
+it("invalidates aliases cache when blocking an unregistered recipient from logs", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const entry = makeLog("log_block");
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (path === "/logs/blocked-recipient" && init?.method === "POST") return { id: "als_blocked" };
+    return { items: [entry], nextCursor: null };
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  render(
+    <QueryClientProvider client={queryClient}>
+      <LogsPage />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Block recipient" }));
+  await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["aliases"] }));
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["receive-logs"] });
+});

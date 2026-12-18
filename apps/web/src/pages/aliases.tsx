@@ -144,7 +144,11 @@ export function AliasesPage() {
         next.delete(alias.id);
         return next;
       });
-      await queryClient.invalidateQueries({ queryKey: ["aliases"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["aliases"] }),
+        queryClient.invalidateQueries({ queryKey: ["receive-logs"] }),
+        queryClient.invalidateQueries({ queryKey: ["numbering"] }),
+      ]);
     } catch (value) {
       setError(value);
     }
@@ -159,7 +163,11 @@ export function AliasesPage() {
     const results = await Promise.allSettled(ids.map(request));
     const succeeded = new Set(ids.filter((_, index) => results[index]?.status === "fulfilled"));
     setSelected((current) => new Set([...current].filter((id) => !succeeded.has(id))));
-    await queryClient.invalidateQueries({ queryKey: ["aliases"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["aliases"] }),
+      queryClient.invalidateQueries({ queryKey: ["receive-logs"] }),
+      queryClient.invalidateQueries({ queryKey: ["numbering"] }),
+    ]);
     const failures = results.filter((result) => result.status === "rejected");
     if (failures.length) {
       const reason: unknown = failures[0]!.reason;
@@ -371,7 +379,11 @@ export function AliasesPage() {
           autoCreateUrl={editing.autoCreateUrl ?? null}
           onClose={() => setEditing(null)}
           onSaved={async () => {
-            await queryClient.invalidateQueries({ queryKey: ["aliases"] });
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["aliases"] }),
+              queryClient.invalidateQueries({ queryKey: ["receive-logs"] }),
+              queryClient.invalidateQueries({ queryKey: ["numbering"] }),
+            ]);
           }}
         />
       ) : null}
