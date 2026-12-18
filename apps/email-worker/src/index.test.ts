@@ -62,22 +62,26 @@ describe("email routing", () => {
                         id: "als_active",
                         local_part: "foo",
                         status: "active",
-                        catch_all_destination_ids: "[]",
+                        catch_all_configured: 0,
                         blocked_sender_addresses: "[]",
                         blocked_sender_domains: "[]",
                         blocked_subject_patterns: "[]",
+                        all_blocked_subject_patterns: "[]",
                         alias_blocked_subject_patterns: "[]",
+                        destinations_json: JSON.stringify(destinations),
                       }
                     : {
                         domain_accepted: 1,
                         id: null,
                         local_part: null,
                         status: null,
-                        catch_all_destination_ids: "[]",
+                        catch_all_configured: 0,
                         blocked_sender_addresses: "[]",
                         blocked_sender_domains: "[]",
                         blocked_subject_patterns: "[]",
+                        all_blocked_subject_patterns: "[]",
                         alias_blocked_subject_patterns: "[]",
+                        destinations_json: null,
                       };
                 }
                 return null;
@@ -509,12 +513,16 @@ function mockRoutingDb(options: {
             return {
               domain_accepted: options.domainAccepted === false ? 0 : 1,
               ...options.alias,
-              catch_all_destination_ids: JSON.stringify(options.catchAllIds),
+              catch_all_configured: options.catchAllIds.length > 0 ? 1 : 0,
               blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
               blocked_sender_domains: JSON.stringify(options.blockedDomains ?? []),
               blocked_subject_patterns: JSON.stringify(options.blockedSubjects ?? []),
               all_blocked_subject_patterns: JSON.stringify(options.allSubjects ?? []),
               alias_blocked_subject_patterns: JSON.stringify(options.aliasSubjects ?? []),
+              destinations_json:
+                options.alias.status === "active" || options.catchAllIds.length > 0
+                  ? JSON.stringify(destinations)
+                  : null,
             };
           }
           return options.alias;
@@ -546,19 +554,28 @@ describe("email() pipeline", () => {
       bind: (...args: unknown[]) => statement(sql, args),
       async first() {
         queries.push({ sql, bindings });
-        if (sql.includes("FROM settings s LEFT JOIN aliases")) {
+        if (sql.includes("LEFT JOIN aliases")) {
           const alias = options.alias;
+          const catchAllIds = options.catchAllIds ?? [];
+          const resolvedDestinations = options.aliasDestinations ?? [
+            { id: "dst_main", email: "main@example.com" },
+            { id: "dst_sub", email: "sub@example.com" },
+          ];
           return {
             domain_accepted: options.domainAccepted === false ? 0 : 1,
             id: alias?.id ?? null,
             local_part: alias?.localPart ?? null,
             status: alias?.status ?? null,
-            catch_all_destination_ids: JSON.stringify(options.catchAllIds ?? []),
+            catch_all_configured: catchAllIds.length > 0 ? 1 : 0,
             blocked_sender_addresses: JSON.stringify(options.blockedAddresses ?? []),
             blocked_sender_domains: "[]",
             blocked_subject_patterns: JSON.stringify(options.blockedSubjects ?? []),
             all_blocked_subject_patterns: "[]",
             alias_blocked_subject_patterns: "[]",
+            destinations_json:
+              alias?.status === "active" || catchAllIds.length > 0
+                ? JSON.stringify(resolvedDestinations)
+                : null,
           };
         }
         return null;
@@ -1096,8 +1113,7 @@ describe("email() pipeline", () => {
         return {
           bind: () => ({
             async first() {
-              if (sql.includes("FROM settings s LEFT JOIN aliases"))
-                throw new Error("D1_ERROR: unavailable");
+              if (sql.includes("LEFT JOIN aliases")) throw new Error("D1_ERROR: unavailable");
               return null;
             },
             async all() {

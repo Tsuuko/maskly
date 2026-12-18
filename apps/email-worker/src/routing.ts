@@ -7,15 +7,17 @@ export type SenderBlockSettings = {
 };
 
 type RoutingContextRow = {
+  domain_accepted: 0 | 1;
   id: string | null;
   local_part: string | null;
   status: AliasRow["status"] | null;
-  catch_all_destination_ids: string;
-  blocked_sender_addresses: string;
-  blocked_sender_domains: string;
-  blocked_subject_patterns: string;
-  all_blocked_subject_patterns: string;
+  catch_all_configured: 0 | 1;
+  blocked_sender_addresses: string | null;
+  blocked_sender_domains: string | null;
+  blocked_subject_patterns: string | null;
+  all_blocked_subject_patterns: string | null;
   alias_blocked_subject_patterns: string | null;
+  destinations_json: string | null;
 };
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -125,10 +127,39 @@ export async function decideRoute(
 ): Promise<RoutingDecision> {
   const context = await db
     .prepare(
-      `SELECT EXISTS(SELECT 1 FROM domains WHERE domain = ? COLLATE NOCASE) AS domain_accepted, a.id, a.local_part, a.status, a.blocked_subject_patterns AS alias_blocked_subject_patterns, s.catch_all_destination_ids, s.blocked_sender_addresses, s.blocked_sender_domains, s.blocked_subject_patterns, s.all_blocked_subject_patterns FROM settings s LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE AND a.domain = ? COLLATE NOCASE WHERE s.id = 1`,
+      `SELECT
+        dom.domain IS NOT NULL AS domain_accepted,
+        a.id,
+        a.local_part,
+        a.status,
+        CASE WHEN dom.domain IS NOT NULL AND a.status = 'active' THEN a.blocked_subject_patterns END AS alias_blocked_subject_patterns,
+        CASE WHEN dom.domain IS NOT NULL AND COALESCE(a.status, '') NOT IN ('active', 'disabled') AND json_type(s.catch_all_destination_ids) = 'array' AND json_array_length(s.catch_all_destination_ids) > 0 THEN 1 ELSE 0 END AS catch_all_configured,
+        CASE WHEN dom.domain IS NOT NULL THEN s.blocked_sender_addresses END AS blocked_sender_addresses,
+        CASE WHEN dom.domain IS NOT NULL THEN s.blocked_sender_domains END AS blocked_sender_domains,
+        CASE WHEN dom.domain IS NOT NULL AND COALESCE(a.status, '') NOT IN ('active', 'disabled') THEN s.blocked_subject_patterns END AS blocked_subject_patterns,
+        CASE WHEN dom.domain IS NOT NULL AND COALESCE(a.status, '') != 'disabled' THEN s.all_blocked_subject_patterns END AS all_blocked_subject_patterns,
+        CASE
+          WHEN dom.domain IS NULL OR a.status = 'disabled' THEN NULL
+          WHEN a.status = 'active' THEN (
+            SELECT json_group_array(json_object('id', d.id, 'email', d.email))
+            FROM alias_destinations ad
+            JOIN destinations d ON d.id = ad.destination_id
+            WHERE ad.alias_id = a.id AND d.status = 'verified'
+          )
+          WHEN json_type(s.catch_all_destination_ids) = 'array' AND json_array_length(s.catch_all_destination_ids) > 0 THEN (
+            SELECT json_group_array(json_object('id', d.id, 'email', d.email))
+            FROM destinations d
+            WHERE d.status = 'verified' AND d.id IN (SELECT value FROM json_each(s.catch_all_destination_ids))
+          )
+          ELSE NULL
+        END AS destinations_json
+      FROM settings s
+      LEFT JOIN domains dom ON dom.domain = ? COLLATE NOCASE
+      LEFT JOIN aliases a ON a.local_part = ? COLLATE NOCASE AND a.domain = ? COLLATE NOCASE
+      WHERE s.id = 1`,
     )
     .bind(domain, localPart, domain)
-    .first<RoutingContextRow & { domain_accepted: 0 | 1 }>();
+    .first<RoutingContextRow>();
   if (!context) throw new Error("Settings row is missing.");
   if (!context.domain_accepted) return rejected(null, "unregistered", "DOMAIN_NOT_ACCEPTED");
   const alias =
@@ -164,17 +195,11 @@ export async function decideRoute(
     if (aliasPatterns.length && normalizedSubjectBlocked(getNormalizedSubject(), aliasPatterns)) {
       return rejected(alias.id, "registered", "SUBJECT_BLOCKED");
     }
-    const destinations = await db
-      .prepare(
-        `SELECT d.id, d.email FROM alias_destinations ad JOIN destinations d ON d.id = ad.destination_id WHERE ad.alias_id = ? AND d.status = 'verified' ORDER BY d.email`,
-      )
-      .bind(alias.id)
-      .all<DestinationRow>();
     return {
       aliasId: alias.id,
       aliasStatus: "registered",
       routeType: "alias",
-      destinations: destinations.results,
+      destinations: parseDestinations(context.destinations_json),
       rejectReason: null,
     };
   }
@@ -186,12 +211,16 @@ export async function decideRoute(
   ) {
     return rejected(alias?.id ?? null, aliasStatus, "SUBJECT_BLOCKED");
   }
-  return catchAllRoute(
-    db,
-    alias?.id ?? null,
+  if (!context.catch_all_configured) {
+    return rejected(alias?.id ?? null, aliasStatus, "CATCH_ALL_NOT_CONFIGURED");
+  }
+  return {
+    aliasId: alias?.id ?? null,
     aliasStatus,
-    parseJsonArray(context.catch_all_destination_ids),
-  );
+    routeType: "catch_all",
+    destinations: parseDestinations(context.destinations_json),
+    rejectReason: null,
+  };
 }
 
 function normalizedSubjectBlocked(
@@ -205,27 +234,29 @@ function normalizedSubjectBlocked(
   return false;
 }
 
-async function catchAllRoute(
-  db: D1Database,
-  aliasId: string | null,
-  aliasStatus: "deleted" | "unregistered",
-  ids: string[],
-): Promise<RoutingDecision> {
-  if (!ids.length) return rejected(aliasId, aliasStatus, "CATCH_ALL_NOT_CONFIGURED");
-  const placeholders = ids.map(() => "?").join(",");
-  const destinations = await db
-    .prepare(
-      `SELECT id, email FROM destinations WHERE status = 'verified' AND id IN (${placeholders}) ORDER BY email`,
-    )
-    .bind(...ids)
-    .all<DestinationRow>();
-  return {
-    aliasId,
-    aliasStatus,
-    routeType: "catch_all",
-    destinations: destinations.results,
-    rejectReason: null,
-  };
+function parseDestinations(raw: string | null | undefined): DestinationRow[] {
+  if (!raw || raw === "[]") return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const rows: DestinationRow[] = [];
+    for (const item of parsed) {
+      if (
+        item &&
+        typeof item === "object" &&
+        typeof (item as DestinationRow).id === "string" &&
+        typeof (item as DestinationRow).email === "string"
+      ) {
+        rows.push({ id: (item as DestinationRow).id, email: (item as DestinationRow).email });
+      }
+    }
+    if (rows.length > 1) {
+      rows.sort((a, b) => (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
+    }
+    return rows;
+  } catch {
+    return [];
+  }
 }
 
 function rejected(

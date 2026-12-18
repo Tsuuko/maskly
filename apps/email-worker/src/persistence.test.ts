@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { deliver } from "./delivery.js";
 import { saveRejection, saveResult, saveSenderRejection } from "./persistence.js";
+import { decideRoute } from "./routing.js";
 import type { RoutingDecision } from "./types.js";
 
 it.each(["rejection", "sender rejection", "delivery"])(
@@ -153,6 +154,105 @@ it("does not rewind alias timestamps when an older delivery saves last", async (
       last_received_at: "2026-08-01T00:00:10.000Z",
       updated_at: "2026-08-01T00:00:10.000Z",
     });
+  } finally {
+    sqlite.close();
+  }
+});
+
+it("resolves alias, catch-all, and rejection routes in a single SQLite query", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    const directory = new URL("../../../migrations/", import.meta.url);
+    for (const file of readdirSync(directory)
+      .filter((name) => name.endsWith(".sql"))
+      .sort()) {
+      sqlite.exec(readFileSync(new URL(file, directory), "utf8"));
+    }
+    sqlite.exec(`
+      INSERT INTO domains(id, domain, is_default) VALUES ('dom_1', 'example.com', 1);
+      INSERT INTO destinations(id, email, status, last_synced_at) VALUES
+        ('dst_b', 'b@example.net', 'verified', '2026-01-01'),
+        ('dst_a', 'a@example.net', 'verified', '2026-01-01'),
+        ('dst_u', 'u@example.net', 'unavailable', '2026-01-01');
+      INSERT INTO aliases(id, local_part, domain, generation_mode, status, blocked_subject_patterns) VALUES
+        ('als_active', 'shop', 'example.com', 'manual', 'active', '["promo"]'),
+        ('als_disabled', 'off', 'example.com', 'manual', 'disabled', '[]'),
+        ('als_deleted', 'old', 'example.com', 'manual', 'deleted', '[]');
+      INSERT INTO alias_destinations(alias_id, destination_id) VALUES
+        ('als_active', 'dst_b'),
+        ('als_active', 'dst_a'),
+        ('als_active', 'dst_u');
+    `);
+    let queryCount = 0;
+    const db = {
+      prepare: (sql: string) => ({
+        bind: (...values: Array<string | number | null>) => ({
+          first: async () => {
+            queryCount++;
+            return sqlite.prepare(sql).get(...values) ?? null;
+          },
+          all: async () => {
+            queryCount++;
+            return { results: sqlite.prepare(sql).all(...values) };
+          },
+        }),
+      }),
+    } as unknown as D1Database;
+
+    const active = await decideRoute(db, "SHOP", "EXAMPLE.COM");
+    expect(queryCount).toBe(1);
+    expect(active).toEqual({
+      aliasId: "als_active",
+      aliasStatus: "registered",
+      routeType: "alias",
+      destinations: [
+        { id: "dst_a", email: "a@example.net" },
+        { id: "dst_b", email: "b@example.net" },
+      ],
+      rejectReason: null,
+    });
+
+    expect(await decideRoute(db, "shop", "example.com", [], () => "Big Promo")).toMatchObject({
+      routeType: "reject",
+      rejectReason: "SUBJECT_BLOCKED",
+    });
+    expect(await decideRoute(db, "off", "example.com")).toMatchObject({
+      routeType: "reject",
+      rejectReason: "ALIAS_DISABLED",
+    });
+    expect(await decideRoute(db, "shop", "other.example")).toMatchObject({
+      routeType: "reject",
+      rejectReason: "DOMAIN_NOT_ACCEPTED",
+    });
+    expect(await decideRoute(db, "old", "example.com")).toMatchObject({
+      aliasId: "als_deleted",
+      aliasStatus: "deleted",
+      routeType: "reject",
+      rejectReason: "CATCH_ALL_NOT_CONFIGURED",
+    });
+
+    sqlite.exec(`UPDATE settings SET catch_all_destination_ids = '["dst_u"]' WHERE id = 1`);
+    expect(await decideRoute(db, "unknown", "example.com")).toEqual({
+      aliasId: null,
+      aliasStatus: "unregistered",
+      routeType: "catch_all",
+      destinations: [],
+      rejectReason: null,
+    });
+
+    queryCount = 0;
+    sqlite.exec(`UPDATE settings SET catch_all_destination_ids = '["dst_b","dst_a"]' WHERE id = 1`);
+    expect(await decideRoute(db, "old", "example.com")).toEqual({
+      aliasId: "als_deleted",
+      aliasStatus: "deleted",
+      routeType: "catch_all",
+      destinations: [
+        { id: "dst_a", email: "a@example.net" },
+        { id: "dst_b", email: "b@example.net" },
+      ],
+      rejectReason: null,
+    });
+    expect(queryCount).toBe(1);
   } finally {
     sqlite.close();
   }

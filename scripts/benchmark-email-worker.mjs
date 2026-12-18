@@ -34,12 +34,13 @@ for (const scenario of cases) {
     id: "als_test",
     local_part: "shop",
     status: "active",
-    catch_all_destination_ids: "[]",
+    catch_all_configured: 0,
     blocked_sender_addresses: JSON.stringify(patterns.map((_, i) => `blocked${i}@example.org`)),
     blocked_sender_domains: JSON.stringify(patterns.map((_, i) => `blocked${i}.example.org`)),
     all_blocked_subject_patterns: JSON.stringify(patterns),
     blocked_subject_patterns: "[]",
     alias_blocked_subject_patterns: JSON.stringify(patterns),
+    destinations_json: JSON.stringify([{ id: "dst_test", email: "owner@example.org" }]),
   };
   let forwarded = 0;
   let batches = 0;
