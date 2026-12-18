@@ -50,6 +50,11 @@ header button,
   background: #0c865e;
   font-weight: 800;
 }
+.brand .version {
+  color: #69766f;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 .site {
   display: grid;
   grid-template-columns: 1fr auto;

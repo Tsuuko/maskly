@@ -80,7 +80,10 @@ function Layout() {
             </a>
           ) : null}
         </nav>
-        <div className="sidebar-foot">Private email routing</div>
+        <div className="sidebar-foot">
+          <span>Private email routing</span>
+          <span className="sidebar-version">v{__APP_VERSION__}</span>
+        </div>
       </aside>
       <main>
         <div className="mobile-topbar">

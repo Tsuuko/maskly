@@ -9,7 +9,16 @@ import "./style.css";
 type Site = ExtensionSite;
 type AliasDraft = { localPart: string; label: string; note: string };
 
+function getExtensionVersion(): string {
+  try {
+    return browser.runtime.getManifest().version;
+  } catch {
+    return "";
+  }
+}
+
 export function App() {
+  const version = getExtensionVersion();
   const [url, setUrl] = useState("");
   const [site, setSite] = useState<Site | null>(null);
   const [domain, setDomain] = useState("");
@@ -155,6 +164,7 @@ export function App() {
         <div className="brand">
           <span>m</span>
           <strong>maskly</strong>
+          {version ? <small className="version">v{version}</small> : null}
         </div>
         <button
           type="button"

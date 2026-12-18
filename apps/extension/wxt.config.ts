@@ -1,4 +1,9 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "wxt";
+
+const { version: packageVersion } = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
@@ -8,7 +13,7 @@ export default defineConfig({
     permissions: ["activeTab", "storage", "tabs"],
     optional_host_permissions: ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
     action: { default_title: "maskly" },
-    version: normalizeVersion(process.env.WXT_VERSION),
+    version: normalizeVersion(process.env.WXT_VERSION ?? packageVersion),
   },
 });
 

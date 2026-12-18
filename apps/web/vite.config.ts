@@ -1,9 +1,17 @@
 /// <reference types="vitest/config" />
+import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+const { version } = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
+
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  define: {
+    __APP_VERSION__: JSON.stringify(version),
+  },
   publicDir: mode === "production" ? false : "public",
   // Keep the lazily-imported tldts chunk out of the initial preload set; it
   // only matters once a user pastes a URL into the create-alias dialog.

@@ -60,6 +60,11 @@ beforeEach(async () => {
   vi.spyOn(browser.tabs, "query").mockImplementation(async () => [
     { url: "https://example.com/page" },
   ]);
+  vi.spyOn(browser.runtime, "getManifest").mockReturnValue({
+    manifest_version: 3,
+    name: "maskly",
+    version: "1.0.0",
+  });
   vi.spyOn(browser.runtime, "sendMessage").mockImplementation((...args: unknown[]) =>
     sendMessage(args[0] as ExtensionMessage),
   );
