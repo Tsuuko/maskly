@@ -138,6 +138,12 @@ export function AliasesPage() {
           };
     try {
       await api(path, init);
+      setSelected((current) => {
+        if (!current.has(alias.id)) return current;
+        const next = new Set(current);
+        next.delete(alias.id);
+        return next;
+      });
       await queryClient.invalidateQueries({ queryKey: ["aliases"] });
     } catch (value) {
       setError(value);

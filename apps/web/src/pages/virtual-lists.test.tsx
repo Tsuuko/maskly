@@ -492,6 +492,39 @@ it("disables only selected aliases and clears selection after success", async ()
   expect(screen.getByRole("checkbox", { name: "Select two@example.test" })).toBeTruthy();
 });
 
+it("drops an alias from selection after an individual action removes it from the view", async () => {
+  const items = ["one", "two"].map((id) => makeAlias(id, id));
+  const mutated: Array<{ path: string; method?: string }> = [];
+  const hidden = new Set<string>();
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (init?.method) {
+      mutated.push({ path, method: init.method });
+      hidden.add(path);
+      return {};
+    }
+    return {
+      items: items.filter((item) => !hidden.has("/aliases/" + item.id)),
+      page: 1,
+      totalPages: 1,
+    };
+  });
+  renderPage(<AliasesPage />);
+  for (const id of ["one", "two"])
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Select " + id + "@example.test" }),
+    );
+  fireEvent.click(screen.getAllByRole("button", { name: "Disable" })[0]!);
+  await waitFor(() =>
+    expect(screen.queryByRole("checkbox", { name: "Select one@example.test" })).toBeNull(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Bulk Delete" }));
+  await waitFor(() => expect(screen.queryByText(/selected/)).toBeNull());
+  expect(mutated).toEqual([
+    { path: "/aliases/one", method: "PATCH" },
+    { path: "/aliases/two", method: "DELETE" },
+  ]);
+});
+
 it.each([
   ["Plain message", "Plain message"],
   [null, "No readable body"],
