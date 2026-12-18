@@ -24,6 +24,12 @@ export function NumberingPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>();
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    };
+  }, []);
   const sitesQuery = useInfiniteQuery({
     queryKey: ["numbering", search],
     queryFn: ({ pageParam, signal }) =>
@@ -87,7 +93,8 @@ export function NumberingPage() {
       );
       applyUpdate(updated);
       setToast(message);
-      window.setTimeout(() => setToast(null), 2200);
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 2200);
     } catch (value) {
       setError(value);
     } finally {

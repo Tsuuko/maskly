@@ -737,3 +737,48 @@ it("shows the detail error inside the failed message dialog instead of loading f
   expect(await within(dialog).findByText("Failed inbox item not found.")).toBeTruthy();
   expect(within(dialog).queryByText("Loading…")).toBeNull();
 });
+
+it("resets the numbering toast timer when saving again before the previous toast expires", async () => {
+  const site: NumberingSite = {
+    siteKey: "timer.example",
+    aliasCount: 1,
+    nextNumber: 2,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  vi.mocked(api).mockImplementation(async (_path, init) => {
+    if (init?.method === "PATCH") {
+      const { nextNumber } = JSON.parse(init.body as string) as { nextNumber: number };
+      return { ...site, nextNumber };
+    }
+    return { items: [site], page: 1, totalPages: 1 };
+  });
+  renderPage(<NumberingPage />);
+  const input = (await screen.findByLabelText("Next generated number")) as HTMLInputElement;
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(input, { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText("Next number for timer.example saved")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText("Counter for timer.example reset to 1")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.getByText("Counter for timer.example reset to 1")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1300);
+    });
+    expect(screen.queryByText("Counter for timer.example reset to 1")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
