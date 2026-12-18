@@ -190,15 +190,15 @@ describe("Web API mocks", () => {
 
   it("limits local-part searches to alias names", async () => {
     const alias = mockState.aliases.find((item) => item.id === "als_github")!;
-    alias.localPart = "tsuuko";
+    alias.localPart = "example";
     for (const item of mockState.aliases) {
-      item.domain = "tsuuko.dev";
-      item.label = "tsuuko";
-      item.note = "tsuuko";
-      item.siteUrl = "https://tsuuko.dev";
-      item.destinations = [{ id: "dst_main", email: "tsuuko@example.com", status: "verified" }];
+      item.domain = "example.com";
+      item.label = "example";
+      item.note = "example";
+      item.siteUrl = "https://example.com";
+      item.destinations = [{ id: "dst_main", email: "example@other.test", status: "verified" }];
     }
-    const response = await request("/api/aliases?status=active&local_part=%20TSUUKO%20&limit=1");
+    const response = await request("/api/aliases?status=active&local_part=%20EXAMPLE%20&limit=1");
     expect(await response.json()).toMatchObject({
       data: { items: [{ id: alias.id }], total: 1, totalPages: 1 },
     });

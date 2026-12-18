@@ -107,12 +107,12 @@ it("filters alias local parts before pagination without matching destinations or
   try {
     sqlite.exec(`
       INSERT INTO destinations(id,email,status,last_synced_at)
-      VALUES('d','tsuuko@example.com','verified','2026-01-01');
+      VALUES('d','example@other.test','verified','2026-01-01');
       INSERT INTO aliases(id,local_part,domain,generation_mode,label,site_url,note,status,created_at) VALUES
-        ('unrelated','shop','tsuuko.dev','manual','tsuuko','https://tsuuko.dev','tsuuko','active','2026-01-03'),
-        ('first','tsuuko','example.com','manual',NULL,NULL,NULL,'active','2026-01-02'),
-        ('second','shop_tsuuko','example.com','manual',NULL,NULL,NULL,'active','2026-01-01'),
-        ('disabled','tsuuko-disabled','example.com','manual',NULL,NULL,NULL,'disabled','2026-01-04');
+        ('unrelated','shop','example.com','manual','example','https://example.com','example','active','2026-01-03'),
+        ('first','example','other.test','manual',NULL,NULL,NULL,'active','2026-01-02'),
+        ('second','shop_example','other.test','manual',NULL,NULL,NULL,'active','2026-01-01'),
+        ('disabled','example-disabled','other.test','manual',NULL,NULL,NULL,'disabled','2026-01-04');
       INSERT INTO alias_destinations(alias_id,destination_id) SELECT id,'d' FROM aliases;
     `);
     for (const [page, id] of [
@@ -120,7 +120,7 @@ it("filters alias local parts before pagination without matching destinations or
       [2, "second"],
     ] as const) {
       const response = await app.request(
-        `/api/aliases?status=active&local_part=%20TSUUKO%20&limit=1&page=${page}`,
+        `/api/aliases?status=active&local_part=%20EXAMPLE%20&limit=1&page=${page}`,
         {},
         env,
       );
@@ -143,7 +143,7 @@ it("filters alias local parts before pagination without matching destinations or
         data: { items: ids.map((id) => ({ id })), total: ids.length },
       });
     }
-    for (const search of ["local_part=%20", "q=tsuuko"]) {
+    for (const search of ["local_part=%20", "q=example"]) {
       const response = await app.request(`/api/aliases?${search}`, {}, env);
       expect(await response.json()).toMatchObject({ data: { total: 3 } });
     }

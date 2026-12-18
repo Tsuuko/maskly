@@ -56,7 +56,7 @@ describe("email routing", () => {
                 // the accepted-domain EXISTS probe.
                 if (query.includes("LEFT JOIN aliases")) {
                   const domain = String(args[0]);
-                  return domain === "tsuuko.dev"
+                  return domain === "example.com"
                     ? {
                         domain_accepted: 1,
                         id: "als_active",
@@ -91,7 +91,7 @@ describe("email routing", () => {
       },
     } as unknown as D1Database;
 
-    await expect(decideRoute(db, "foo", "tsuuko.dev")).resolves.toMatchObject({
+    await expect(decideRoute(db, "foo", "example.com")).resolves.toMatchObject({
       aliasId: "als_active",
       routeType: "alias",
     });

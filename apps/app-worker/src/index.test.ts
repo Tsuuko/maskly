@@ -312,8 +312,8 @@ describe("alias domain resolution", () => {
 
   it("falls back to the configured default domain when none is requested", async () => {
     await expect(
-      resolveAliasDomain(mockDomainDb({ domain: "tsuuko.dev" }, null), undefined),
-    ).resolves.toBe("tsuuko.dev");
+      resolveAliasDomain(mockDomainDb({ domain: "example.com" }, null), undefined),
+    ).resolves.toBe("example.com");
   });
 
   it("rejects creation when no domain is configured at all", async () => {
