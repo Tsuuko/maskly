@@ -630,6 +630,23 @@ describe("extension and alias lifecycle", () => {
     });
   });
 
+  it("updates aliases.updated_at when PATCH changes only destinationIds", async ({
+    onTestFinished,
+  }) => {
+    const { sqlite, data } = routeFixture();
+    onTestFinished(() => sqlite.close());
+    sqlite.exec(`INSERT INTO destinations(id,email,status,last_synced_at) VALUES
+    ('d2','backup@example.test','verified','2026-01-01');
+    INSERT INTO aliases(id,local_part,domain,generation_mode,status,created_at,updated_at) VALUES
+    ('als_dst','dst','example.test','manual','active','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
+    INSERT INTO alias_destinations(alias_id,destination_id) VALUES('als_dst','d');`);
+    const updated = (await data("/aliases/als_dst", "PATCH", {
+      destinationIds: ["d2"],
+    })) as { destinationIds: string[]; updatedAt: string };
+    expect(updated.destinationIds).toEqual(["d2"]);
+    expect(updated.updatedAt).not.toBe("2026-01-01T00:00:00.000Z");
+  });
+
   it("exports quoted CSV and filters the unwrapped JSON by status", async ({ onTestFinished }) => {
     const { sqlite, request, error } = routeFixture();
     onTestFinished(() => sqlite.close());

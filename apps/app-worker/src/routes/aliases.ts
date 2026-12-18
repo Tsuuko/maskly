@@ -335,7 +335,7 @@ export async function updateAlias(db: D1Database, id: string, body: Record<strin
       "At least one verified destination is required.",
     );
   const statements: D1PreparedStatement[] = [];
-  if (sets.length) {
+  if (sets.length || body.destinationIds !== undefined) {
     sets.push("updated_at = ?");
     values.push(new Date().toISOString(), id);
     statements.push(
