@@ -555,3 +555,29 @@ it.each([
     await waitFor(() => expect(screen.queryByText(expected)).toBeNull());
   },
 );
+
+it("refreshes the unread failed inbox list after opening a message marks it read", async () => {
+  const item = makeFailedItem("auto-read");
+  let read = false;
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === "/failed-inbox/auto-read") {
+      read = true;
+      return {
+        ...item,
+        status: "read",
+        body: { html: null, text: "Body", hasExternalImages: false, attachments: [], headers: [] },
+      };
+    }
+    return { items: read ? [] : [item], page: 1, totalPages: 1 };
+  });
+  renderPage(
+    <Routes>
+      <Route path="/" element={<FailedInboxPage />} />
+      <Route path="/failed-inbox/:id?" element={<FailedInboxPage />} />
+    </Routes>,
+  );
+  fireEvent.click(await screen.findByText(item.rcptTo));
+  expect(await screen.findByText("Body")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByText(item.rcptTo)).toBeNull());
+});

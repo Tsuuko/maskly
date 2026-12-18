@@ -40,7 +40,17 @@ export function FailedInboxPage() {
   const queryClient = useQueryClient();
   const detailQuery = useQuery({
     queryKey: ["failed-inbox-detail", id],
-    queryFn: ({ signal }) => api<Detail>(`/failed-inbox/${id}`, { signal }),
+    queryFn: async ({ signal }) => {
+      const result = await api<Detail>(`/failed-inbox/${id}`, { signal });
+      setSelected((current) => {
+        if (!id || !current.has(id)) return current;
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      void queryClient.invalidateQueries({ queryKey: ["failed-inbox"] });
+      return result;
+    },
     enabled: !!id,
   });
   const listQuery = useInfiniteQuery({
