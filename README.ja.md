@@ -39,7 +39,7 @@ masklyのホストで `/aliases?siteUrl=<URLエンコードしたHTTP(S)のURL>`
 
 全体の流れは **D1・R2作成 → Workerとマイグレーションのデプロイ → Custom Domain公開前にCloudflare Accessを設定 → Settingsでドメイン・転送先を初期設定 → Email Routingのcatch-allを `maskly-email` へ切り替え → ドメイン同期と配信確認** です。
 
-詳しい手順は **[本番デプロイ & GitHub Actionsガイド](docs/deployment.ja.md)** を参照してください。
+詳しい手順は **[本番デプロイガイド](docs/deployment.ja.md)** を参照してください。
 
 ## セキュリティとプライバシー
 
@@ -123,7 +123,7 @@ mise install
 
 ## ドキュメント
 
-- [本番デプロイ & GitHub Actionsガイド](docs/deployment.ja.md) — Cloudflareの初期設定、D1/R2作成、Access設定、拡張機能の導入、更新手順、リリースワークフロー
+- [本番デプロイガイド](docs/deployment.ja.md) — Cloudflareの初期設定、D1/R2作成、Access設定、拡張機能の導入、更新手順、拡張機能のリリース
 - [Email Worker の障害耐性・ベンチマーク（英語）](apps/email-worker/README.md) — R2保存の保証、リカバリ用サイドカー、ローカルCPUベンチマーク
 
 ## ライセンス

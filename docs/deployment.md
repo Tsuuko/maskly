@@ -40,7 +40,7 @@ For local deployment, authenticate Wrangler with `wrangler login`. Wrangler then
 pnpm --filter @maskly/app-worker exec wrangler login
 ```
 
-GitHub Actions and other non-interactive environments cannot use `wrangler login`. Open **Cloudflare Dashboard > My Profile > API Tokens > Create Token > Create Custom Token** and create a deployment token scoped to **Account Resources: Include > Specific account > the account that owns maskly**:
+Non-interactive deployment environments cannot use `wrangler login`. Open **Cloudflare Dashboard > My Profile > API Tokens > Create Token > Create Custom Token** and create a deployment token scoped to **Account Resources: Include > Specific account > the account that owns maskly**:
 
 | Scope | Permission | Access | Purpose |
 | --- | --- | --- | --- |
@@ -95,7 +95,7 @@ Record the D1 `database_id` (UUID) and the R2 bucket name (not an ID). Tables ar
   - Either extract `maskly-extension-<tag>-chrome.zip` from GitHub Releases, or build from source with `pnpm --filter @maskly/extension build` (output: `apps/extension/.output/chrome-mv3`).
   - Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the extension directory.
   - Copy its ID and form `chrome-extension://<extension-id>`.
-- **To skip the extension for now**, set `CHROME_EXTENSION_ORIGIN=chrome-extension://unused` and skip Step 10 until you install the extension. When you add it later, update `CHROME_EXTENSION_ORIGIN` (and the GitHub Actions variable if applicable) and re-run `pnpm deploy:app`.
+- **To skip the extension for now**, set `CHROME_EXTENSION_ORIGIN=chrome-extension://unused` and skip Step 10 until you install the extension. When you add it later, update `CHROME_EXTENSION_ORIGIN` and re-run `pnpm deploy:app`.
 
 ## 4. Configure the deployment environment
 
@@ -109,7 +109,7 @@ cp .env.example .env
 Fill in the resource values and runtime token. Leave `CLOUDFLARE_API_TOKEN` empty or omit it when using `wrangler login`:
 
 ```dotenv
-# Optional locally after wrangler login; required for GitHub Actions
+# Optional locally after wrangler login; required for non-interactive deployments
 CLOUDFLARE_API_TOKEN=
 # Required when running pnpm deploy:secret
 CLOUDFLARE_EMAIL_ROUTING_API_TOKEN=...
@@ -185,7 +185,7 @@ Use a dedicated Cloudflare Access **Service Auth** application scoped strictly t
 1. Open **Zero Trust > Access controls > Service credentials > Service Tokens** and create a token for the extension. Record its **Client ID** and **Client Secret** (shown once).
 2. Open **Zero Trust > Access controls > Applications** and create a second **Self-hosted** application for `<app-hostname>` with path `/api/extension/*`.
 3. Add a **Service Auth** policy including the service token you just created.
-4. If you initially used `chrome-extension://unused`, install the extension (Step 3), update `CHROME_EXTENSION_ORIGIN` in `.env` (and GitHub Actions variables if used), and run `pnpm deploy:app`.
+4. If you initially used `chrome-extension://unused`, install the extension (Step 3), update `CHROME_EXTENSION_ORIGIN` in `.env`, and run `pnpm deploy:app`.
 5. Open the extension popup, expand **Connection**, enter **API endpoint** (`https://<app-hostname>/api`), **Access client ID**, and **Access client secret**, then click **Save** and approve Chrome's host permission prompt for your API origin.
 6. Create a test alias from the popup to verify the Access policy, service token, and CORS header.
 
@@ -211,32 +211,11 @@ Reload the unpacked extension on `chrome://extensions` if you use it. Reconfigur
 
 ---
 
-## GitHub Actions
+## Extension release (GitHub Actions)
 
-### Cloudflare deployment
-
-The `Deploy` workflow runs on tags matching `v*` and via manual **Run workflow**. Configure these values in the repository's `production` environment (or repository-wide):
-
-| Type | Name |
-| --- | --- |
-| Secret | `CLOUDFLARE_API_TOKEN` |
-| Secret | `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` |
-| Variable | `CLOUDFLARE_ACCOUNT_ID` |
-| Variable | `CLOUDFLARE_D1_DATABASE_ID` |
-| Variable | `CLOUDFLARE_R2_BUCKET_NAME` |
-| Variable | `CHROME_EXTENSION_ORIGIN` |
-
-The workflow validates the repository, applies pending D1 migrations, deploys both Workers, and installs the runtime secret. Custom domains, Access applications and policies, Email Routing rules, D1/R2 creation, and destination verification remain manual Cloudflare configuration.
-
-### Extension release
-
-The `Release extension` workflow runs on tags matching `v*`. It builds the Chrome extension using the numeric version parsed from the tag (use semantic tags like `v0.1.0`; non-numeric tags normalize to `0.0.0`), creates a GitHub Release with generated release notes, and attaches `maskly-extension-<tag>-chrome.zip`.
-
-Note that `Deploy` and `Release extension` run **independently** on tag push—a failing Cloudflare deployment does not prevent the extension release from publishing.
+The `Release extension` workflow runs on tags matching `v*`. It builds the Chrome extension using the numeric version parsed from the tag (use semantic tags like `v0.1.0`; non-numeric tags normalize to `0.0.0`), creates a GitHub Release with generated release notes, and attaches `maskly-extension-<tag>-chrome.zip`. It does not deploy anything to Cloudflare.
 
 ```sh
 git tag v0.1.0
 git push origin v0.1.0
 ```
-
-Starting `Deploy` manually deploys Cloudflare resources only and does not create a GitHub Release.

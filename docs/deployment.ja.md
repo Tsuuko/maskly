@@ -40,7 +40,7 @@ pnpm install --frozen-lockfile
 pnpm --filter @maskly/app-worker exec wrangler login
 ```
 
-GitHub Actionsなどの非対話環境では `wrangler login` を使えません。**Cloudflare Dashboard > My Profile > API Tokens > Create Token > Create Custom Token** から、**Account Resources: Include > Specific account > masklyを所有するアカウント** を指定してデプロイ用トークンを作成してください。
+CIなどの非対話環境では `wrangler login` を使えません。**Cloudflare Dashboard > My Profile > API Tokens > Create Token > Create Custom Token** から、**Account Resources: Include > Specific account > masklyを所有するアカウント** を指定してデプロイ用トークンを作成してください。
 
 | Scope | Permission | Access | 用途 |
 | --- | --- | --- | --- |
@@ -96,7 +96,7 @@ D1の `database_id`（UUID）とR2のバケット名（IDではなく名前）�
   - `chrome://extensions` で **Developer mode** を有効にし、**Load unpacked** から拡張ディレクトリを読み込みます。
   - 表示されたIDを控え、`chrome-extension://<extension-id>` を作成します。
 - **拡張機能の導入を後回しにする場合**:
-  - 暫定値として `CHROME_EXTENSION_ORIGIN=chrome-extension://unused` を設定し、手順10をスキップして進めます。後から導入する際に実IDへ更新（GitHub Actions利用時はリポジトリ変数も更新）して `pnpm deploy:app` を再実行してください。
+  - 暫定値として `CHROME_EXTENSION_ORIGIN=chrome-extension://unused` を設定し、手順10をスキップして進めます。後から導入する際に実IDへ更新して `pnpm deploy:app` を再実行してください。
 
 ## 4. デプロイ環境を設定する
 
@@ -110,7 +110,7 @@ cp .env.example .env
 リソース情報と実行時トークンを記入します。`wrangler login` を使う場合は `CLOUDFLARE_API_TOKEN` を空にするか削除します。
 
 ```dotenv
-# wrangler login済みのローカル環境では任意。GitHub Actionsでは必須
+# wrangler login済みのローカル環境では任意。非対話デプロイ環境では必須
 CLOUDFLARE_API_TOKEN=
 # pnpm deploy:secret 実行時に必須
 CLOUDFLARE_EMAIL_ROUTING_API_TOKEN=...
@@ -186,7 +186,7 @@ pnpm deploy:email
 1. **Zero Trust > Access controls > Service credentials > Service Tokens** で拡張機能用のサービストークンを作成し、**Client ID** と **Client Secret** を控えます（secretは1回のみ表示される場合があります）。
 2. **Zero Trust > Access controls > Applications** で2つ目の **Self-hosted** アプリを作成し、ホスト名 `<app-hostname>`・パス `/api/extension/*` を指定します。
 3. 作成したサービストークンをIncludeする **Service Auth** ポリシーを追加します。
-4. 手順3で `chrome-extension://unused` を使っていた場合は、拡張機能を読み込んでIDを取得し、`.env`（およびGitHub Actions変数）の `CHROME_EXTENSION_ORIGIN` を更新して `pnpm deploy:app` を再実行します。
+4. 手順3で `chrome-extension://unused` を使っていた場合は、拡張機能を読み込んでIDを取得し、`.env` の `CHROME_EXTENSION_ORIGIN` を更新して `pnpm deploy:app` を再実行します。
 5. 拡張機能のポップアップを開いて **Connection** を展開し、**API endpoint**（`https://<app-hostname>/api`）、**Access client ID**、**Access client secret** を入力して **Save** をクリックし、Chromeのホスト権限許可ダイアログを承認します。
 6. ポップアップからテストエイリアスを作成し、Accessポリシー・サービストークン・CORSヘッダーが正しく機能することを確認します。
 
@@ -212,32 +212,11 @@ pnpm --filter @maskly/extension build
 
 ---
 
-## GitHub Actions
+## 拡張機能のリリース（GitHub Actions）
 
-### Cloudflareへのデプロイ
-
-`Deploy` ワークフローは `v*` に一致するタグのpush、または手動の **Run workflow** で実行されます。リポジトリの `production` environment（またはリポジトリ全体）に次の値を設定してください。
-
-| 種類 | 名前 |
-| --- | --- |
-| Secret | `CLOUDFLARE_API_TOKEN` |
-| Secret | `CLOUDFLARE_EMAIL_ROUTING_API_TOKEN` |
-| Variable | `CLOUDFLARE_ACCOUNT_ID` |
-| Variable | `CLOUDFLARE_D1_DATABASE_ID` |
-| Variable | `CLOUDFLARE_R2_BUCKET_NAME` |
-| Variable | `CHROME_EXTENSION_ORIGIN` |
-
-このワークフローはリポジトリ検証、未適用D1マイグレーションの適用、2つのWorkerデプロイ、実行時secretの登録を行います。カスタムドメイン、Accessアプリケーションとポリシー、Email Routingルール、D1/R2作成、転送先認証はCloudflare上での手動設定です。
-
-### 拡張機能のリリース
-
-`Release extension` ワークフローは `v*` に一致するタグで実行されます。タグから数値バージョンを解析してChrome拡張機能をビルドし（`v0.1.0` のようなセマンティック形式を推奨。非数値形式は `0.0.0` に正規化されます）、自動生成したリリースノート付きGitHub Releaseへ `maskly-extension-<tag>-chrome.zip` を添付します。
-
-`Deploy` と `Release extension` はタグpush時に**独立して並列実行**されるため、Cloudflareへのデプロイが失敗しても拡張機能のリリース自体は公開され得ます。
+`Release extension` ワークフローは `v*` に一致するタグで実行されます。タグから数値バージョンを解析してChrome拡張機能をビルドし（`v0.1.0` のようなセマンティック形式を推奨。非数値形式は `0.0.0` に正規化されます）、自動生成したリリースノート付きGitHub Releaseへ `maskly-extension-<tag>-chrome.zip` を添付します。Cloudflareへのデプロイは行いません。
 
 ```sh
 git tag v0.1.0
 git push origin v0.1.0
 ```
-
-`Deploy` を手動実行した場合はCloudflareへのデプロイのみを行い、GitHub Releaseは作成しません。

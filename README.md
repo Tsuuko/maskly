@@ -39,7 +39,7 @@ The `siteUrl` parameter is stripped before creation to prevent replay on reload 
 
 The full setup flow is: **create D1 & R2 → deploy Workers & migrations → create Cloudflare Access before attaching the Custom Domain → configure domains & destinations in Settings → switch Email Routing catch-all to `maskly-email` → verify domain sync and delivery**.
 
-Follow the step-by-step **[Production Deployment & GitHub Actions Guide](docs/deployment.md)**.
+Follow the step-by-step **[Production Deployment Guide](docs/deployment.md)**.
 
 ## Security & Privacy
 
@@ -123,7 +123,7 @@ If `gitleaks` is not installed locally, the hook prints a warning and allows the
 
 ## Documentation
 
-- [Production Deployment & GitHub Actions](docs/deployment.md) — Cloudflare setup, D1/R2 provisioning, Access policies, extension setup, updates, and release workflows.
+- [Production Deployment Guide](docs/deployment.md) — Cloudflare setup, D1/R2 provisioning, Access policies, extension setup, updates, and extension releases.
 - [Email Worker Failure Handling & Benchmark](apps/email-worker/README.md) — R2 preservation guarantees, recovery sidecars, and local CPU benchmark.
 
 ## License
