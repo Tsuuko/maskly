@@ -109,7 +109,7 @@ failedInboxRoutes.get("/failed-inbox/:id", async (c) => {
   }
   if (item.status === "unread")
     await c.env.DB.prepare(
-      "UPDATE failed_inbox_items SET status = 'read', updated_at = ? WHERE id = ?",
+      "UPDATE failed_inbox_items SET status = 'read', updated_at = ? WHERE id = ? AND status = 'unread'",
     )
       .bind(new Date().toISOString(), item.id)
       .run();

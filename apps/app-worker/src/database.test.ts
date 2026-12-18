@@ -801,6 +801,20 @@ describe("failed mail storage", () => {
     expect(await data(path)).toMatchObject({ status: "archived" });
     expect(await data("/failed-inbox?status=read")).toMatchObject({ total: 0, items: [] });
   });
+  it("does not overwrite a concurrent archive when marking an unread item read", async ({
+    onTestFinished,
+  }) => {
+    const { sqlite, data, bucket } = mailFixture();
+    onTestFinished(() => sqlite.close());
+    bucket.get.mockImplementationOnce(async () => {
+      sqlite.exec("UPDATE failed_inbox_items SET status = 'archived' WHERE id = 'mail'");
+      return { body: raw, arrayBuffer: async () => new TextEncoder().encode(raw).buffer };
+    });
+    await data(path);
+    expect(sqlite.prepare("SELECT status FROM failed_inbox_items WHERE id = 'mail'").get()).toEqual(
+      { status: "archived" },
+    );
+  });
   it("returns the original MIME and caches decoded attachments without rendering text inline", async ({
     onTestFinished,
   }) => {
