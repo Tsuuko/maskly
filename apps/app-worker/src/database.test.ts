@@ -584,6 +584,32 @@ describe("extension and alias lifecycle", () => {
     expect(await data(numbering)).toMatchObject({ total: 0, items: [] });
   });
 
+  it("links siteName-only incremental aliases to their numbering counter and cleans it up on purge", async ({
+    onTestFinished,
+  }) => {
+    const { sqlite, data, request } = routeFixture();
+    onTestFinished(() => sqlite.close());
+    const created = (await data(
+      "/aliases",
+      "POST",
+      {
+        generationMode: "site_random",
+        siteName: "shop",
+        incrementalPrefix: true,
+        destinationIds: ["d"],
+      },
+      201,
+    )) as { id: string; siteKey: string | null };
+    expect(created.siteKey).toBe("shop");
+    expect(await data("/aliases/numbering")).toMatchObject({
+      total: 1,
+      items: [{ siteKey: "shop", nextNumber: 2, aliasCount: 1 }],
+    });
+    expect((await request(`/aliases/${created.id}`, "DELETE")).status).toBe(204);
+    expect((await request(`/aliases/${created.id}/permanent`, "DELETE")).status).toBe(204);
+    expect(await data("/aliases/numbering")).toMatchObject({ total: 0, items: [] });
+  });
+
   it("exports quoted CSV and filters the unwrapped JSON by status", async ({ onTestFinished }) => {
     const { sqlite, request, error } = routeFixture();
     onTestFinished(() => sqlite.close());

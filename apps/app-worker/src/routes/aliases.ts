@@ -193,7 +193,7 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
             domain,
             input.label,
             input.siteUrl,
-            input.siteKey,
+            input.siteKey ?? (incrementalPrefix ? input.sequenceKey : null),
             input.note,
             input.mode,
             input.randomLength,
