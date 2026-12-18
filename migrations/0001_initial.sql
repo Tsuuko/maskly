@@ -122,12 +122,10 @@ CREATE TABLE IF NOT EXISTS failed_inbox_items (
 INSERT OR IGNORE INTO settings (id) VALUES (1);
 
 CREATE INDEX IF NOT EXISTS idx_destinations_status ON destinations(status);
-CREATE INDEX IF NOT EXISTS idx_domains_domain ON domains(domain);
 CREATE INDEX IF NOT EXISTS idx_domains_is_default ON domains(is_default);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_aliases_local_part_domain ON aliases(local_part, domain);
 CREATE INDEX IF NOT EXISTS idx_aliases_status_created_at ON aliases(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_aliases_site_key ON aliases(site_key);
-CREATE INDEX IF NOT EXISTS idx_receive_logs_received_at ON receive_logs(received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_receive_logs_result_received_at ON receive_logs(result, received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_receive_logs_cursor ON receive_logs(received_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_failed_inbox_status_received_at ON failed_inbox_items(status, received_at DESC);
