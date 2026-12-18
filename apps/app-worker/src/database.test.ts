@@ -653,8 +653,9 @@ describe("settings and destination sync", () => {
   it("round-trips defaults, validates partial patches atomically and allows clearing a destination", async ({
     onTestFinished,
   }) => {
-    const { sqlite, data, error } = routeFixture();
+    const { sqlite, data, error, env } = routeFixture();
     onTestFinished(() => sqlite.close());
+    env.EMAIL_WORKER_NAME = "custom-maskly-email";
     const defaults = {
       defaultGenerationMode: "random",
       defaultSiteRandomLength: 4,
@@ -667,6 +668,8 @@ describe("settings and destination sync", () => {
     const saved = await data("/settings");
     expect(saved).toMatchObject({
       ...defaults,
+      emailWorkerMetricsUrl:
+        "https://dash.cloudflare.com/test/workers/services/view/custom-maskly-email/production/metrics",
       domains: [
         { domain: "example.test", isDefault: true },
         { domain: "example.com", isDefault: false },

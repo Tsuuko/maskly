@@ -66,7 +66,7 @@ settingsRoutes.get("/settings", async (c) => {
   const domains = domainRows.results.map(mapDomain);
   return ok(c, {
     domains,
-    emailWorkerMetricsUrl: `https://dash.cloudflare.com/${encodeURIComponent(c.env.CLOUDFLARE_ACCOUNT_ID)}/workers/services/view/maskly-email/production/metrics`,
+    emailWorkerMetricsUrl: `https://dash.cloudflare.com/${encodeURIComponent(c.env.CLOUDFLARE_ACCOUNT_ID)}/workers/services/view/${encodeURIComponent(c.env.EMAIL_WORKER_NAME)}/production/metrics`,
     defaultDestinationId: settings.default_destination_id,
     catchAllDestinationIds: parseJsonArray(settings.catch_all_destination_ids),
     defaultGenerationMode: settings.default_generation_mode,
