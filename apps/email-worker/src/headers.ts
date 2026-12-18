@@ -1,4 +1,5 @@
 const MAX_HEADER_LENGTH = 2048;
+const UTF8_DECODER = new TextDecoder("utf-8");
 const ENCODED_WORD = /=\?([^?]+)\?([bq])\?([^?]*)\?=/gi;
 const FROM_TOKEN =
   /"(?:[^"\\]|\\.)*"|<((?:"(?:[^"\\]|\\.)*"|[^"<>])*)>|(?<!\S)=\?[^?]+\?[bq]\?[^?]*\?=(?=\s|<|$)/gi;
@@ -89,16 +90,39 @@ export function cleanHeader(value: string | null): string | null {
 
 function decodeBase64(value: string): Uint8Array {
   const binary = atob(value);
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function hexNibble(code: number): number {
+  if (code >= 48 && code <= 57) return code - 48;
+  if (code >= 65 && code <= 70) return code - 55;
+  if (code >= 97 && code <= 102) return code - 87;
+  return -1;
 }
 
 function decodeQuotedPrintable(value: string): Uint8Array {
-  const decoded = value
-    .replaceAll("_", " ")
-    .replace(/=([0-9a-f]{2})/gi, (_match, hex: string) =>
-      String.fromCharCode(Number.parseInt(hex, 16)),
-    );
-  return Uint8Array.from(decoded, (character) => character.charCodeAt(0));
+  const bytes = new Uint8Array(value.length);
+  let out = 0;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === 95) {
+      bytes[out++] = 32;
+    } else if (code === 61 && i + 2 < value.length) {
+      const hi = hexNibble(value.charCodeAt(i + 1));
+      const lo = hexNibble(value.charCodeAt(i + 2));
+      if (hi >= 0 && lo >= 0) {
+        bytes[out++] = (hi << 4) | lo;
+        i += 2;
+        continue;
+      }
+      bytes[out++] = code;
+    } else {
+      bytes[out++] = code;
+    }
+  }
+  return out === bytes.length ? bytes : bytes.subarray(0, out);
 }
 
 function decodeTokenRuns(value: string, tokens: EncodedToken[]): void {
@@ -126,15 +150,24 @@ function decodeTokenRuns(value: string, tokens: EncodedToken[]): void {
     }
 
     try {
-      const byteLength = run.reduce((total, token) => total + (token.bytes?.length ?? 0), 0);
-      const bytes = new Uint8Array(byteLength);
-      let offset = 0;
-      for (const token of run) {
-        if (!token.bytes) continue;
-        bytes.set(token.bytes, offset);
-        offset += token.bytes.length;
+      let bytes: Uint8Array;
+      if (run.length === 1) {
+        bytes = first.bytes;
+      } else {
+        const byteLength = run.reduce((total, token) => total + (token.bytes?.length ?? 0), 0);
+        bytes = new Uint8Array(byteLength);
+        let offset = 0;
+        for (const token of run) {
+          if (!token.bytes) continue;
+          bytes.set(token.bytes, offset);
+          offset += token.bytes.length;
+        }
       }
-      first.decoded = new TextDecoder(first.charset).decode(bytes);
+      const decoder =
+        first.charset === "utf-8" || first.charset === "utf8"
+          ? UTF8_DECODER
+          : new TextDecoder(first.charset);
+      first.decoded = decoder.decode(bytes);
       first.valid = true;
       for (const token of run.slice(1)) {
         token.decoded = "";
@@ -154,6 +187,7 @@ function normalizeCharset(value: string): string {
 }
 
 function withoutComments(value: string): string {
+  if (!value.includes("(")) return value;
   let result = "";
   let commentDepth = 0;
   let domainLiteral = false;

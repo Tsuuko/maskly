@@ -30,8 +30,9 @@ export default {
     // Only the sender address is needed to route; the subject is decoded once
     // here and shared by the routing decision and the logged metadata.
     const headerFrom = senderFromHeader(message.headers.get("from"));
-    let subject: string | null = null;
-    const readSubject = () => (subject ??= decodedHeader(message.headers.get("subject")));
+    let subject: string | null | undefined;
+    const readSubject = () =>
+      subject === undefined ? (subject = decodedHeader(message.headers.get("subject"))) : subject;
     let route: RoutingDecision;
     try {
       route = await decideRoute(
@@ -59,7 +60,7 @@ export default {
         await saveSenderRejection(
           env.DB,
           route,
-          metadata(message, headerFrom, subject ?? decodedHeader(message.headers.get("subject"))),
+          metadata(message, headerFrom, readSubject()),
           rejectReason,
         );
       } else {
@@ -71,11 +72,7 @@ export default {
       return;
     }
 
-    const messageMetadata = metadata(
-      message,
-      headerFrom,
-      subject ?? decodedHeader(message.headers.get("subject")),
-    );
+    const messageMetadata = metadata(message, headerFrom, readSubject());
     const summary = await deliver(message, route.destinations, route.routeType);
     const raw = await rawForFailedDelivery(message, summary);
     await saveResult(env, raw, route, messageMetadata, summary);
