@@ -413,6 +413,28 @@ describe("domain sync defaults", () => {
       sqlite.close();
     }
   });
+  it("marks manually added domains as unverified until Cloudflare sync confirms them", async () => {
+    const { sqlite, env } = database();
+    try {
+      const created = await app.request(
+        "/api/domains",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ domain: "manual.example.com" }),
+        },
+        env,
+      );
+      expect(created.status).toBe(201);
+      expect(sqlite.prepare("SELECT domain, is_default, verified FROM domains").get()).toEqual({
+        domain: "manual.example.com",
+        is_default: 1,
+        verified: 0,
+      });
+    } finally {
+      sqlite.close();
+    }
+  });
 });
 
 function routeFixture() {

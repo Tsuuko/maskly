@@ -22,8 +22,9 @@ domainRoutes.post("/domains", async (c) => {
   const id = randomId("dom");
   const now = new Date().toISOString();
   // First domain becomes the default; later additions stay non-default.
+  // Manually added domains start unverified until Cloudflare sync confirms catch-all.
   const row = await c.env.DB.prepare(
-    "INSERT INTO domains (id, domain, is_default, created_at, updated_at) SELECT ?, ?, CASE WHEN EXISTS (SELECT 1 FROM domains) THEN 0 ELSE 1 END, ?, ? WHERE NOT EXISTS (SELECT 1 FROM domains WHERE domain = ? COLLATE NOCASE) RETURNING id",
+    "INSERT INTO domains (id, domain, is_default, verified, created_at, updated_at) SELECT ?, ?, CASE WHEN EXISTS (SELECT 1 FROM domains) THEN 0 ELSE 1 END, 0, ?, ? WHERE NOT EXISTS (SELECT 1 FROM domains WHERE domain = ? COLLATE NOCASE) RETURNING id",
   )
     .bind(id, domain, now, now, domain)
     .first<{ id: string }>();
