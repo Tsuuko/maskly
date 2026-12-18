@@ -136,3 +136,53 @@ it("does not overwrite blocking rules when saving cached settings after navigati
     vi.mocked(api).mock.calls.filter(([path, init]) => path === "/settings" && !init?.method),
   ).toHaveLength(2);
 });
+
+it("preserves unsaved form edits when adding a domain refreshes settings", async () => {
+  let settings: Settings = {
+    domains: [],
+    emailWorkerMetricsUrl: "",
+    defaultDestinationId: null,
+    catchAllDestinationIds: [],
+    defaultGenerationMode: "random",
+    defaultSiteRandomLength: 6,
+    defaultRandomLength: 12,
+    defaultIncrementalPrefix: false,
+    blockedSenderAddresses: [],
+    blockedSenderDomains: [],
+    blockedSubjectPatterns: [],
+    allBlockedSubjectPatterns: [],
+    lastDestinationSyncAt: null,
+    destinations: [],
+  };
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (path === "/domains" && init?.method === "POST") {
+      const { domain } = JSON.parse(init.body as string) as { domain: string };
+      settings = {
+        ...settings,
+        domains: [
+          ...settings.domains,
+          {
+            id: "dom_1",
+            domain,
+            isDefault: true,
+            verified: false,
+            createdAt: "2026-01-01",
+            updatedAt: "2026-01-01",
+          },
+        ],
+      };
+      return { id: "dom_1", domain };
+    }
+    return { ...settings };
+  });
+  renderPage();
+  const randomLength = (await screen.findByLabelText("Random length")) as HTMLInputElement;
+  fireEvent.change(randomLength, { target: { value: "16" } });
+  expect(randomLength.value).toBe("16");
+  fireEvent.change(screen.getByLabelText("New domain"), {
+    target: { value: "new.example.com" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
+  await screen.findByText("new.example.com");
+  expect(randomLength.value).toBe("16");
+});

@@ -12,7 +12,21 @@ export function SettingsPage() {
   });
   const [formSettings, setFormSettings] = useState<Settings | null>(null);
   useEffect(() => {
-    if (settingsQuery.data) setFormSettings(settingsQuery.data);
+    const latest = settingsQuery.data;
+    if (!latest) return;
+    setFormSettings((current) =>
+      current
+        ? {
+            ...latest,
+            defaultGenerationMode: current.defaultGenerationMode,
+            defaultSiteRandomLength: current.defaultSiteRandomLength,
+            defaultRandomLength: current.defaultRandomLength,
+            defaultIncrementalPrefix: current.defaultIncrementalPrefix,
+            defaultDestinationId: current.defaultDestinationId,
+            catchAllDestinationIds: current.catchAllDestinationIds,
+          }
+        : latest,
+    );
   }, [settingsQuery.data]);
   const settings = formSettings;
   const [actionError, setActionError] = useState<unknown>();
@@ -95,6 +109,7 @@ export function SettingsPage() {
         method: "PATCH",
         body: JSON.stringify(sanitizedSettings),
       });
+      setFormSettings((current) => (current ? { ...current, ...sanitizedSettings } : current));
       await load();
       setSaved(true);
     });
