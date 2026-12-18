@@ -26,5 +26,9 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     environment: "jsdom",
+    coverage: {
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/**/*.test.{ts,tsx}", "src/env.d.ts"],
+    },
   },
 }));

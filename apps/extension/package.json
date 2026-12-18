@@ -9,6 +9,7 @@
     "lint": "oxlint . && oxfmt --check .",
     "postinstall": "wxt prepare",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "typecheck": "wxt prepare && tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -24,6 +25,7 @@
     "@types/chrome": "0.2.2",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
+    "@vitest/coverage-v8": "catalog:",
     "jsdom": "^30.0.1",
     "typescript": "catalog:",
     "vitest": "catalog:"

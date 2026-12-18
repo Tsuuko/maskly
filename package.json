@@ -19,6 +19,7 @@
     "lint": "turbo run lint",
     "prepare": "lefthook install",
     "test": "turbo run test",
+    "test:coverage": "turbo run test:coverage",
     "test:deploy-env": "node --test scripts/*.test.mjs",
     "typecheck": "turbo run typecheck"
   },
