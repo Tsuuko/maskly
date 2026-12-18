@@ -528,7 +528,9 @@ export function AliasDialog({
   const [label, setLabel] = useState(alias?.label ?? "");
   const [siteUrl, setSiteUrl] = useState(alias?.siteUrl ?? autoCreateUrl ?? "");
   const [note, setNote] = useState(alias?.note ?? "");
-  const [destinationIds, setDestinationIds] = useState<string[]>(alias?.destinationIds ?? []);
+  const [destinationIds, setDestinationIds] = useState<string[]>(
+    alias ? alias.destinations.filter((d) => d.status === "verified").map((d) => d.id) : [],
+  );
   const [blockedSubjectPatterns, setBlockedSubjectPatterns] = useState<string[]>(
     alias?.blockedSubjectPatterns ?? [],
   );
@@ -651,11 +653,16 @@ export function AliasDialog({
       cancelled = true;
     };
   }, [alias, autoCreateUrl, save, setError, settings, settingsQuery.error]);
+  const verifiedDestinationIds = settings
+    ? destinationIds.filter((id) =>
+        settings.destinations.some((d) => d.id === id && d.status === "verified"),
+      )
+    : destinationIds;
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     await save(
       alias
-        ? { label, siteUrl, note, destinationIds, blockedSubjectPatterns }
+        ? { label, siteUrl, note, destinationIds: verifiedDestinationIds, blockedSubjectPatterns }
         : {
             generationMode: mode,
             siteName,
@@ -663,7 +670,7 @@ export function AliasDialog({
             ...(settings && settings.domains.length > 1 && domain ? { domain } : {}),
             randomLength,
             incrementalPrefix: useNextNumber,
-            destinationIds,
+            destinationIds: verifiedDestinationIds,
             label,
             siteUrl,
             note,
@@ -902,7 +909,7 @@ export function AliasDialog({
           <button
             type="submit"
             className="button primary"
-            disabled={saving || destinationIds.length === 0}
+            disabled={saving || verifiedDestinationIds.length === 0}
           >
             {saving ? "Saving…" : alias ? "Save changes" : "Create alias"}
           </button>

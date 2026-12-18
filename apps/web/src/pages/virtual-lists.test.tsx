@@ -616,3 +616,59 @@ it("keeps the newly selected site's numbering draft when an earlier save resolve
   });
   expect(input.value).toBe("5");
 });
+
+it("drops unavailable destinations when editing an alias so a verified destination can be saved", async () => {
+  const alias: Alias = {
+    ...makeAlias("als_1", "shop"),
+    destinationIds: ["gone"],
+    destinations: [{ id: "gone", email: "gone@example.test", status: "unavailable" }],
+  };
+  let savedBody: Record<string, unknown> | undefined;
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (path === "/settings") {
+      return {
+        domains: [
+          {
+            id: "dom_1",
+            domain: "example.test",
+            isDefault: true,
+            verified: true,
+            createdAt: "2026-01-01",
+            updatedAt: "2026-01-01",
+          },
+        ],
+        emailWorkerMetricsUrl: "",
+        defaultDestinationId: "ok",
+        catchAllDestinationIds: [],
+        defaultGenerationMode: "site_random",
+        defaultSiteRandomLength: 6,
+        defaultRandomLength: 12,
+        defaultIncrementalPrefix: false,
+        blockedSenderAddresses: [],
+        blockedSenderDomains: [],
+        blockedSubjectPatterns: [],
+        allBlockedSubjectPatterns: [],
+        lastDestinationSyncAt: null,
+        destinations: [
+          { id: "gone", email: "gone@example.test", status: "unavailable" },
+          { id: "ok", email: "ok@example.test", status: "verified" },
+        ],
+      };
+    }
+    if (path === "/aliases/als_1" && init?.method === "PATCH") {
+      savedBody = JSON.parse(init.body as string) as Record<string, unknown>;
+      return { ...alias, destinationIds: ["ok"] };
+    }
+    return { items: [alias], page: 1, totalPages: 1 };
+  });
+  renderPage(<AliasesPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  const saveButton = (await screen.findByRole("button", {
+    name: "Save changes",
+  })) as HTMLButtonElement;
+  expect(saveButton.disabled).toBe(true);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "ok@example.test" }));
+  expect(saveButton.disabled).toBe(false);
+  fireEvent.click(saveButton);
+  await waitFor(() => expect(savedBody?.destinationIds).toEqual(["ok"]));
+});
