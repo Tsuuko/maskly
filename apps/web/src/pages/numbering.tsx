@@ -18,6 +18,7 @@ function parseNextNumber(value: string) {
 export function NumberingPage() {
   const queryClient = useQueryClient();
   const [selectedSiteKey, setSelectedSiteKey] = useState<string | null>(null);
+  const selectedSiteKeyRef = useRef<string | null>(null);
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -37,6 +38,7 @@ export function NumberingPage() {
   const loadError = sitesQuery.error ?? error;
   const selectedSite = sites.find((site) => site.siteKey === selectedSiteKey) ?? sites[0] ?? null;
   useEffect(() => {
+    selectedSiteKeyRef.current = selectedSite?.siteKey ?? selectedSiteKey;
     if (selectedSite && selectedSite.siteKey !== selectedSiteKey) {
       setSelectedSiteKey(selectedSite.siteKey);
       setDraft(String(selectedSite.nextNumber));
@@ -69,7 +71,7 @@ export function NumberingPage() {
 
   function applyUpdate(updated: NumberingSite) {
     void queryClient.invalidateQueries({ queryKey: ["numbering"] });
-    setDraft(String(updated.nextNumber));
+    if (updated.siteKey === selectedSiteKeyRef.current) setDraft(String(updated.nextNumber));
   }
 
   async function patchSite(siteKey: string, nextNumber: number, message: string) {
@@ -181,6 +183,7 @@ export function NumberingPage() {
                       ref={virtualizer.measureElement}
                       style={{ transform: `translateY(${virtualRow.start}px)` }}
                       onClick={() => {
+                        selectedSiteKeyRef.current = site.siteKey;
                         setSelectedSiteKey(site.siteKey);
                         setDraft(String(site.nextNumber));
                       }}

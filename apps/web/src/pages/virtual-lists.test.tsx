@@ -581,3 +581,38 @@ it("refreshes the unread failed inbox list after opening a message marks it read
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByText(item.rcptTo)).toBeNull());
 });
+
+it("keeps the newly selected site's numbering draft when an earlier save resolves", async () => {
+  const siteA: NumberingSite = {
+    siteKey: "alpha.example",
+    aliasCount: 1,
+    nextNumber: 2,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const siteB: NumberingSite = {
+    siteKey: "beta.example",
+    aliasCount: 1,
+    nextNumber: 5,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  let resolvePatch!: (value: NumberingSite) => void;
+  vi.mocked(api).mockImplementation(async (path, init) => {
+    if (init?.method === "PATCH") {
+      return new Promise<NumberingSite>((resolve) => {
+        resolvePatch = resolve;
+      });
+    }
+    return { items: [siteA, siteB], page: 1, totalPages: 1 };
+  });
+  renderPage(<NumberingPage />);
+  const input = (await screen.findByLabelText("Next generated number")) as HTMLInputElement;
+  await waitFor(() => expect(input.value).toBe("2"));
+  fireEvent.change(input, { target: { value: "100" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(screen.getByRole("button", { name: /beta\.example/ }));
+  expect(input.value).toBe("5");
+  await act(async () => {
+    resolvePatch({ ...siteA, nextNumber: 100 });
+  });
+  expect(input.value).toBe("5");
+});
