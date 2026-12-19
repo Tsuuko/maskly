@@ -145,6 +145,8 @@ Because `maskly-app` has no built-in authentication, configure Access **before**
 
 Never attach an unprotected route or secondary hostname to `maskly-app`.
 
+> **iOS "Add to Home Screen" icon (optional)**: iOS fetches home-screen icons and `manifest.webmanifest` without the Cloudflare Access cookie. All PWA icons and the manifest live under `/pwa/`, so you can optionally add a **Bypass** (`Everyone`) Self-hosted Access rule for `maskly.example.com/pwa/*` while keeping the rest of the app protected.
+
 ## 7. Configure initial domains and destinations before switching mail
 
 Before routing live mail to `maskly-email`, initialize your settings so inbound messages are not rejected with `DOMAIN_NOT_ACCEPTED` or `CATCH_ALL_NOT_CONFIGURED` (rejected messages are not saved to **Failed Inbox**):

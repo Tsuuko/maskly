@@ -146,6 +146,8 @@ pnpm deploy:email
 
 同じWorkerにAccess未保護の別ルートや別ホスト名を追加しないでください。
 
+> **iOS の「ホーム画面に追加」でアイコンを表示する場合（任意）**: iOS はホーム画面アイコンと `manifest.webmanifest` を Cloudflare Access の Cookie なしで取得します。PWA 用アイコンとマニフェストはすべて `/pwa/` 配下にまとめてあるため、必要に応じて `maskly.example.com/pwa/*` に **Bypass**（`Everyone`）の Self-hosted Access ルールを追加するとアイコンが反映されます（それ以外のパスは引き続き保護されます）。
+
 ## 7. メール切り替え前にSettingsで初期設定する
 
 設定前にcatch-allを有効化すると、未登録ドメインは `DOMAIN_NOT_ACCEPTED`、catch-all未設定は `CATCH_ALL_NOT_CONFIGURED` で拒否され **Failed Inbox** にも保存されません。先に管理画面で初期設定を済ませます。
