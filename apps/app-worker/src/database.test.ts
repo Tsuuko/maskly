@@ -851,13 +851,17 @@ describe("failed mail storage", () => {
     fixture.sqlite
       .exec(`INSERT INTO failed_inbox_items(id,received_at,rcpt_to,alias_status,route_type,failed_destinations,r2_key)
     VALUES('mail','2026-01-02T03:04:05.000Z','shop@example.test','unregistered','catch_all','[]','failed/mail')`);
+    const stored = new Map<string, string>();
     const bucket = {
-      get: vi.fn(async (key: string) =>
-        key === "failed/mail"
-          ? { body: raw, arrayBuffer: async () => new TextEncoder().encode(raw).buffer }
-          : null,
-      ),
-      put: vi.fn(),
+      get: vi.fn(async (key: string) => {
+        if (key === "failed/mail")
+          return { body: raw, arrayBuffer: async () => new TextEncoder().encode(raw).buffer };
+        const value = stored.get(key);
+        return value === undefined ? null : { json: async () => JSON.parse(value) };
+      }),
+      put: vi.fn(async (key: string, value: unknown) => {
+        if (typeof value === "string") stored.set(key, value);
+      }),
       delete: vi.fn(),
       list: vi.fn(),
     };
@@ -872,8 +876,13 @@ describe("failed mail storage", () => {
     const response = await app.request("/api" + path, {}, env);
     expect(response.status).toBe(200);
     const { data: detail } = (await response.json()) as { data: { body: { html: string } } };
-    // Attachments are cached lazily when requested, not on every detail view.
-    expect(bucket.put).not.toHaveBeenCalled();
+    // Only the sanitized body is cached; attachments are cached when requested.
+    expect(bucket.put).toHaveBeenCalledTimes(1);
+    expect(bucket.put).toHaveBeenCalledWith(
+      "failed/mail.attachments/body-v1.json",
+      expect.any(String),
+      { httpMetadata: { contentType: "application/json" } },
+    );
     expect(detail).toMatchObject({
       status: "read",
       body: {
@@ -891,6 +900,19 @@ describe("failed mail storage", () => {
     expect(await data(path, "PATCH", { status: "archived" })).toEqual({ updated: true });
     expect(await data(path)).toMatchObject({ status: "archived" });
     expect(await data("/failed-inbox?status=read")).toMatchObject({ total: 0, items: [] });
+  });
+
+  it("reuses the cached sanitized body on later views", async ({ onTestFinished }) => {
+    const { sqlite, data, bucket } = mailFixture();
+    onTestFinished(() => sqlite.close());
+    await data(path);
+    const rawReads = () => bucket.get.mock.calls.filter(([key]) => key === "failed/mail").length;
+    expect(rawReads()).toBe(1);
+    const puts = bucket.put.mock.calls.length;
+    const second = (await data(path)) as { body: { html: string } };
+    expect(second.body.html).toContain("data-external-src");
+    expect(rawReads()).toBe(1);
+    expect(bucket.put).toHaveBeenCalledTimes(puts);
   });
   it("does not overwrite a concurrent archive when marking an unread item read", async ({
     onTestFinished,
