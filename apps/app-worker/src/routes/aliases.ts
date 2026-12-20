@@ -229,7 +229,6 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
     }
     return jsonResponse(await getAlias(db, id), 201);
   }
-  throw new ApiError(409, "ALIAS_GENERATION_FAILED", "Could not generate a unique alias.");
 }
 
 aliasRoutes.get("/aliases/numbering", async (c) => {
@@ -502,7 +501,7 @@ export function mergeNumberingSites(
         siteKey,
         aliasCount: counts?.alias_count ?? 0,
         nextNumber: counter ? counter.next_number : 1,
-        updatedAt: counter?.updated_at ?? counts?.latest_alias_updated ?? new Date().toISOString(),
+        updatedAt: counter?.updated_at ?? counts?.latest_alias_updated ?? "",
       };
     })
     .sort(compareNumberingSites);
