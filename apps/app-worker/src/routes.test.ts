@@ -208,8 +208,8 @@ describe("GET /api/logs", () => {
     expect(next.status).toBe(200);
     const receiveQueries = queries.filter(({ sql }) => sql.includes("FROM receive_logs"));
     expect(receiveQueries[0]?.bindings).toEqual([2]);
-    expect(receiveQueries[1]?.sql).toContain("received_at < ? OR (received_at = ? AND id < ?)");
-    expect(receiveQueries[1]?.bindings).toHaveLength(4);
+    expect(receiveQueries[1]?.sql).toContain("(received_at, id) < (?, ?)");
+    expect(receiveQueries[1]?.bindings).toEqual(["2026-08-29T00:00:00.000Z", "log_1", 2]);
   });
   it("treats a date-only upper bound as the whole UTC day", async () => {
     const { db, queries } = stubD1(({ sql }) => {

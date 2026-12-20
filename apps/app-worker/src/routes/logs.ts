@@ -93,8 +93,8 @@ logRoutes.get("/logs", async (c) => {
   addDateFilter(url, "from", "received_at", clauses, bindings);
   addDateFilter(url, "to", "received_at", clauses, bindings);
   if (cursor) {
-    clauses.push("(received_at < ? OR (received_at = ? AND id < ?))");
-    bindings.push(cursor.receivedAt, cursor.receivedAt, cursor.id);
+    clauses.push("(received_at, id) < (?, ?)");
+    bindings.push(cursor.receivedAt, cursor.id);
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const rows = await c.env.DB.prepare(
