@@ -177,8 +177,18 @@ function booleanField(value: unknown, fallback: boolean): boolean {
   return value;
 }
 
+// D1 allows at most 100 bound parameters per statement.
+const MAX_DESTINATION_IDS = 100;
+
 export async function requireVerified(db: D1Database, ids: string[]): Promise<void> {
   if (ids.length === 0) return;
+  if (ids.length > MAX_DESTINATION_IDS) {
+    throw new ApiError(
+      400,
+      "TOO_MANY_DESTINATIONS",
+      `At most ${MAX_DESTINATION_IDS} destinations are allowed.`,
+    );
+  }
   const found = await db
     .prepare(
       `SELECT id FROM destinations WHERE status = 'verified' AND id IN (${placeholders(ids.length)})`,

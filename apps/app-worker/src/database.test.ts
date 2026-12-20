@@ -741,6 +741,12 @@ describe("settings and destination sync", () => {
       [{ defaultIncrementalPrefix: 1 }, "INVALID_INPUT"],
       [{ blockedSenderAddresses: [null] }, "INVALID_INPUT"],
       [{ catchAllDestinationIds: ["d", "missing"] }, "DESTINATION_NOT_VERIFIED"],
+      [
+        {
+          catchAllDestinationIds: Array.from({ length: 101 }, (_, index) => `d${index}`),
+        },
+        "TOO_MANY_DESTINATIONS",
+      ],
     ] as const)
       await error("/settings", "PATCH", { defaultDestinationId: null, ...invalid }, code);
     expect(await data("/settings")).toEqual(saved);
