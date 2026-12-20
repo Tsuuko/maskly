@@ -830,19 +830,11 @@ describe("failed mail storage", () => {
   }) => {
     const { sqlite, data, error, env, bucket } = mailFixture();
     onTestFinished(() => sqlite.close());
-    const waitUntil = vi.fn<(task: Promise<unknown>) => void>();
-    const response = await app.request("/api" + path, {}, env, {
-      waitUntil,
-    } as unknown as ExecutionContext);
+    const response = await app.request("/api" + path, {}, env);
     expect(response.status).toBe(200);
     const { data: detail } = (await response.json()) as { data: { body: { html: string } } };
-    expect(waitUntil).toHaveBeenCalledOnce();
-    await waitUntil.mock.calls[0]![0];
-    expect(bucket.put).toHaveBeenCalledWith(
-      "failed/mail.attachments/0",
-      expect.any(ArrayBuffer),
-      expect.objectContaining({ customMetadata: { filename: "order.txt" } }),
-    );
+    // Attachments are cached lazily when requested, not on every detail view.
+    expect(bucket.put).not.toHaveBeenCalled();
     expect(detail).toMatchObject({
       status: "read",
       body: {
