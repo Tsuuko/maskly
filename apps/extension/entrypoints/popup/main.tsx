@@ -417,12 +417,14 @@ function Options({ onClose, onSaved }: { onClose: () => void; onSaved: () => voi
     let origin: string;
     try {
       const url = new URL(settings.apiEndpoint);
-      if (url.protocol !== "http:" && url.protocol !== "https:") {
+      const localHttp =
+        url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+      if (url.protocol !== "https:" && !localHttp) {
         throw new Error("Invalid protocol");
       }
       origin = url.origin;
     } catch {
-      setError("Enter a valid HTTP or HTTPS API endpoint URL.");
+      setError("Enter a valid HTTPS API endpoint URL (http is only allowed for localhost).");
       return;
     }
     try {

@@ -191,8 +191,31 @@ describe("settings refresh", () => {
       target: { value: "maskly.example.com/api" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByText("Enter a valid HTTP or HTTPS API endpoint URL.");
+    await screen.findByText(
+      "Enter a valid HTTPS API endpoint URL (http is only allowed for localhost).",
+    );
     expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it("allows plain HTTP only for localhost endpoints", async () => {
+    render(<App />);
+    await screen.findByText("Old site");
+    await openSettings();
+    fireEvent.change(screen.getByLabelText("API endpoint"), {
+      target: { value: "http://maskly.example.com/api" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "Enter a valid HTTPS API endpoint URL (http is only allowed for localhost).",
+    );
+    expect(requestPermission).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("API endpoint"), {
+      target: { value: "http://localhost:8787/api" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(requestPermission).toHaveBeenCalledWith({ origins: ["http://localhost:8787/*"] }),
+    );
   });
 
   it.each(["success", "error"])("ignores stale initial load %s after a save", async (result) => {
