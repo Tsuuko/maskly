@@ -330,3 +330,21 @@ it("shows settings errors without automatically creating after recovery", async 
   expect(postCalls()).toHaveLength(0);
   expect(screen.getByRole("dialog", { name: "Create alias" })).toBeTruthy();
 });
+
+it("keeps a manually typed site name when the URL lookup resolves afterwards", async () => {
+  mockApi(settings({ defaultGenerationMode: "site_random" }));
+  renderPage(["/aliases"]);
+  fireEvent.click(await screen.findByRole("button", { name: "Create alias" }));
+  const form = within(await screen.findByRole("dialog", { name: "Create alias" }));
+  await waitFor(() => expect(form.getByRole("textbox", { name: "Site name" })).toBeTruthy());
+  fireEvent.change(form.getByRole("textbox", { name: "Site URL" }), {
+    target: { value: "https://www.amazon.co.uk/orders" },
+  });
+  fireEvent.change(form.getByRole("textbox", { name: "Site name" }), {
+    target: { value: "my-shop" },
+  });
+  await act(async () => {
+    await import("@maskly/shared/site-key");
+  });
+  expect(form.getByRole("textbox", { name: "Site name" })).toHaveProperty("value", "my-shop");
+});
