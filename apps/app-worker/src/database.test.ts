@@ -587,6 +587,36 @@ describe("extension and alias lifecycle", () => {
     ).toEqual({ next_number: 10000 });
   });
 
+  it("advances the number when a generated alias collides with an existing one", async ({
+    onTestFinished,
+  }) => {
+    const { sqlite, data } = routeFixture();
+    onTestFinished(() => sqlite.close());
+    sqlite.exec(`
+      INSERT INTO aliases(id,local_part,domain,generation_mode,status,created_at,updated_at)
+        VALUES('existing','shop-1000','example.test','manual','active','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
+      INSERT INTO alias_generation_counters(site_key,next_number,updated_at)
+        VALUES('shop',1000,'2026-01-01T00:00:00.000Z');`);
+    const created = (await data(
+      "/aliases",
+      "POST",
+      {
+        generationMode: "site_random",
+        siteName: "shop",
+        randomLength: 4,
+        incrementalPrefix: true,
+        destinationIds: ["d"],
+      },
+      201,
+    )) as { localPart: string };
+    expect(created.localPart).toBe("shop-1001");
+    expect(
+      sqlite
+        .prepare("SELECT next_number FROM alias_generation_counters WHERE site_key = 'shop'")
+        .get(),
+    ).toEqual({ next_number: 1002 });
+  });
+
   it("restores deleted aliases and retires a counter only when the last alias is purged", async ({
     onTestFinished,
   }) => {

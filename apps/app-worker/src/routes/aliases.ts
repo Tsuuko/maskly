@@ -221,8 +221,12 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
         ),
       ]);
     } catch (error) {
-      await releaseSequence();
-      if (!isUniqueConstraintError(error)) throw error;
+      if (!isUniqueConstraintError(error)) {
+        await releaseSequence();
+        throw error;
+      }
+      // Keep the reserved number on a collision so the retry moves to the next
+      // one (a full-length sequence leaves no random tail to vary).
       if (input.mode === "manual" || attempt === 9)
         throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
       continue;
