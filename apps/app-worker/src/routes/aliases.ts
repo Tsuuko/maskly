@@ -163,6 +163,14 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
       input.sequenceKey && incrementalPrefix
         ? await reserveAliasSequence(db, input.sequenceKey, new Date().toISOString())
         : undefined;
+    const releaseSequence = async () => {
+      if (sequence === undefined || !input.sequenceKey) return;
+      try {
+        await releaseAliasSequence(db, input.sequenceKey, sequence);
+      } catch (error) {
+        console.error("Failed to release alias sequence", error);
+      }
+    };
     let localPart: string;
     try {
       localPart =
@@ -174,14 +182,18 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
               ...(sequence !== undefined ? { sequence } : {}),
             });
     } catch (error) {
+      await releaseSequence();
       const failure = aliasLocalPartError(error);
       throw new ApiError(failure.status, failure.code, failure.message);
     }
     const validationError = validateLocalPart(localPart);
-    if (validationError) throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
+    if (validationError) {
+      await releaseSequence();
+      throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
+    }
+    const id = randomId("als");
+    const now = new Date().toISOString();
     try {
-      const id = randomId("als");
-      const now = new Date().toISOString();
       await db.batch([
         db
           .prepare(
@@ -207,12 +219,14 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
             .bind(id, destinationId),
         ),
       ]);
-      return jsonResponse(await getAlias(db, id), 201);
     } catch (error) {
+      await releaseSequence();
       if (!isUnique(error)) throw error;
       if (input.mode === "manual" || attempt === 9)
         throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+      continue;
     }
+    return jsonResponse(await getAlias(db, id), 201);
   }
   throw new ApiError(409, "ALIAS_GENERATION_FAILED", "Could not generate a unique alias.");
 }
@@ -444,6 +458,28 @@ export async function reserveAliasSequence(
     throw new ApiError(500, "ALIAS_GENERATION_FAILED", "Could not reserve an alias number.");
   }
   return row.number;
+}
+
+// Gives back a number reserved by reserveAliasSequence when the alias was not
+// created. The guarded update leaves the counter alone if another creation
+// already reserved after us.
+export async function releaseAliasSequence(
+  db: D1Database,
+  siteKey: string,
+  sequence: number,
+): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE alias_generation_counters SET next_number = next_number - 1 WHERE site_key = ? AND next_number = ?",
+      )
+      .bind(siteKey, sequence + 1),
+    db
+      .prepare(
+        "DELETE FROM alias_generation_counters WHERE site_key = ? AND next_number = 1 AND NOT EXISTS (SELECT 1 FROM aliases WHERE site_key = ?)",
+      )
+      .bind(siteKey, siteKey),
+  ]);
 }
 
 export function mergeNumberingSites(

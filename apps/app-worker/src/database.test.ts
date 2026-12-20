@@ -547,6 +547,46 @@ describe("extension and alias lifecycle", () => {
     expect(sqlite.prepare("SELECT * FROM alias_generation_counters").all()).toEqual([]);
   });
 
+  it("returns reserved numbers when alias creation fails validation or runs out of random length", async ({
+    onTestFinished,
+  }) => {
+    const { sqlite, error } = routeFixture();
+    onTestFinished(() => sqlite.close());
+    await error(
+      "/aliases",
+      "POST",
+      {
+        generationMode: "site_random",
+        siteName: "!!!",
+        incrementalPrefix: true,
+        destinationIds: ["d"],
+      },
+      "INVALID_LOCAL_PART",
+    );
+    expect(sqlite.prepare("SELECT * FROM alias_generation_counters").all()).toEqual([]);
+    sqlite.exec(
+      "INSERT INTO alias_generation_counters(site_key, next_number, updated_at) VALUES('shop', 10000, '2026-01-01')",
+    );
+    await error(
+      "/aliases",
+      "POST",
+      {
+        generationMode: "site_random",
+        siteName: "shop",
+        randomLength: 4,
+        incrementalPrefix: true,
+        destinationIds: ["d"],
+      },
+      "ALIAS_GENERATION_FAILED",
+      409,
+    );
+    expect(
+      sqlite
+        .prepare("SELECT next_number FROM alias_generation_counters WHERE site_key = 'shop'")
+        .get(),
+    ).toEqual({ next_number: 10000 });
+  });
+
   it("restores deleted aliases and retires a counter only when the last alias is purged", async ({
     onTestFinished,
   }) => {
