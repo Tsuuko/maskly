@@ -401,3 +401,12 @@ describe("alias creation and clipboard", () => {
     expect(createTab).toHaveBeenCalledTimes(1);
   });
 });
+
+it("shows a copy failure when copying an existing alias fails", async () => {
+  render(<App />);
+  await screen.findByText("Old site");
+  writeText.mockRejectedValueOnce(new Error("Clipboard access denied"));
+  fireEvent.click(screen.getByRole("button", { name: "Copy alias" }));
+  await screen.findByText("Could not copy the address.");
+  expect(screen.queryByText("Clipboard access denied")).toBeNull();
+});

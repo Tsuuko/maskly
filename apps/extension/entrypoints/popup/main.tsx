@@ -94,6 +94,14 @@ export function App() {
       setBusy(false);
     }
   }
+  async function copy(address: string) {
+    try {
+      await navigator.clipboard.writeText(address);
+      setError("");
+    } catch {
+      setError("Could not copy the address.");
+    }
+  }
   async function remove(alias: Alias) {
     if (!confirm(`Delete ${alias.fullAddress}? It can be restored from the Web app later.`)) return;
     setBusy(true);
@@ -265,7 +273,7 @@ export function App() {
                         <button
                           type="button"
                           className="address"
-                          onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
+                          onClick={() => void copy(alias.fullAddress)}
                         >
                           {alias.fullAddress}
                         </button>
@@ -277,7 +285,7 @@ export function App() {
                           type="button"
                           aria-label="Copy alias"
                           title="Copy alias"
-                          onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
+                          onClick={() => void copy(alias.fullAddress)}
                         >
                           <Copy size={15} />
                         </button>
