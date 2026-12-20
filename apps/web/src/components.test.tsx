@@ -164,3 +164,33 @@ it("focuses dialogs on open and closes them with Escape", () => {
   fireEvent.keyDown(window, { key: "Enter" });
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+it("traps Tab focus inside dialogs and restores focus when they close", () => {
+  const onClose = vi.fn();
+  function Harness({ open }: { open: boolean }) {
+    return (
+      <>
+        <button type="button">Trigger</button>
+        {open ? (
+          <Dialog title="Example" onClose={onClose}>
+            <button type="button">Inner</button>
+          </Dialog>
+        ) : null}
+      </>
+    );
+  }
+  const view = render(<Harness open={false} />);
+  const trigger = screen.getByRole("button", { name: "Trigger" });
+  trigger.focus();
+  view.rerender(<Harness open />);
+  expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Example" }));
+  const close = screen.getByRole("button", { name: "Close" });
+  const inner = screen.getByRole("button", { name: "Inner" });
+  close.focus();
+  fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(inner);
+  fireEvent.keyDown(window, { key: "Tab" });
+  expect(document.activeElement).toBe(close);
+  view.rerender(<Harness open={false} />);
+  expect(document.activeElement).toBe(trigger);
+});
