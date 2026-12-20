@@ -96,3 +96,7 @@ export function addDateFilter(
   clauses.push(clause);
   bindings.push(date.toISOString());
 }
+
+export function isUniqueConstraintError(error: unknown) {
+  return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
+}

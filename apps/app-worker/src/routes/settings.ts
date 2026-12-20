@@ -7,7 +7,7 @@ import {
 import { Hono } from "hono";
 import { ApiError, asRecord, ok, optionalString, placeholders, stringArray } from "../http.js";
 import type { AppBindings } from "../types.js";
-import { blockedSenderList } from "./blocking.js";
+import { blockedSenderInput, blockedSenderList } from "./blocking.js";
 import { destinationSyncQueries, fetchCloudflareAddresses } from "./cloudflare.js";
 
 type SettingsRow = {
@@ -175,15 +175,6 @@ function booleanField(value: unknown, fallback: boolean): boolean {
     throw new ApiError(400, "INVALID_INPUT", "defaultIncrementalPrefix must be a boolean.");
   }
   return value;
-}
-
-// PATCH /settings accepts blocked sender lists inline; identical validation to
-// PATCH /blocking lives in blocking.ts.
-function blockedSenderInput(value: unknown): string[] {
-  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
-    throw new ApiError(400, "INVALID_INPUT", "Blocked sender lists must be arrays of strings.");
-  }
-  return [...new Set(value)];
 }
 
 export async function requireVerified(db: D1Database, ids: string[]): Promise<void> {

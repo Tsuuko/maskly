@@ -22,6 +22,7 @@ import {
   pageParams,
   placeholders,
   stringArray,
+  isUniqueConstraintError,
 } from "../http.js";
 import { type AliasRow, mapAlias } from "../mappers.js";
 import type { AppBindings } from "../types.js";
@@ -221,7 +222,7 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
       ]);
     } catch (error) {
       await releaseSequence();
-      if (!isUnique(error)) throw error;
+      if (!isUniqueConstraintError(error)) throw error;
       if (input.mode === "manual" || attempt === 9)
         throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
       continue;
@@ -370,7 +371,8 @@ export async function updateAlias(db: D1Database, id: string, body: Record<strin
   try {
     if (statements.length) await db.batch(statements);
   } catch (error) {
-    if (isUnique(error)) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+    if (isUniqueConstraintError(error))
+      throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     throw error;
   }
   return jsonResponse(await getAlias(db, id));
@@ -529,9 +531,6 @@ function requiredString(value: unknown, field: string) {
   if (typeof value !== "string" || !value.trim())
     throw new ApiError(400, "INVALID_INPUT", `${field} is required.`);
   return value;
-}
-function isUnique(error: unknown) {
-  return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
 }
 function csvCell(value: unknown) {
   // eslint-disable-next-line @typescript-eslint/no-base-to-string -- DB rows are scalars or null
