@@ -90,8 +90,8 @@ logRoutes.get("/logs", async (c) => {
   addListFilter(url, "result", "result", LOG_RESULTS, clauses, bindings);
   addListFilter(url, "alias_status", "alias_status", ALIAS_STATUSES_FOR_LOG, clauses, bindings);
   addListFilter(url, "route_type", "route_type", ROUTE_TYPES, clauses, bindings);
-  addDateFilter(url, "from", "received_at >= ?", clauses, bindings);
-  addDateFilter(url, "to", "received_at <= ?", clauses, bindings);
+  addDateFilter(url, "from", "received_at", clauses, bindings);
+  addDateFilter(url, "to", "received_at", clauses, bindings);
   if (cursor) {
     clauses.push("(received_at < ? OR (received_at = ? AND id < ?))");
     bindings.push(cursor.receivedAt, cursor.receivedAt, cursor.id);

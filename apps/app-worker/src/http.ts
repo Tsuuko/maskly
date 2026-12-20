@@ -81,19 +81,32 @@ export function addListFilter<T extends string>(
   clauses.push(`${column} IN (${placeholders(selected.length)})`);
   bindings.push(...selected);
 }
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export function addDateFilter(
   url: URL,
-  parameter: string,
-  clause: string,
+  parameter: "from" | "to",
+  column: string,
   clauses: string[],
   bindings: unknown[],
 ) {
   const value = url.searchParams.get(parameter);
   if (!value) return;
-  const date = new Date(value);
+  const dateOnly = DATE_ONLY_PATTERN.test(value);
+  const date = new Date(dateOnly ? `${value}T00:00:00.000Z` : value);
   if (Number.isNaN(date.valueOf())) return;
-  clauses.push(clause);
+  if (parameter === "from") {
+    clauses.push(`${column} >= ?`);
+    bindings.push(date.toISOString());
+    return;
+  }
+  if (dateOnly) {
+    // A date-only upper bound includes the whole day.
+    clauses.push(`${column} < ?`);
+    bindings.push(new Date(date.valueOf() + 24 * 60 * 60 * 1000).toISOString());
+    return;
+  }
+  clauses.push(`${column} <= ?`);
   bindings.push(date.toISOString());
 }
 

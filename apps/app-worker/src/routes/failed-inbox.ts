@@ -30,8 +30,8 @@ failedInboxRoutes.get("/failed-inbox", async (c) => {
     clauses.push("status = ?");
     bindings.push(status);
   }
-  addDateFilter(url, "from", "received_at >= ?", clauses, bindings);
-  addDateFilter(url, "to", "received_at <= ?", clauses, bindings);
+  addDateFilter(url, "from", "received_at", clauses, bindings);
+  addDateFilter(url, "to", "received_at", clauses, bindings);
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const [rows, count] = await Promise.all([
     c.env.DB.prepare(
