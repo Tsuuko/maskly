@@ -100,6 +100,19 @@ describe("useRubberBandSelect", () => {
     expect(toggle).toHaveBeenCalledWith("row_b");
   });
 
+  it("does not swallow a later keyboard toggle when a drag ends off the checkbox", async () => {
+    const { result, toggle, arm } = setup();
+    arm(10, 25);
+    act(() => {
+      move(50, 28);
+      up();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    act(() => {
+      result.current.click("row_b", toggle);
+    });
+    expect(toggle).toHaveBeenCalledWith("row_b");
+  });
   it("clears the text selection when the band engages", () => {
     const selection = window.getSelection();
     expect(selection).not.toBeNull();
