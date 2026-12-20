@@ -31,6 +31,9 @@ test("all migrations apply to an empty database", () => {
     assert.equal(indexes.includes("idx_receive_logs_received_at"), false);
     assert.equal(indexes.includes("idx_domains_domain"), false);
     assert.equal(indexes.includes("idx_receive_logs_cursor"), true);
+    assert.equal(indexes.includes("idx_receive_logs_alias_id"), true);
+    assert.equal(indexes.includes("idx_failed_inbox_receive_log_id"), true);
+    assert.equal(indexes.includes("idx_failed_inbox_alias_id"), true);
   } finally {
     db.close();
   }
