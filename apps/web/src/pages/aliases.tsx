@@ -114,46 +114,58 @@ export function AliasesPage() {
     },
     [],
   );
-  async function copyAlias(address: string) {
-    try {
-      await navigator.clipboard.writeText(address);
-      setToast("Alias copied");
-      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
-      toastTimer.current = window.setTimeout(() => setToast(null), 2000);
-    } catch (value) {
-      setError(value);
-    }
-  }
-  async function mutate(alias: Alias, action: "toggle" | "delete" | "restore" | "permanent") {
-    if (action === "permanent" && !confirm(`Permanently delete ${alias.fullAddress}?`)) return;
-    const path = action === "permanent" ? `/aliases/${alias.id}/permanent` : `/aliases/${alias.id}`;
-    const init =
-      action === "delete" || action === "permanent"
-        ? { method: "DELETE" }
-        : {
-            method: "PATCH",
-            body: JSON.stringify({
-              status:
-                action === "restore" ? "active" : alias.status === "active" ? "disabled" : "active",
-            }),
-          };
-    try {
-      await api(path, init);
-      setSelected((current) => {
-        if (!current.has(alias.id)) return current;
-        const next = new Set(current);
-        next.delete(alias.id);
-        return next;
-      });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["aliases"] }),
-        queryClient.invalidateQueries({ queryKey: ["receive-logs"] }),
-        queryClient.invalidateQueries({ queryKey: ["numbering"] }),
-      ]);
-    } catch (value) {
-      setError(value);
-    }
-  }
+  const copyAlias = useCallback(
+    async (address: string) => {
+      try {
+        await navigator.clipboard.writeText(address);
+        setToast("Alias copied");
+        if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+        toastTimer.current = window.setTimeout(() => setToast(null), 2000);
+      } catch (value) {
+        setError(value);
+      }
+    },
+    [setError],
+  );
+  const mutate = useCallback(
+    async (alias: Alias, action: "toggle" | "delete" | "restore" | "permanent") => {
+      if (action === "permanent" && !confirm(`Permanently delete ${alias.fullAddress}?`)) return;
+      const path =
+        action === "permanent" ? `/aliases/${alias.id}/permanent` : `/aliases/${alias.id}`;
+      const init =
+        action === "delete" || action === "permanent"
+          ? { method: "DELETE" }
+          : {
+              method: "PATCH",
+              body: JSON.stringify({
+                status:
+                  action === "restore"
+                    ? "active"
+                    : alias.status === "active"
+                      ? "disabled"
+                      : "active",
+              }),
+            };
+      try {
+        await api(path, init);
+        setSelected((current) => {
+          if (!current.has(alias.id)) return current;
+          const next = new Set(current);
+          next.delete(alias.id);
+          return next;
+        });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["aliases"] }),
+          queryClient.invalidateQueries({ queryKey: ["receive-logs"] }),
+          queryClient.invalidateQueries({ queryKey: ["numbering"] }),
+        ]);
+      } catch (value) {
+        setError(value);
+      }
+    },
+    [queryClient, setSelected, setError],
+  );
+  const editAlias = useCallback((alias: Alias) => setEditing({ alias }), []);
   function toggleAll() {
     const allSelected =
       data.items.length > 0 && data.items.every((alias) => selected.has(alias.id));
@@ -355,11 +367,11 @@ export function AliasesPage() {
                       <AliasRow
                         alias={alias}
                         isSelected={selected.has(alias.id)}
-                        onToggle={() => click(alias.id)}
-                        onStartDrag={(event) => arm(event, alias.id)}
+                        onToggle={click}
+                        onStartDrag={arm}
                         onCopy={copyAlias}
                         onMutate={mutate}
-                        onEdit={(alias) => setEditing({ alias })}
+                        onEdit={editAlias}
                       />
                     </div>
                   );
@@ -405,8 +417,8 @@ const AliasRow = memo(function AliasRow({
 }: {
   alias: Alias;
   isSelected: boolean;
-  onToggle: () => void;
-  onStartDrag: (event: React.MouseEvent) => void;
+  onToggle: (id: string) => void;
+  onStartDrag: (event: React.MouseEvent, id: string) => void;
   onCopy: (address: string) => void;
   onMutate: (alias: Alias, action: "toggle" | "delete" | "restore" | "permanent") => void;
   onEdit: (alias: Alias) => void;
@@ -421,8 +433,8 @@ const AliasRow = memo(function AliasRow({
         <input
           type="checkbox"
           checked={isSelected}
-          onChange={onToggle}
-          onMouseDown={onStartDrag}
+          onChange={() => onToggle(alias.id)}
+          onMouseDown={(event) => onStartDrag(event, alias.id)}
           aria-label={`Select ${alias.fullAddress}`}
         />
       </div>
