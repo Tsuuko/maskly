@@ -176,6 +176,17 @@ describe("failed email HTML", () => {
     expect(result.html).not.toContain('<img src="https://tracker.example/pixel.gif"');
     expect(result.hasExternalImages).toBe(true);
   });
+  it("strips data-external-src supplied by the email", () => {
+    const result = sanitizeEmailHtml(
+      '<img data-external-src="https://tracker.example/pixel.gif"><img src="https://tracker.example/real.gif" data-external-src="javascript:alert(1)">',
+      [],
+      "fin_test",
+    );
+
+    expect(result.html).not.toContain("javascript:");
+    expect(result.html).not.toContain("pixel.gif");
+    expect(result.html).toContain('data-external-src="https://tracker.example/real.gif"');
+  });
 });
 
 describe("destination sync", () => {
