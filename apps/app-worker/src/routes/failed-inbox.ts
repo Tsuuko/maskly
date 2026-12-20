@@ -30,8 +30,8 @@ failedInboxRoutes.get("/failed-inbox", async (c) => {
     clauses.push("status = ?");
     bindings.push(status);
   }
-  addDateFilter(url, "from", "received_at >= ?", clauses, bindings);
-  addDateFilter(url, "to", "received_at <= ?", clauses, bindings);
+  addDateFilter(url, "from", "received_at", clauses, bindings);
+  addDateFilter(url, "to", "received_at", clauses, bindings);
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const [rows, count] = await Promise.all([
     c.env.DB.prepare(
@@ -102,11 +102,6 @@ failedInboxRoutes.get("/failed-inbox/:id", async (c) => {
   const { html: sanitized, hasExternalImages } = parsed.html
     ? sanitizeEmailHtml(parsed.html, parsed.attachments, item.id)
     : { html: null, hasExternalImages: false };
-  try {
-    c.executionCtx.waitUntil(cacheAttachments(c.env.FAILED_MAILS, item.r2Key, parsed.attachments));
-  } catch {
-    // Hono unit tests may not provide an execution context.
-  }
   if (item.status === "unread")
     await c.env.DB.prepare(
       "UPDATE failed_inbox_items SET status = 'read', updated_at = ? WHERE id = ? AND status = 'unread'",
@@ -212,24 +207,6 @@ async function cacheAttachment(
   } catch (error) {
     console.error("Failed to cache parsed attachment", error);
   }
-}
-
-async function cacheAttachments(
-  bucket: R2Bucket,
-  r2Key: string,
-  attachments: Attachment[],
-): Promise<void> {
-  await Promise.all(
-    attachments.map((attachment, index) =>
-      cacheAttachment(
-        bucket,
-        attachmentCacheKey(r2Key, index),
-        attachment,
-        attachment.filename ?? `attachment-${index + 1}`,
-        attachment.mimeType || "application/octet-stream",
-      ),
-    ),
-  );
 }
 
 async function deleteAttachmentCache(bucket: R2Bucket, r2Key: string): Promise<void> {

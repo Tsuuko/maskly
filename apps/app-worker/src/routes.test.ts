@@ -211,6 +211,22 @@ describe("GET /api/logs", () => {
     expect(receiveQueries[1]?.sql).toContain("received_at < ? OR (received_at = ? AND id < ?)");
     expect(receiveQueries[1]?.bindings).toHaveLength(4);
   });
+  it("treats a date-only upper bound as the whole UTC day", async () => {
+    const { db, queries } = stubD1(({ sql }) => {
+      if (sql.startsWith("SELECT status, local_part, domain")) return [];
+      return [];
+    });
+    const res = await app.request("/api/logs?from=2026-01-02&to=2026-01-02", {}, makeEnv(db));
+    expect(res.status).toBe(200);
+    const receiveQuery = queries.find(({ sql }) => sql.includes("FROM receive_logs"));
+    expect(receiveQuery?.sql).toContain("received_at >= ?");
+    expect(receiveQuery?.sql).toContain("received_at < ?");
+    expect(receiveQuery?.bindings).toEqual([
+      "2026-01-02T00:00:00.000Z",
+      "2026-01-03T00:00:00.000Z",
+      51,
+    ]);
+  });
   it("keeps current alias lookup within D1 binding limits", async () => {
     const rows = Array.from({ length: 101 }, (_, index) =>
       logRow({

@@ -17,6 +17,7 @@ import {
   empty,
   ok,
   positiveInt,
+  isUniqueConstraintError,
 } from "../http.js";
 import { type LogRow, mapLog } from "../mappers.js";
 import type { AppBindings } from "../types.js";
@@ -89,8 +90,8 @@ logRoutes.get("/logs", async (c) => {
   addListFilter(url, "result", "result", LOG_RESULTS, clauses, bindings);
   addListFilter(url, "alias_status", "alias_status", ALIAS_STATUSES_FOR_LOG, clauses, bindings);
   addListFilter(url, "route_type", "route_type", ROUTE_TYPES, clauses, bindings);
-  addDateFilter(url, "from", "received_at >= ?", clauses, bindings);
-  addDateFilter(url, "to", "received_at <= ?", clauses, bindings);
+  addDateFilter(url, "from", "received_at", clauses, bindings);
+  addDateFilter(url, "to", "received_at", clauses, bindings);
   if (cursor) {
     clauses.push("(received_at < ? OR (received_at = ? AND id < ?))");
     bindings.push(cursor.receivedAt, cursor.receivedAt, cursor.id);
@@ -198,7 +199,8 @@ logRoutes.post("/logs/blocked-recipient", async (c) => {
     .catch((error: unknown) => {
       // A concurrent insert between the existence check and here hits the
       // (local_part, domain) unique index; surface it as 409 like POST /aliases.
-      if (isUnique(error)) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+      if (isUniqueConstraintError(error))
+        throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
       throw error;
     });
   return empty(c);
@@ -207,8 +209,4 @@ function parseAddress(value: string): { localPart: string; domain: string } | nu
   const separator = value.lastIndexOf("@");
   if (separator <= 0 || separator === value.length - 1) return null;
   return { localPart: value.slice(0, separator), domain: value.slice(separator + 1) };
-}
-
-function isUnique(error: unknown) {
-  return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
 }

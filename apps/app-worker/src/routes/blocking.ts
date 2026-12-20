@@ -89,7 +89,7 @@ function mergeList(body: unknown, stored: string): string[] {
   return body === undefined ? parseJsonArray(stored) : blockedSenderInput(body);
 }
 
-function blockedSenderInput(value: unknown): string[] {
+export function blockedSenderInput(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
     throw new ApiError(400, "INVALID_INPUT", "Blocked sender lists must be arrays of strings.");
   }

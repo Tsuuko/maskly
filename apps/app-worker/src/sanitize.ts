@@ -47,8 +47,11 @@ export function sanitizeEmailHtml(
     transformTags: {
       a: sanitizeHtml.simpleTransform("a", { rel: "noreferrer noopener", target: "_blank" }),
       img: (_tagName, attributes) => {
-        const source = attributes.src?.trim();
-        if (!source) return { tagName: "img", attribs: attributes };
+        // The client promotes data-external-src to src, so drop any copy that
+        // came from the email; only this transform may set it.
+        const { "data-external-src": _external, ...attribs } = attributes;
+        const source = attribs.src?.trim();
+        if (!source) return { tagName: "img", attribs };
         if (source.toLowerCase().startsWith("cid:")) {
           const contentId = decodeContentId(source.slice(4));
           const index = contentId ? contentIdToIndex.get(contentId) : undefined;
@@ -56,17 +59,17 @@ export function sanitizeEmailHtml(
             return {
               tagName: "img",
               attribs: {
-                ...attributes,
+                ...attribs,
                 src: `/api/failed-inbox/${encodeURIComponent(itemId)}/attachments/${index}?inline=1`,
               },
             };
           }
         }
         if (/^(?:https?:)?\/\//i.test(source)) {
-          const { src: _src, ...rest } = attributes;
+          const { src: _src, ...rest } = attribs;
           return { tagName: "img", attribs: { ...rest, "data-external-src": source } };
         }
-        const { src: _src, ...rest } = attributes;
+        const { src: _src, ...rest } = attribs;
         return { tagName: "img", attribs: rest };
       },
     },

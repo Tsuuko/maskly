@@ -125,6 +125,7 @@ export function AliasesPage() {
     }
   }
   async function mutate(alias: Alias, action: "toggle" | "delete" | "restore" | "permanent") {
+    if (action === "permanent" && !confirm(`Permanently delete ${alias.fullAddress}?`)) return;
     const path = action === "permanent" ? `/aliases/${alias.id}/permanent` : `/aliases/${alias.id}`;
     const init =
       action === "delete" || action === "permanent"
@@ -181,6 +182,7 @@ export function AliasesPage() {
   async function bulkDelete() {
     const ids = [...selected];
     if (!ids.length) return;
+    if (status === "deleted" && !confirm(`Permanently delete ${ids.length} aliases?`)) return;
     await bulkMutate(ids, (id) =>
       api(status === "deleted" ? `/aliases/${id}/permanent` : `/aliases/${id}`, {
         method: "DELETE",
@@ -548,8 +550,9 @@ export function AliasDialog({
   );
   const [domain, setDomain] = useState(alias?.domain ?? initialDomain);
   const [useNextNumber, setUseNextNumber] = useState(false);
-  const [siteNameTouched, setSiteNameTouched] = useState(false);
-  const [labelTouched, setLabelTouched] = useState(!!alias?.label);
+  const siteNameTouched = useRef(false);
+  const labelTouched = useRef(!!alias?.label);
+  const siteUrlRevision = useRef(0);
   useEffect(() => {
     if (!settings || alias) return;
     const defaultMode =
@@ -569,14 +572,16 @@ export function AliasDialog({
   }, [alias, autoCreateUrl, initialDomain, initialLocalPart, initialMode, settings]);
   function handleSiteUrlChange(nextUrl: string) {
     setSiteUrl(nextUrl);
+    const revision = ++siteUrlRevision.current;
     // When Site name / Label have not been manually edited, derive sensible
     // defaults from the URL so the user doesn't have to re-type them. tldts is
     // loaded lazily via dynamic import so it stays out of the initial bundle.
     void import("@maskly/shared/site-key").then(({ siteKeyFromUrlSync }) => {
+      if (revision !== siteUrlRevision.current) return;
       const derived = siteLabelFromKey(siteKeyFromUrlSync(nextUrl));
       if (derived) {
-        if (!siteNameTouched) setSiteName(derived);
-        if (!labelTouched) setLabel(derived);
+        if (!siteNameTouched.current) setSiteName(derived);
+        if (!labelTouched.current) setLabel(derived);
       }
     });
   }
@@ -802,7 +807,7 @@ export function AliasDialog({
                   required
                   value={siteName}
                   onChange={(e) => {
-                    setSiteNameTouched(true);
+                    siteNameTouched.current = true;
                     setSiteName(e.target.value);
                   }}
                   placeholder="amazon"
@@ -885,7 +890,7 @@ export function AliasDialog({
           <input
             value={label}
             onChange={(e) => {
-              setLabelTouched(true);
+              labelTouched.current = true;
               setLabel(e.target.value);
             }}
           />

@@ -782,3 +782,34 @@ it("resets the numbering toast timer when saving again before the previous toast
     vi.useRealTimers();
   }
 });
+
+it("confirms before permanently deleting aliases", async () => {
+  const deleted = { ...makeAlias("gone", "gone"), status: "deleted" as const };
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  vi.mocked(api).mockImplementation(async (_path, init) => {
+    if (!init?.method) return { items: [deleted], page: 1, total: 1, totalPages: 1 };
+    return {};
+  });
+  renderPage(<AliasesPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Deleted" }));
+  const permanentCalls = () =>
+    vi
+      .mocked(api)
+      .mock.calls.filter(
+        ([path, init]) => init?.method === "DELETE" && path.endsWith("/permanent"),
+      );
+  fireEvent.click(await screen.findByRole("button", { name: "Permanently delete" }));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(permanentCalls()).toHaveLength(0);
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByRole("button", { name: "Permanently delete" }));
+  await waitFor(() => expect(permanentCalls()).toHaveLength(1));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select gone@example.test" }));
+  confirm.mockReturnValue(false);
+  fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+  expect(confirm).toHaveBeenCalledTimes(3);
+  expect(permanentCalls()).toHaveLength(1);
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+  await waitFor(() => expect(permanentCalls()).toHaveLength(2));
+});

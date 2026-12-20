@@ -38,11 +38,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v5
+      - uses: pnpm/setup@v3
         with:
-          node-version: 24
-          cache: pnpm
+          runtime: node@24
+          cache: true
+          require-lockfile: true
       - name: Verify extension package.json version matches tag
         run: |
           node -e '
@@ -54,7 +54,6 @@ jobs:
               process.exit(1);
             }
           '
-      - run: pnpm install --frozen-lockfile
       - name: Build extension archive
         run: |
           pnpm --filter @maskly/extension exec wxt zip

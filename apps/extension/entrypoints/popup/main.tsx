@@ -94,6 +94,14 @@ export function App() {
       setBusy(false);
     }
   }
+  async function copy(address: string) {
+    try {
+      await navigator.clipboard.writeText(address);
+      setError("");
+    } catch {
+      setError("Could not copy the address.");
+    }
+  }
   async function remove(alias: Alias) {
     if (!confirm(`Delete ${alias.fullAddress}? It can be restored from the Web app later.`)) return;
     setBusy(true);
@@ -265,7 +273,7 @@ export function App() {
                         <button
                           type="button"
                           className="address"
-                          onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
+                          onClick={() => void copy(alias.fullAddress)}
                         >
                           {alias.fullAddress}
                         </button>
@@ -277,7 +285,7 @@ export function App() {
                           type="button"
                           aria-label="Copy alias"
                           title="Copy alias"
-                          onClick={() => navigator.clipboard.writeText(alias.fullAddress)}
+                          onClick={() => void copy(alias.fullAddress)}
                         >
                           <Copy size={15} />
                         </button>
@@ -409,12 +417,14 @@ function Options({ onClose, onSaved }: { onClose: () => void; onSaved: () => voi
     let origin: string;
     try {
       const url = new URL(settings.apiEndpoint);
-      if (url.protocol !== "http:" && url.protocol !== "https:") {
+      const localHttp =
+        url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+      if (url.protocol !== "https:" && !localHttp) {
         throw new Error("Invalid protocol");
       }
       origin = url.origin;
     } catch {
-      setError("Enter a valid HTTP or HTTPS API endpoint URL.");
+      setError("Enter a valid HTTPS API endpoint URL (http is only allowed for localhost).");
       return;
     }
     try {

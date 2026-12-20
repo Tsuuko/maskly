@@ -22,6 +22,7 @@ import {
   pageParams,
   placeholders,
   stringArray,
+  isUniqueConstraintError,
 } from "../http.js";
 import { type AliasRow, mapAlias } from "../mappers.js";
 import type { AppBindings } from "../types.js";
@@ -163,6 +164,14 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
       input.sequenceKey && incrementalPrefix
         ? await reserveAliasSequence(db, input.sequenceKey, new Date().toISOString())
         : undefined;
+    const releaseSequence = async () => {
+      if (sequence === undefined || !input.sequenceKey) return;
+      try {
+        await releaseAliasSequence(db, input.sequenceKey, sequence);
+      } catch (error) {
+        console.error("Failed to release alias sequence", error);
+      }
+    };
     let localPart: string;
     try {
       localPart =
@@ -174,14 +183,18 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
               ...(sequence !== undefined ? { sequence } : {}),
             });
     } catch (error) {
+      await releaseSequence();
       const failure = aliasLocalPartError(error);
       throw new ApiError(failure.status, failure.code, failure.message);
     }
     const validationError = validateLocalPart(localPart);
-    if (validationError) throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
+    if (validationError) {
+      await releaseSequence();
+      throw new ApiError(400, "INVALID_LOCAL_PART", validationError);
+    }
+    const id = randomId("als");
+    const now = new Date().toISOString();
     try {
-      const id = randomId("als");
-      const now = new Date().toISOString();
       await db.batch([
         db
           .prepare(
@@ -207,14 +220,19 @@ export async function createAlias(db: D1Database, body: Record<string, unknown>)
             .bind(id, destinationId),
         ),
       ]);
-      return jsonResponse(await getAlias(db, id), 201);
     } catch (error) {
-      if (!isUnique(error)) throw error;
+      if (!isUniqueConstraintError(error)) {
+        await releaseSequence();
+        throw error;
+      }
+      // Keep the reserved number on a collision so the retry moves to the next
+      // one (a full-length sequence leaves no random tail to vary).
       if (input.mode === "manual" || attempt === 9)
         throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+      continue;
     }
+    return jsonResponse(await getAlias(db, id), 201);
   }
-  throw new ApiError(409, "ALIAS_GENERATION_FAILED", "Could not generate a unique alias.");
 }
 
 aliasRoutes.get("/aliases/numbering", async (c) => {
@@ -356,7 +374,8 @@ export async function updateAlias(db: D1Database, id: string, body: Record<strin
   try {
     if (statements.length) await db.batch(statements);
   } catch (error) {
-    if (isUnique(error)) throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
+    if (isUniqueConstraintError(error))
+      throw new ApiError(409, "ALIAS_ALREADY_EXISTS", "Alias already exists.");
     throw error;
   }
   return jsonResponse(await getAlias(db, id));
@@ -446,6 +465,28 @@ export async function reserveAliasSequence(
   return row.number;
 }
 
+// Gives back a number reserved by reserveAliasSequence when the alias was not
+// created. The guarded update leaves the counter alone if another creation
+// already reserved after us.
+export async function releaseAliasSequence(
+  db: D1Database,
+  siteKey: string,
+  sequence: number,
+): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE alias_generation_counters SET next_number = next_number - 1 WHERE site_key = ? AND next_number = ?",
+      )
+      .bind(siteKey, sequence + 1),
+    db
+      .prepare(
+        "DELETE FROM alias_generation_counters WHERE site_key = ? AND next_number = 1 AND NOT EXISTS (SELECT 1 FROM aliases WHERE site_key = ?)",
+      )
+      .bind(siteKey, siteKey),
+  ]);
+}
+
 export function mergeNumberingSites(
   counters: Array<{ site_key: string; next_number: number; updated_at: string }>,
   aliasCounts: Array<{
@@ -464,7 +505,7 @@ export function mergeNumberingSites(
         siteKey,
         aliasCount: counts?.alias_count ?? 0,
         nextNumber: counter ? counter.next_number : 1,
-        updatedAt: counter?.updated_at ?? counts?.latest_alias_updated ?? new Date().toISOString(),
+        updatedAt: counter?.updated_at ?? counts?.latest_alias_updated ?? "",
       };
     })
     .sort(compareNumberingSites);
@@ -494,11 +535,10 @@ function requiredString(value: unknown, field: string) {
     throw new ApiError(400, "INVALID_INPUT", `${field} is required.`);
   return value;
 }
-function isUnique(error: unknown) {
-  return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
-}
 function csvCell(value: unknown) {
   // eslint-disable-next-line @typescript-eslint/no-base-to-string -- DB rows are scalars or null
   const text = value == null ? "" : String(value);
-  return `"${text.replaceAll('"', '""')}"`;
+  // Keep spreadsheet apps from treating a cell as a formula.
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safe.replaceAll('"', '""')}"`;
 }

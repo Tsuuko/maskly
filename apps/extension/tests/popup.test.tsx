@@ -191,8 +191,31 @@ describe("settings refresh", () => {
       target: { value: "maskly.example.com/api" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByText("Enter a valid HTTP or HTTPS API endpoint URL.");
+    await screen.findByText(
+      "Enter a valid HTTPS API endpoint URL (http is only allowed for localhost).",
+    );
     expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it("allows plain HTTP only for localhost endpoints", async () => {
+    render(<App />);
+    await screen.findByText("Old site");
+    await openSettings();
+    fireEvent.change(screen.getByLabelText("API endpoint"), {
+      target: { value: "http://maskly.example.com/api" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "Enter a valid HTTPS API endpoint URL (http is only allowed for localhost).",
+    );
+    expect(requestPermission).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("API endpoint"), {
+      target: { value: "http://localhost:8787/api" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(requestPermission).toHaveBeenCalledWith({ origins: ["http://localhost:8787/*"] }),
+    );
   });
 
   it.each(["success", "error"])("ignores stale initial load %s after a save", async (result) => {
@@ -400,4 +423,13 @@ describe("alias creation and clipboard", () => {
     await screen.findByText("Configure the API endpoint first.");
     expect(createTab).toHaveBeenCalledTimes(1);
   });
+});
+
+it("shows a copy failure when copying an existing alias fails", async () => {
+  render(<App />);
+  await screen.findByText("Old site");
+  writeText.mockRejectedValueOnce(new Error("Clipboard access denied"));
+  fireEvent.click(screen.getByRole("button", { name: "Copy alias" }));
+  await screen.findByText("Could not copy the address.");
+  expect(screen.queryByText("Clipboard access denied")).toBeNull();
 });

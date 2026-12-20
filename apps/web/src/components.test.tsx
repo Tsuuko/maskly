@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import { Field } from "./components.js";
+import { Dialog, Field } from "./components.js";
 import { AliasDialog } from "./pages/aliases.js";
 import { NumberingPage } from "./pages/numbering.js";
 import { SettingsPage } from "./pages/settings.js";
@@ -148,4 +148,49 @@ it("names all page fields without nesting labels or combining controls under a l
   expect(screen.getByRole("spinbutton", { name: "Next generated number" })).toBe(
     screen.getByLabelText("Next generated number"),
   );
+});
+
+it("focuses dialogs on open and closes them with Escape", () => {
+  const onClose = vi.fn();
+  render(
+    <Dialog title="Example" onClose={onClose}>
+      <button type="button">Inner</button>
+    </Dialog>,
+  );
+  const dialog = screen.getByRole("dialog", { name: "Example" });
+  expect(document.activeElement).toBe(dialog);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(onClose).toHaveBeenCalledOnce();
+  fireEvent.keyDown(window, { key: "Enter" });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("traps Tab focus inside dialogs and restores focus when they close", () => {
+  const onClose = vi.fn();
+  function Harness({ open }: { open: boolean }) {
+    return (
+      <>
+        <button type="button">Trigger</button>
+        {open ? (
+          <Dialog title="Example" onClose={onClose}>
+            <button type="button">Inner</button>
+          </Dialog>
+        ) : null}
+      </>
+    );
+  }
+  const view = render(<Harness open={false} />);
+  const trigger = screen.getByRole("button", { name: "Trigger" });
+  trigger.focus();
+  view.rerender(<Harness open />);
+  expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Example" }));
+  const close = screen.getByRole("button", { name: "Close" });
+  const inner = screen.getByRole("button", { name: "Inner" });
+  close.focus();
+  fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(inner);
+  fireEvent.keyDown(window, { key: "Tab" });
+  expect(document.activeElement).toBe(close);
+  view.rerender(<Harness open={false} />);
+  expect(document.activeElement).toBe(trigger);
 });

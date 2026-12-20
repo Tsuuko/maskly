@@ -141,6 +141,12 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
       if (s.drag) {
         refs.current.commit(hits(), s.checking);
         s.ended = true;
+        // The synthetic click from this mouseup fires in the same task. A drag
+        // that ends on another element never fires one, so clear the flag after
+        // it instead of swallowing the next keyboard toggle.
+        window.setTimeout(() => {
+          s.ended = false;
+        }, 0);
       }
       s.origin = null;
       s.drag = null;

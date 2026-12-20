@@ -547,6 +547,76 @@ describe("extension and alias lifecycle", () => {
     expect(sqlite.prepare("SELECT * FROM alias_generation_counters").all()).toEqual([]);
   });
 
+  it("returns reserved numbers when alias creation fails validation or runs out of random length", async ({
+    onTestFinished,
+  }) => {
+    const { sqlite, error } = routeFixture();
+    onTestFinished(() => sqlite.close());
+    await error(
+      "/aliases",
+      "POST",
+      {
+        generationMode: "site_random",
+        siteName: "!!!",
+        incrementalPrefix: true,
+        destinationIds: ["d"],
+      },
+      "INVALID_LOCAL_PART",
+    );
+    expect(sqlite.prepare("SELECT * FROM alias_generation_counters").all()).toEqual([]);
+    sqlite.exec(
+      "INSERT INTO alias_generation_counters(site_key, next_number, updated_at) VALUES('shop', 10000, '2026-01-01')",
+    );
+    await error(
+      "/aliases",
+      "POST",
+      {
+        generationMode: "site_random",
+        siteName: "shop",
+        randomLength: 4,
+        incrementalPrefix: true,
+        destinationIds: ["d"],
+      },
+      "ALIAS_GENERATION_FAILED",
+      409,
+    );
+    expect(
+      sqlite
+        .prepare("SELECT next_number FROM alias_generation_counters WHERE site_key = 'shop'")
+        .get(),
+    ).toEqual({ next_number: 10000 });
+  });
+
+  it("advances the number when a generated alias collides with an existing one", async ({
+    onTestFinished,
+  }) => {
+    const { sqlite, data } = routeFixture();
+    onTestFinished(() => sqlite.close());
+    sqlite.exec(`
+      INSERT INTO aliases(id,local_part,domain,generation_mode,status,created_at,updated_at)
+        VALUES('existing','shop-1000','example.test','manual','active','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
+      INSERT INTO alias_generation_counters(site_key,next_number,updated_at)
+        VALUES('shop',1000,'2026-01-01T00:00:00.000Z');`);
+    const created = (await data(
+      "/aliases",
+      "POST",
+      {
+        generationMode: "site_random",
+        siteName: "shop",
+        randomLength: 4,
+        incrementalPrefix: true,
+        destinationIds: ["d"],
+      },
+      201,
+    )) as { localPart: string };
+    expect(created.localPart).toBe("shop-1001");
+    expect(
+      sqlite
+        .prepare("SELECT next_number FROM alias_generation_counters WHERE site_key = 'shop'")
+        .get(),
+    ).toEqual({ next_number: 1002 });
+  });
+
   it("restores deleted aliases and retires a counter only when the last alias is purged", async ({
     onTestFinished,
   }) => {
@@ -652,13 +722,16 @@ describe("extension and alias lifecycle", () => {
     onTestFinished(() => sqlite.close());
     sqlite.exec(`INSERT INTO aliases(id,local_part,domain,generation_mode,label,status) VALUES
     ('one','one','example.test','manual','Shop, "A"','active'),
-    ('two','two','example.test','manual',NULL,'deleted');
+    ('two','two','example.test','manual',NULL,'deleted'),
+    ('three','three','example.test','manual','=SUM(A1)','active');
+    UPDATE aliases SET created_at='2025-01-01T00:00:00.000Z' WHERE id='three';
     INSERT INTO alias_destinations(alias_id,destination_id) VALUES('one','d');`);
     const csv = await request("/aliases/export?format=csv&status=active");
     expect(csv.headers.get("Content-Disposition")).toContain("maskly-aliases.csv");
     const lines = (await csv.text()).split("\n");
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(3);
     expect(lines[1]).toContain('"one@example.test","Shop, ""A""","","active","owner@example.test"');
+    expect(lines[2]).toContain('"\'=SUM(A1)"');
     const json = await request("/aliases/export?status=deleted");
     expect(json.headers.get("Content-Disposition")).toContain("maskly-aliases.json");
     expect(await json.json()).toMatchObject([{ id: "two", status: "deleted" }]);
@@ -701,6 +774,12 @@ describe("settings and destination sync", () => {
       [{ defaultIncrementalPrefix: 1 }, "INVALID_INPUT"],
       [{ blockedSenderAddresses: [null] }, "INVALID_INPUT"],
       [{ catchAllDestinationIds: ["d", "missing"] }, "DESTINATION_NOT_VERIFIED"],
+      [
+        {
+          catchAllDestinationIds: Array.from({ length: 101 }, (_, index) => `d${index}`),
+        },
+        "TOO_MANY_DESTINATIONS",
+      ],
     ] as const)
       await error("/settings", "PATCH", { defaultDestinationId: null, ...invalid }, code);
     expect(await data("/settings")).toEqual(saved);
@@ -790,19 +869,11 @@ describe("failed mail storage", () => {
   }) => {
     const { sqlite, data, error, env, bucket } = mailFixture();
     onTestFinished(() => sqlite.close());
-    const waitUntil = vi.fn<(task: Promise<unknown>) => void>();
-    const response = await app.request("/api" + path, {}, env, {
-      waitUntil,
-    } as unknown as ExecutionContext);
+    const response = await app.request("/api" + path, {}, env);
     expect(response.status).toBe(200);
     const { data: detail } = (await response.json()) as { data: { body: { html: string } } };
-    expect(waitUntil).toHaveBeenCalledOnce();
-    await waitUntil.mock.calls[0]![0];
-    expect(bucket.put).toHaveBeenCalledWith(
-      "failed/mail.attachments/0",
-      expect.any(ArrayBuffer),
-      expect.objectContaining({ customMetadata: { filename: "order.txt" } }),
-    );
+    // Attachments are cached lazily when requested, not on every detail view.
+    expect(bucket.put).not.toHaveBeenCalled();
     expect(detail).toMatchObject({
       status: "read",
       body: {
