@@ -692,13 +692,16 @@ describe("extension and alias lifecycle", () => {
     onTestFinished(() => sqlite.close());
     sqlite.exec(`INSERT INTO aliases(id,local_part,domain,generation_mode,label,status) VALUES
     ('one','one','example.test','manual','Shop, "A"','active'),
-    ('two','two','example.test','manual',NULL,'deleted');
+    ('two','two','example.test','manual',NULL,'deleted'),
+    ('three','three','example.test','manual','=SUM(A1)','active');
+    UPDATE aliases SET created_at='2025-01-01T00:00:00.000Z' WHERE id='three';
     INSERT INTO alias_destinations(alias_id,destination_id) VALUES('one','d');`);
     const csv = await request("/aliases/export?format=csv&status=active");
     expect(csv.headers.get("Content-Disposition")).toContain("maskly-aliases.csv");
     const lines = (await csv.text()).split("\n");
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(3);
     expect(lines[1]).toContain('"one@example.test","Shop, ""A""","","active","owner@example.test"');
+    expect(lines[2]).toContain('"\'=SUM(A1)"');
     const json = await request("/aliases/export?status=deleted");
     expect(json.headers.get("Content-Disposition")).toContain("maskly-aliases.json");
     expect(await json.json()).toMatchObject([{ id: "two", status: "deleted" }]);
