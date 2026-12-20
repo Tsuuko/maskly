@@ -125,6 +125,7 @@ export function AliasesPage() {
     }
   }
   async function mutate(alias: Alias, action: "toggle" | "delete" | "restore" | "permanent") {
+    if (action === "permanent" && !confirm(`Permanently delete ${alias.fullAddress}?`)) return;
     const path = action === "permanent" ? `/aliases/${alias.id}/permanent` : `/aliases/${alias.id}`;
     const init =
       action === "delete" || action === "permanent"
@@ -181,6 +182,7 @@ export function AliasesPage() {
   async function bulkDelete() {
     const ids = [...selected];
     if (!ids.length) return;
+    if (status === "deleted" && !confirm(`Permanently delete ${ids.length} aliases?`)) return;
     await bulkMutate(ids, (id) =>
       api(status === "deleted" ? `/aliases/${id}/permanent` : `/aliases/${id}`, {
         method: "DELETE",
