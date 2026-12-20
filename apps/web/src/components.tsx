@@ -1,6 +1,6 @@
 import { AlertCircle, Check, LoaderCircle, Search, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { cloneElement, isValidElement, useEffect, useId, useState } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from "react";
 
 export function IconButton({
   label,
@@ -86,9 +86,24 @@ export function Dialog({
   onClose: () => void;
   wide?: boolean;
 }) {
+  const dialogRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+  useEffect(() => {
+    dialogRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCloseRef.current();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
   return (
     <div className="dialog-backdrop">
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         className={`dialog ${wide ? "dialog-wide" : ""}`}
         role="dialog"
         aria-modal="true"

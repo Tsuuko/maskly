@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import { Field } from "./components.js";
+import { Dialog, Field } from "./components.js";
 import { AliasDialog } from "./pages/aliases.js";
 import { NumberingPage } from "./pages/numbering.js";
 import { SettingsPage } from "./pages/settings.js";
@@ -148,4 +148,19 @@ it("names all page fields without nesting labels or combining controls under a l
   expect(screen.getByRole("spinbutton", { name: "Next generated number" })).toBe(
     screen.getByLabelText("Next generated number"),
   );
+});
+
+it("focuses dialogs on open and closes them with Escape", () => {
+  const onClose = vi.fn();
+  render(
+    <Dialog title="Example" onClose={onClose}>
+      <button type="button">Inner</button>
+    </Dialog>,
+  );
+  const dialog = screen.getByRole("dialog", { name: "Example" });
+  expect(document.activeElement).toBe(dialog);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(onClose).toHaveBeenCalledOnce();
+  fireEvent.keyDown(window, { key: "Enter" });
+  expect(onClose).toHaveBeenCalledOnce();
 });
