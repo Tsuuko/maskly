@@ -53,16 +53,16 @@ type DestinationRow = {
 export const settingsRoutes = new Hono<AppBindings>();
 
 settingsRoutes.get("/settings", async (c) => {
-  const [settings, destinations] = await Promise.all([
+  const [settings, destinations, domainRows] = await Promise.all([
     c.env.DB.prepare("SELECT * FROM settings WHERE id = 1").first<SettingsRow>(),
     c.env.DB.prepare(
       "SELECT id, email, status, last_synced_at FROM destinations ORDER BY email",
     ).all<DestinationRow>(),
+    c.env.DB.prepare(
+      "SELECT id, domain, is_default, verified, created_at, updated_at FROM domains ORDER BY is_default DESC, domain",
+    ).all<DomainRow>(),
   ]);
   if (!settings) throw new ApiError(500, "SETTINGS_MISSING", "Settings row is missing.");
-  const domainRows = await c.env.DB.prepare(
-    "SELECT id, domain, is_default, verified, created_at, updated_at FROM domains ORDER BY is_default DESC, domain",
-  ).all<DomainRow>();
   const domains = domainRows.results.map(mapDomain);
   return ok(c, {
     domains,

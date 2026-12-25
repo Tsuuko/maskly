@@ -2,9 +2,12 @@ const RANDOM_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 export const RANDOM_LETTERS = "abcdefghijklmnopqrstuvwxyz";
 
 export function randomString(length: number, alphabet: string = RANDOM_ALPHABET): string {
+  if (!alphabet.length) return "";
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+  let result = "";
+  for (const byte of bytes) result += alphabet[byte % alphabet.length];
+  return result;
 }
 
 export function randomId(prefix: "dst" | "als" | "log" | "fin" | "dom"): string {

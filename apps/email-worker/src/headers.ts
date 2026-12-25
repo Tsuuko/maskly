@@ -1,5 +1,20 @@
 const MAX_HEADER_LENGTH = 2048;
 const UTF8_DECODER = new TextDecoder("utf-8");
+const DECODER_CACHE_LIMIT = 8;
+const DECODER_CACHE = new Map<string, TextDecoder>();
+
+function decoderFor(charset: string): TextDecoder {
+  if (charset === "utf-8" || charset === "utf8") return UTF8_DECODER;
+  const cached = DECODER_CACHE.get(charset);
+  if (cached) return cached;
+  const decoder = new TextDecoder(charset);
+  if (DECODER_CACHE.size >= DECODER_CACHE_LIMIT) {
+    const oldest = DECODER_CACHE.keys().next().value;
+    if (oldest !== undefined) DECODER_CACHE.delete(oldest);
+  }
+  DECODER_CACHE.set(charset, decoder);
+  return decoder;
+}
 const ENCODED_WORD = /=\?([^?]+)\?([bq])\?([^?]*)\?=/gi;
 const FROM_TOKEN =
   /"(?:[^"\\]|\\.)*"|<((?:"(?:[^"\\]|\\.)*"|[^"<>])*)>|(?<!\S)=\?[^?]+\?[bq]\?[^?]*\?=(?=\s|<|$)/gi;
@@ -163,10 +178,7 @@ function decodeTokenRuns(value: string, tokens: EncodedToken[]): void {
           offset += token.bytes.length;
         }
       }
-      const decoder =
-        first.charset === "utf-8" || first.charset === "utf8"
-          ? UTF8_DECODER
-          : new TextDecoder(first.charset);
+      const decoder = decoderFor(first.charset);
       first.decoded = decoder.decode(bytes);
       first.valid = true;
       for (const token of run.slice(1)) {

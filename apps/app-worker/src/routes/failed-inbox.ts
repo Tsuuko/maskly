@@ -1,3 +1,4 @@
+import type { FailedInboxDetail } from "@maskly/shared";
 import { Hono } from "hono";
 import PostalMime, { type Attachment } from "postal-mime";
 import { addDateFilter, ApiError, asRecord, empty, ok, paged, pageParams } from "../http.js";
@@ -96,12 +97,7 @@ failedInboxRoutes.get("/failed-inbox/:id/attachments/:index", async (c) => {
 
 failedInboxRoutes.get("/failed-inbox/:id", async (c) => {
   const item = await getItem(c.env.DB, c.req.param("id"));
-  const object = await c.env.FAILED_MAILS.get(item.r2Key);
-  if (!object) throw new ApiError(404, "RAW_MAIL_NOT_FOUND", "Raw message was not found.");
-  const parsed = await PostalMime.parse(await object.arrayBuffer());
-  const { html: sanitized, hasExternalImages } = parsed.html
-    ? sanitizeEmailHtml(parsed.html, parsed.attachments, item.id)
-    : { html: null, hasExternalImages: false };
+  const body = await readBody(c.env.FAILED_MAILS, item);
   if (item.status === "unread")
     await c.env.DB.prepare(
       "UPDATE failed_inbox_items SET status = 'read', updated_at = ? WHERE id = ? AND status = 'unread'",
@@ -111,20 +107,7 @@ failedInboxRoutes.get("/failed-inbox/:id", async (c) => {
   return ok(c, {
     ...item,
     status: item.status === "unread" ? "read" : item.status,
-    body: {
-      text: parsed.text ?? null,
-      html: sanitized,
-      hasExternalImages,
-      attachments: parsed.attachments.map((attachment, index) => ({
-        index,
-        filename: attachment.filename ?? `attachment-${index + 1}`,
-        mimeType: attachment.mimeType,
-        size: contentLength(attachment.content),
-        disposition: attachment.disposition,
-        related: attachment.related ?? false,
-      })),
-      headers: parsed.headers.map((header) => ({ key: header.key, value: header.value })),
-    },
+    body,
   });
 });
 
@@ -165,6 +148,53 @@ async function getItem(db: D1Database, id: string) {
 
 function attachmentCacheKey(r2Key: string, index: number): string {
   return `${r2Key}.attachments/${index}`;
+}
+
+// Bump the suffix when the sanitizer or payload shape changes.
+function bodyCacheKey(r2Key: string): string {
+  return `${r2Key}.attachments/body-v1.json`;
+}
+
+async function readBody(
+  bucket: R2Bucket,
+  item: { id: string; r2Key: string },
+): Promise<FailedInboxDetail["body"]> {
+  const cached = await bucket.get(bodyCacheKey(item.r2Key));
+  if (cached) {
+    try {
+      return (await cached.json()) as FailedInboxDetail["body"];
+    } catch {
+      // Fall through and rebuild from the raw message.
+    }
+  }
+  const object = await bucket.get(item.r2Key);
+  if (!object) throw new ApiError(404, "RAW_MAIL_NOT_FOUND", "Raw message was not found.");
+  const parsed = await PostalMime.parse(await object.arrayBuffer());
+  const { html: sanitized, hasExternalImages } = parsed.html
+    ? sanitizeEmailHtml(parsed.html, parsed.attachments, item.id)
+    : { html: null, hasExternalImages: false };
+  const body: FailedInboxDetail["body"] = {
+    text: parsed.text ?? null,
+    html: sanitized,
+    hasExternalImages,
+    attachments: parsed.attachments.map((attachment, index) => ({
+      index,
+      filename: attachment.filename ?? `attachment-${index + 1}`,
+      mimeType: attachment.mimeType,
+      size: contentLength(attachment.content),
+      disposition: attachment.disposition,
+      related: attachment.related ?? false,
+    })),
+    headers: parsed.headers.map((header) => ({ key: header.key, value: header.value })),
+  };
+  try {
+    await bucket.put(bodyCacheKey(item.r2Key), JSON.stringify(body), {
+      httpMetadata: { contentType: "application/json" },
+    });
+  } catch (error) {
+    console.error("Failed to cache failed-mail body", error);
+  }
+  return body;
 }
 
 function isInlineImage(mimeType: string): boolean {

@@ -130,6 +130,33 @@ it("searches alias local parts and resets pagination when the search changes", a
   );
 });
 
+it("debounces alias search requests while typing", async () => {
+  const settings: BlockingSettings = {
+    blockedSenderAddresses: [],
+    blockedSenderDomains: [],
+    blockedSubjectPatterns: [],
+    allBlockedSubjectPatterns: [],
+  };
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === "/blocking") return settings;
+    if (path.startsWith("/aliases?")) return { items: [], page: 1, totalPages: 1 };
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole("tab", { name: /Per alias/ }));
+  const search = screen.getByLabelText("Choose an alias");
+  fireEvent.change(search, { target: { value: "t" } });
+  fireEvent.change(search, { target: { value: "tsuuko" } });
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      "/aliases?status=active&limit=100&page=1&local_part=tsuuko",
+      expect.anything(),
+    ),
+  );
+  const searches = vi.mocked(api).mock.calls.filter(([path]) => path.includes("local_part="));
+  expect(searches).toHaveLength(1);
+});
+
 it("shows only active aliases ordered by rule count", async () => {
   const settings: BlockingSettings = {
     blockedSenderAddresses: [],

@@ -435,6 +435,11 @@ describe("email routing", () => {
     expect(decodedHeader("=?UTF-8?Q?A=E3=81?= =?UTF-8?Q?=82?=")).toBe("Aあ");
     expect(decodedHeader("=?UTF-8*ja?B?44GC?=")).toBe("あ");
   });
+  it("decodes non-UTF-8 Japanese charsets on repeated headers", () => {
+    expect(decodedHeader("=?Shift_JIS?B?grGC8YLJgr+CzQ==?=")).toBe("こんにちは");
+    expect(decodedHeader("=?Shift_JIS?B?grGC8YLJgr+CzQ==?=")).toBe("こんにちは");
+    expect(decodedHeader("=?ISO-2022-JP?B?GyRCRnxLXBsoQg==?=")).toBe("日本");
+  });
   it("preserves cleaning and length limits for unencoded headers", () => {
     expect(decodedHeader(null)).toBeNull();
     expect(decodedHeader(" \t ")).toBeNull();

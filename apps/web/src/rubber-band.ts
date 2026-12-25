@@ -175,15 +175,24 @@ export function useRubberBandSelect({ wrap, rects, commit }: Options) {
 export function useTableSelection(wrap: React.RefObject<HTMLElement | null>) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const base = useRef<Set<string>>(new Set());
-  function toggle(id: string) {
+  const selectedRef = useRef(selected);
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
+  const toggle = useCallback((id: string) => {
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }
-  const band = useRubberBandSelect({
+  }, []);
+  const {
+    arm: bandArm,
+    click: bandClick,
+    band,
+    armed,
+  } = useRubberBandSelect({
     wrap,
     rects: () =>
       [
@@ -197,27 +206,29 @@ export function useTableSelection(wrap: React.RefObject<HTMLElement | null>) {
         }))
         .filter((row): row is { id: string; rect: DOMRect } => !!row.id),
     commit: (ids, checking) =>
-      setSelected(() => {
+      setSelected((current) => {
         const next = new Set(base.current);
         for (const id of ids) {
           if (checking) next.add(id);
           else next.delete(id);
         }
+        // Pointer moves inside an unchanged band must not re-render every row.
+        if (next.size === current.size && [...next].every((id) => current.has(id))) return current;
         return next;
       }),
   });
   const arm = useCallback(
     (event: React.MouseEvent, id: string) => {
-      base.current = new Set(selected);
-      band.arm(event, selected.has(id));
+      base.current = new Set(selectedRef.current);
+      bandArm(event, selectedRef.current.has(id));
     },
-    [band, selected],
+    [bandArm],
   );
   const click = useCallback(
     (id: string) => {
-      band.click(id, toggle);
+      bandClick(id, toggle);
     },
-    [band],
+    [bandClick, toggle],
   );
-  return { selected, setSelected, arm, click, band: band.band, armed: band.armed };
+  return { selected, setSelected, arm, click, band, armed };
 }

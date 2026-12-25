@@ -93,8 +93,8 @@ logRoutes.get("/logs", async (c) => {
   addDateFilter(url, "from", "received_at", clauses, bindings);
   addDateFilter(url, "to", "received_at", clauses, bindings);
   if (cursor) {
-    clauses.push("(received_at < ? OR (received_at = ? AND id < ?))");
-    bindings.push(cursor.receivedAt, cursor.receivedAt, cursor.id);
+    clauses.push("(received_at, id) < (?, ?)");
+    bindings.push(cursor.receivedAt, cursor.id);
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const rows = await c.env.DB.prepare(
@@ -117,9 +117,9 @@ logRoutes.get("/logs", async (c) => {
     // D1 allows at most 100 bound parameters; each address uses two.
     for (let index = 0; index < addresses.length; index += 40) {
       const batch = addresses.slice(index, index + 40);
-      const conditions = batch
-        .map(() => "(local_part = ? COLLATE NOCASE AND domain = ? COLLATE NOCASE)")
-        .join(" OR ");
+      // local_part and domain are COLLATE NOCASE in the schema; repeating
+      // COLLATE NOCASE here would block SQLite's MULTI-INDEX OR optimization.
+      const conditions = batch.map(() => "(local_part = ? AND domain = ?)").join(" OR ");
       const current = await c.env.DB.prepare(
         `SELECT status, local_part, domain FROM aliases WHERE ${conditions}`,
       )

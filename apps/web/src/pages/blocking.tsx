@@ -45,7 +45,12 @@ export function BlockingPage() {
     queryKey: ["blocking"],
     queryFn: ({ signal }) => api<BlockingSettings>("/blocking", { signal }),
   });
+  const [aliasInput, setAliasInput] = useState("");
   const [aliasQuery, setAliasQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAliasQuery(aliasInput), 300);
+    return () => window.clearTimeout(timer);
+  }, [aliasInput]);
   const aliasesQuery = useInfiniteQuery({
     queryKey: ["aliases", "active", "local-part", aliasQuery],
     queryFn: ({ pageParam, signal }) =>
@@ -310,8 +315,8 @@ export function BlockingPage() {
               <input
                 id="blocking-alias-search"
                 type="search"
-                value={aliasQuery}
-                onChange={(event) => setAliasQuery(event.target.value)}
+                value={aliasInput}
+                onChange={(event) => setAliasInput(event.target.value)}
                 placeholder="Search aliases"
               />
               <div

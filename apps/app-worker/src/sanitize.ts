@@ -1,6 +1,43 @@
 import type { Attachment } from "postal-mime";
 import sanitizeHtml from "sanitize-html";
 
+const A_TRANSFORM = sanitizeHtml.simpleTransform("a", {
+  rel: "noreferrer noopener",
+  target: "_blank",
+});
+
+const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
+  allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
+  allowedAttributes: {
+    ...sanitizeHtml.defaults.allowedAttributes,
+    "*": ["align", "bgcolor", "height", "style", "valign", "width"],
+    a: ["href", "name", "rel", "target"],
+    img: ["alt", "data-external-src", "height", "src", "title", "width"],
+  },
+  allowedStyles: {
+    "*": {
+      "background-color": [/^(?!.*url\s*\().{0,200}$/i],
+      border: [/^.{0,200}$/],
+      "border-collapse": [/^collapse$/, /^separate$/],
+      color: [/^.{0,200}$/],
+      display: [/^.{0,80}$/],
+      "font-family": [/^.{0,200}$/],
+      "font-size": [/^.{0,80}$/],
+      "font-weight": [/^.{0,80}$/],
+      height: [/^.{0,80}$/],
+      "line-height": [/^.{0,80}$/],
+      margin: [/^.{0,120}$/],
+      padding: [/^.{0,120}$/],
+      "text-align": [/^.{0,80}$/],
+      "text-decoration": [/^.{0,120}$/],
+      "vertical-align": [/^.{0,80}$/],
+      width: [/^.{0,80}$/],
+    },
+  },
+  allowedSchemes: ["http", "https", "mailto", "tel"],
+  disallowedTagsMode: "discard",
+};
+
 export function sanitizeEmailHtml(
   html: string,
   attachments: Attachment[],
@@ -15,37 +52,9 @@ export function sanitizeEmailHtml(
       .filter((value): value is [string, number] => value !== null),
   );
   const sanitized = sanitizeHtml(html, {
-    allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
-    allowedAttributes: {
-      ...sanitizeHtml.defaults.allowedAttributes,
-      "*": ["align", "bgcolor", "height", "style", "valign", "width"],
-      a: ["href", "name", "rel", "target"],
-      img: ["alt", "data-external-src", "height", "src", "title", "width"],
-    },
-    allowedStyles: {
-      "*": {
-        "background-color": [/^(?!.*url\s*\().{0,200}$/i],
-        border: [/^.{0,200}$/],
-        "border-collapse": [/^collapse$/, /^separate$/],
-        color: [/^.{0,200}$/],
-        display: [/^.{0,80}$/],
-        "font-family": [/^.{0,200}$/],
-        "font-size": [/^.{0,80}$/],
-        "font-weight": [/^.{0,80}$/],
-        height: [/^.{0,80}$/],
-        "line-height": [/^.{0,80}$/],
-        margin: [/^.{0,120}$/],
-        padding: [/^.{0,120}$/],
-        "text-align": [/^.{0,80}$/],
-        "text-decoration": [/^.{0,120}$/],
-        "vertical-align": [/^.{0,80}$/],
-        width: [/^.{0,80}$/],
-      },
-    },
-    allowedSchemes: ["http", "https", "mailto", "tel"],
-    disallowedTagsMode: "discard",
+    ...SANITIZE_OPTIONS,
     transformTags: {
-      a: sanitizeHtml.simpleTransform("a", { rel: "noreferrer noopener", target: "_blank" }),
+      a: A_TRANSFORM,
       img: (_tagName, attributes) => {
         // The client promotes data-external-src to src, so drop any copy that
         // came from the email; only this transform may set it.
